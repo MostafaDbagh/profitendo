@@ -129,7 +129,7 @@ test.each(['ar','en'])('shows preview activity while a lookup is pending (%s)',a
  await click(lang==='ar'?'معاينة الأصناف':'Preview items');
  expect(host.querySelector('button[aria-busy=true] svg')).toBeTruthy();
  expect(host.querySelector('progress').max).toBe(1);
- expect(host.querySelector('progress').previousElementSibling.previousElementSibling.textContent)
+ expect(host.querySelector('progress').parentElement.querySelector('[role=status]').textContent)
   .toContain(lang==='ar'?'جارٍ التحقق':'Checking items');
  await act(async()=>finish({product}));
  expect(host.querySelector('progress')).toBeNull();

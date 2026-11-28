@@ -124,10 +124,10 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
     <p className="text-sm text-slate-500">{ar?'الأعمدة غير المعروفة تُتجاهل تلقائياً. يمكنك ربطها بحقل مدعوم.':'Unrecognized columns are ignored automatically. You can map them to a supported field.'}</p>
     <div className="grid max-h-80 gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{sheets[sheet].grid[0].map((header,i)=><label key={i} className="min-w-0 text-sm"><span className="block truncate" title={header}>{header||`${ar?'عمود':'Column'} ${i+1}`}</span><select aria-label={`${ar?'ربط العمود':'Map column'} ${i+1}`} className={inputClass} value={mapping[i]} disabled={busy||disabled} onChange={e=>setMapping(old=>old.map((key,n)=>n===i?e.target.value:key))}><option value="">{ar?'تجاهل':'Ignore'}</option>{fields.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>)}</div>
     <button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>
-    {preview && <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-900">
-     <p role="status">{ar?'جارٍ التحقق من الأصناف في دليل المنتجات':'Checking items against your product catalogue'}</p>
-     <span className="tabular">{preview.checked.toLocaleString(lang)} / {preview.total.toLocaleString(lang)}</span>
-     <progress aria-label={ar?'تقدّم المعاينة':'Preview progress'} className="mt-1 block h-2 w-full accent-emerald-700" value={preview.checked} max={preview.total||1} />
+    {preview && <div className="rounded-xl border border-emerald-200 bg-white p-4 text-sm text-emerald-900">
+     <div className="flex flex-wrap items-center justify-between gap-2"><p role="status" className="font-semibold">{ar?'جارٍ التحقق من الأصناف في دليل المنتجات':'Checking items against your product catalogue'}</p>
+     <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold tabular text-emerald-800">{ar ? `${preview.checked.toLocaleString(lang)} من ${preview.total.toLocaleString(lang)}` : `${preview.checked.toLocaleString(lang)} of ${preview.total.toLocaleString(lang)}`}</span></div>
+     <progress aria-label={ar?'تقدّم المعاينة':'Preview progress'} className="purchase-preview-progress" value={preview.checked} max={preview.total||1} />
     </div>}
    </>}
    {!!rows.length&&<>
