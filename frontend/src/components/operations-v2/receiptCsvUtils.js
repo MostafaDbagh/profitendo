@@ -17,7 +17,7 @@ export function parseReceiptCsv(text, cost, includeDetails=false) {
  const aliases={'رمز الصنف':'sku','اسم المنتج':'name','الوحدة الأساسية':'unit','الكمية':'quantity','تكلفة الوحدة':'unit_cost',product_name:'name'};
  const keys=headers?.map(header=>aliases[header]??header);
  if(!keys||!keys.includes('sku')||!keys.includes('quantity')||new Set(keys).size!==keys.length||keys.some(key=>!['sku','name','unit','quantity',...(cost?['unit_cost']:[])].includes(key)))throw new Error('HEADERS');
- if(!rows.length||rows.length>100)throw new Error('CSV');
+ if(!rows.length)throw new Error('CSV');
  const seen=new Set();
  return rows.map((values,index)=>{
   const record=Object.fromEntries(keys.map((key,i)=>[key,values[i]?.trim()]));
@@ -75,6 +75,5 @@ export async function resolveReceiptRows(rows, api, root, existing, cost=false) 
   ids.add(product.id);
   result.push({productId:product.id,name:product.name,sku:product.sku,unit:product.unit,quantity:row.quantity,unitCost:row.unitCost??(cost?product.purchasePrice??'':'')});
  }
- if(existing.length+result.length>100)throw new Error('CSV');
  return result;
 }

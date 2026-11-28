@@ -11,6 +11,6 @@ test('reads a real XLSX with 100 columns and Arabic text',async()=>{
 test('rejects spreadsheet formulas rather than executing or trusting cached results',async()=>{
  const book=new Excel.Workbook(),sheet=book.addWorksheet('Items');sheet.addRow(['sku','quantity']);sheet.addRow(['001',{formula:'1+1',result:2}]);expect((await parse(book)).error).toBe('FORMULA');
 });
-test('rejects too many rows and merged cells',async()=>{
- const book=new Excel.Workbook(),sheet=book.addWorksheet('Items');sheet.addRow(['sku','quantity']);for(let i=0;i<101;i++)sheet.addRow([String(i),1]);expect((await parse(book)).error).toBe('WORKBOOK');
+test('accepts more than 100 items',async()=>{
+ const book=new Excel.Workbook(),sheet=book.addWorksheet('Items');sheet.addRow(['sku','quantity']);for(let i=0;i<101;i++)sheet.addRow([String(i),1]);expect((await parse(book)).sheets[0].grid).toHaveLength(102);
 });

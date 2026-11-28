@@ -19,13 +19,16 @@ export function readCsvGrid(text){
   }else{if(closed||ch==='"')throw Error('CSV');cell+=ch;}
  }
  if(quoted)throw Error('CSV');row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
- if(rows.length<2||rows.length>101||rows[0].length>100||rows.some(row=>row.length!==rows[0].length||row.some(cell=>cell.length>2600)))throw Error('CSV');
+ if(!rows.length)throw Error('CSV');
+ // Include columns first encountered in a later, wider row in the mapping UI.
+ const width=rows.reduce((max,row)=>Math.max(max,row.length),0);
+ while(rows[0].length<width)rows[0].push('');
  return rows;
 }
-export function mappedRows(grid,mapping,cost){
+export function mappedRows(grid,mapping,cost,hasHeaders=true){
  const keys=mapping.filter(Boolean);
  if(new Set(keys).size!==keys.length||!keys.includes('quantity')||!keys.some(k=>['sku','barcode','name'].includes(k))||(!cost&&keys.some(k=>['unitCost','sellingPrice'].includes(k))))throw Error('MAPPING');
- return grid.slice(1).map((values,index)=>({...Object.fromEntries(mapping.flatMap((key,i)=>key?[[key,String(values[i]??'').trim()]]:[])),sourceRow:index+2,skip:false}));
+ return grid.slice(hasHeaders?1:0).map((values,index)=>({...Object.fromEntries(mapping.flatMap((key,i)=>key?[[key,String(values[i]??'').trim()]]:[])),sourceRow:index+(hasHeaders?2:1),skip:false}));
 }
 export function decimal(value){return String(value??'').trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<='٩'?0x660:0x6f0))).replace(/٫/g,'.');}
 export function rowIssue(row,cost){
@@ -56,7 +59,7 @@ export async function matchRow(row,api,root){
  throw Error('AMBIGUOUS');
 }
 export async function inspectRows(rows,api,root,existing,cost){
- const seen=new Set(),result=[];let count=existing.length;
+ const seen=new Set(),result=[];
  for(const row of rows){
   if(row.skip){result.push({...row,status:'SKIPPED'});continue;}
   const issue=rowIssue(row,cost);if(issue){result.push({...row,status:issue});continue;}
@@ -67,7 +70,7 @@ export async function inspectRows(rows,api,root,existing,cost){
    if(seen.has(product.id)){result.push({...row,product,status:'DUPLICATE'});continue;}seen.add(product.id);
    const prior=existing.find(line=>line.productId===product.id);
    const quantity=decimal(row.quantity),unitCost=cost?decimal(row.unitCost||product.purchasePrice||''):'';
-   const status=prior?(same(prior.quantity,quantity)&&(!cost||same(prior.unitCost,unitCost))?'EXISTS':'CONFLICT'):(++count>100?'LIMIT':cost&&!unitCost?'COST':'READY');
+   const status=prior?(same(prior.quantity,quantity)&&(!cost||same(prior.unitCost,unitCost))?'EXISTS':'CONFLICT'):(cost&&!unitCost?'COST':'READY');
    result.push({...row,sku:row.sku||product.sku,name:row.name||product.name,unit:row.unit||product.unit,product,quantity,unitCost,status});
   }catch(error){result.push({...row,status:error.message==='AMBIGUOUS'?'AMBIGUOUS':'LOOKUP'});}
  }

@@ -1,8 +1,8 @@
 import {readCsvGrid,detectMapping,mappedRows,inspectRows,canApply,readyLines} from './receiptImport';
 const product={id:'p',sku:'001',name:'Milk',unit:'LITRE',active:true,purchasePrice:'3'};
-test('100 columns use supported fields and ignore every extra column',()=>{
- const headers=['اسم المنتج','الكمية','رمز الصنف',...Array.from({length:97},(_,i)=>`Extra ${i}`)];
- const grid=readCsvGrid(headers.join(',')+'\n'+['Milk','٢','001',...Array(97).fill('anything')].join(','));
+test('103 columns use supported fields and ignore every extra column',()=>{
+ const headers=['اسم المنتج','الكمية','رمز الصنف',...Array.from({length:100},(_,i)=>`Extra ${i}`)];
+ const grid=readCsvGrid(headers.join(',')+'\n'+['Milk','٢','001',...Array(100).fill('anything')].join(','));
  const mapping=detectMapping(grid[0]);expect(mapping.filter(Boolean)).toEqual(['name','quantity','sku']);
  expect(mappedRows(grid,mapping,true)[0]).toMatchObject({name:'Milk',quantity:'٢',sku:'001'});
 });
@@ -42,4 +42,9 @@ test('manual matches are fetched again and inactive products rejected',async()=>
  const api=jest.fn().mockResolvedValue({...product,active:false});
  const rows=await inspectRows([{product,sku:'001',quantity:'1'}],api,'/businesses/b',[],true);
  expect(api).toHaveBeenCalledWith('/businesses/b/products/p');expect(rows[0].status).toBe('MISSING');
+});
+
+test('keeps the first item in a headerless file larger than 1 MB',()=>{
+ const grid=readCsvGrid('001,2,'+'x'.repeat(1000001));
+ expect(mappedRows(grid,['sku','quantity',''],false,false)).toEqual([{sku:'001',quantity:'2',sourceRow:1,skip:false}]);
 });

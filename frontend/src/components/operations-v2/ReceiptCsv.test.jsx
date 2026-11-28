@@ -15,7 +15,7 @@ const button=label=>[...host.querySelectorAll('button')].find(b=>b.textContent==
 beforeEach(()=>{jest.clearAllMocks();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 function render(props={}){const api=jest.fn(async path=>path.endsWith('/products/p')?product:{product});const onImport=jest.fn();act(()=>root.render(<ReceiptCsv api={api} onImport={onImport} onBusy={()=>{}} lang="en" c={key=>key} root="/businesses/b" cost lines={[]} {...props}/>));return {api,onImport};}
-async function upload(text,name='items.csv'){const input=host.querySelector('input[type=file]');Object.defineProperty(input,'files',{configurable:true,value:[{name,size:text.length,text:async()=>text,arrayBuffer:async()=>new ArrayBuffer(4)}]});await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));}
+async function upload(text,name='items.csv',size=text.length){const input=host.querySelector('input[type=file]');Object.defineProperty(input,'files',{configurable:true,value:[{name,size,text:async()=>text,arrayBuffer:async()=>new ArrayBuffer(4)}]});await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));}
 async function click(label){await act(async()=>button(label).click());}
 for(const lang of ['en','ar'])test(`missing rows are red, retained and exportable (${lang})`,async()=>{
  const api=jest.fn().mockRejectedValue(Error('PRODUCT_NOT_FOUND')),onImport=jest.fn();render({lang,api,onImport,context:{permissions:{'catalogue.create':true,'catalogue.cost':true}}});
@@ -108,4 +108,16 @@ test('auto-add blocks double clicks and retains rows after a failed save',async(
  await act(async()=>rejectSave(Error('NETWORK_ERROR')));
  expect(host.querySelector('[role=alert]').textContent).toContain('Could not add the product');
  expect(host.querySelector('input[aria-label="Product name 2"]').value).toBe('New milk');expect(button('Auto-add').disabled).toBe(false);
+});
+
+test.each(['items.csv','items.xlsx'])('checks the 50 MB file size boundary for %s',async name=>{
+ render();
+ const csv='sku,quantity\n001,2';
+ readReceiptWorkbook.mockResolvedValue([{name:'Items',grid:[['sku','quantity'],['001','2']]}]);
+ await upload(csv,name,50_000_000);
+ expect(button('Preview items')).toBeDefined();
+ readReceiptWorkbook.mockClear();
+ await upload(csv,name,50_000_001);
+ expect(host.querySelector('[role=alert]').textContent).toContain('50 MB');
+ expect(readReceiptWorkbook).not.toHaveBeenCalled();
 });

@@ -9,7 +9,9 @@ import ProductForm from '../catalogue-v2/ProductForm';
 import {receiptCsv,csvCell} from './receiptCsvUtils';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
 import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,readyLines,canApply,unitCode,decimal} from './receiptImport';
+const maxImportBytes = 50_000_000;
 const messages={
+ FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
  CREATE_DETAILS:['أدخل اسم المنتج وتكلفة الوحدة أولاً، أو استخدم إضافة المنتج.','Enter the product name and unit cost first, or use Add product.'],
  CREATE_FAILED:['تعذرت إضافة المنتج. راجع بيانات السطر وأعد المحاولة.','Could not add the product. Check the row and retry.'],
  MISSING:['هذا المنتج غير موجود في قائمة منتجاتك النشطة. أضفه أولاً.','This item is not in your active product list. Add it first.'],
@@ -20,19 +22,19 @@ const messages={
  UNIT:['الوحدة لا تطابق الوحدة الأساسية للمنتج. صححها والكمية.','Unit differs from the product base unit. Correct the unit and quantity.'],
  DUPLICATE:['منتج مكرر في الملف. عدّل السطر أو استبعده.','Duplicate product in file. Edit or exclude this row.'],
  CONFLICT:['المنتج موجود في المسودة بكمية أو تكلفة مختلفة.','Product already exists in the draft with different quantity or cost.'],
- LIMIT:['المسودة تتجاوز ١٠٠ صنف. استبعد بعض الصفوف.','Draft exceeds 100 items. Exclude some rows.'],
  LOOKUP:['تعذر التحقق. أعد المحاولة.','Could not verify. Retry.'],
  READY:['جاهز','Ready'],EXISTS:['موجود في المسودة — لن يتكرر','Already in draft — will not duplicate'],SKIPPED:['مستبعد','Excluded'],
  MAPPING:['اختر عمود الكمية ومعرّف المنتج، ولا تربط نفس الحقل مرتين.','Map quantity and a product identifier; map each field only once.'],
- CSV:['استخدم ملفاً بحد أقصى ١ ميغابايت و١٠٠ صنف و١٠٠ عمود، مع صف عناوين.','Use a file up to 1 MB, 100 items and 100 columns, with a header row.'],
- WORKBOOK:['تعذر قراءة Excel. استخدم XLSX دون خلايا مدمجة، بحد أقصى ١٠٠ صنف و١٠٠ عمود لكل ورقة.','Could not read Excel. Use XLSX without merged cells, up to 100 items and 100 columns per sheet.'],
+ CSV:['تعذّرت قراءة ملف CSV. تحقق من الفواصل وعلامات الاقتباس.','Could not read the CSV. Check the delimiters and quotation marks.'],
+ WORKBOOK:['تعذر قراءة Excel. استخدم XLSX دون خلايا مدمجة.','Could not read Excel. Use XLSX without merged cells.'],
  FORMULA:['حوّل الصيغ والروابط والتواريخ إلى قيم نصية أو رقمية قبل الاستيراد.','Convert formulas, links and dates to plain text or numbers before importing.']
 };
 export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,onBusy,context,c}){
  const ar=lang==='ar',file=useRef(null),lock=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
- const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows},saved=>{setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
+ const [hasHeaders,setHasHeaders]=useState(true);
+ const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows,hasHeaders},saved=>{setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
  const text=key=>(messages[key]||messages.LOOKUP)[ar?0:1];
  const fields=importFields.filter(key=>cost||!['unitCost','sellingPrice'].includes(key));
  const label=key=>fieldLabels[ar?'ar':'en'][importFields.indexOf(key)];
@@ -45,12 +47,12 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
  async function upload(event){
   const selected=event.target.files?.[0];event.target.value='';if(!selected)return;
   await run(async()=>{
-   if(selected.size>1000000)throw Error('CSV');
+   if(selected.size > maxImportBytes)throw Error('FILE_SIZE');
    const incoming=/\.xlsx$/i.test(selected.name||'')?await readReceiptWorkbook(await selected.arrayBuffer()):[{name:ar?'CSV':'CSV',grid:readCsvGrid(await selected.text())}];
-   setSheets(incoming);setSheet(0);setMapping(detectMapping(incoming[0].grid[0]).map(key=>fields.includes(key)?key:''));setRows([]);setActive(null);setCreating(false);
+   setHasHeaders(incoming[0].grid.length>1 && detectMapping(incoming[0].grid[0]).some(Boolean));setSheets(incoming);setSheet(0);setMapping(detectMapping(incoming[0].grid[0]).map(key=>fields.includes(key)?key:''));setRows([]);setActive(null);setCreating(false);
   });
  }
- async function review(){await run(async()=>{const next=mappedRows(sheets[sheet].grid,mapping,cost);setRows(await inspectRows(next,api,root,lines,cost));});}
+ async function review(){await run(async()=>{const next=mappedRows(sheets[sheet].grid,mapping,cost,hasHeaders);setRows(await inspectRows(next,api,root,lines,cost));});}
  function edit(index,key,value){setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
  async function check(){await run(async()=>setRows(await inspectRows(rows,api,root,lines,cost)));}
  async function apply(){await run(async()=>{
@@ -94,12 +96,13 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    <button type="button" className={buttonClass} disabled={disabled||busy||!lines.length} onClick={()=>downloadCsv({filename:'receipt-items.csv',csv:receiptCsv(lines,cost,lang)})}><Download className="h-4 w-4" aria-hidden="true"/>{ar?'تصدير المسودة CSV':'Export draft CSV'}</button>
    <button type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>downloadCsv({filename:'receipt-template.csv',csv:receiptCsv([],cost,lang)+'\r\n'})}>{ar?'تنزيل قالب CSV':'Download CSV template'}</button>
   </div>
-  <p className="text-xs text-slate-500">{ar?'حتى ١٠٠ عمود و١٠٠ صنف. نستخدم الحقول المدعومة فقط ونتجاهل البقية. راجع المطابقة والكميات قبل الإضافة؛ الكميات بالوحدة الأساسية.':'Up to 100 columns and 100 items. Only supported fields are used; extra columns are ignored. Review matches and base-unit quantities before adding.'}</p>
+  <p className="text-xs text-slate-500">{ar?'الحد الأقصى لحجم الملف ٥٠ ميغابايت. نستخدم الحقول المدعومة فقط ونتجاهل البقية. راجع المطابقة والكميات قبل الإضافة؛ الكميات بالوحدة الأساسية.':'Maximum file size is 50 MB. Only supported fields are used; extra columns are ignored. Review matches and base-unit quantities before adding.'}</p>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}
   {!!sheets.length&&<section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label={ar?'مراجعة الاستيراد':'Import review'}>
    {!rows.length&&<>
-    {sheets.length>1&&<label className="block text-sm">{ar?'ورقة Excel':'Worksheet'}<select className={inputClass} value={sheet} disabled={busy||disabled} onChange={e=>{const i=Number(e.target.value);setSheet(i);setMapping(detectMapping(sheets[i].grid[0]).map(key=>fields.includes(key)?key:''));}}>{sheets.map((item,i)=><option key={i} value={i}>{item.name}</option>)}</select></label>}
+    {sheets.length>1&&<label className="block text-sm">{ar?'ورقة Excel':'Worksheet'}<select className={inputClass} value={sheet} disabled={busy||disabled} onChange={e=>{const i=Number(e.target.value);setHasHeaders(sheets[i].grid.length>1 && detectMapping(sheets[i].grid[0]).some(Boolean));setSheet(i);setMapping(detectMapping(sheets[i].grid[0]).map(key=>fields.includes(key)?key:''));}}>{sheets.map((item,i)=><option key={i} value={i}>{item.name}</option>)}</select></label>}
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={hasHeaders} onChange={e=>setHasHeaders(e.target.checked)} />{ar?'الصف الأول يحتوي على عناوين':'First row contains column headers'}</label>
     <h3 className="font-semibold">{ar?'مطابقة الأعمدة':'Map columns'}</h3>
     <p className="text-sm text-slate-500">{ar?'الأعمدة غير المعروفة تُتجاهل تلقائياً. يمكنك ربطها بحقل مدعوم.':'Unrecognized columns are ignored automatically. You can map them to a supported field.'}</p>
     <div className="grid max-h-80 gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{sheets[sheet].grid[0].map((header,i)=><label key={i} className="min-w-0 text-sm"><span className="block truncate" title={header}>{header||`${ar?'عمود':'Column'} ${i+1}`}</span><select aria-label={`${ar?'ربط العمود':'Map column'} ${i+1}`} className={inputClass} value={mapping[i]} disabled={busy||disabled} onChange={e=>setMapping(old=>old.map((key,n)=>n===i?e.target.value:key))}><option value="">{ar?'تجاهل':'Ignore'}</option>{fields.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>)}</div>

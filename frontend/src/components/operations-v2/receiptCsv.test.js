@@ -5,7 +5,7 @@ test('round trips quoted SKUs, leading zeros and decimal quantities with BOM',()
 });
 test.each(['sku,quantity\nA,0','sku,quantity\nA,-1','sku,quantity\nA,1\na,2','sku,quantity\n"A,1','sku,quantity\nA,1,2','sku,quantity\nA,1.23456','sku,quantity'])('rejects invalid files: %s',text=>expect(()=>parseReceiptCsv(text,false)).toThrow());
 test('enforces row limit and cost permission shape',()=>{
- expect(()=>parseReceiptCsv('sku,quantity\n'+Array.from({length:101},(_,i)=>`A${i},1`).join('\n'),false)).toThrow();
+ expect(()=>parseReceiptCsv('sku,quantity\n'+Array.from({length:101},(_,i)=>`A${i},1`).join('\n'),false)).not.toThrow();
  expect(()=>parseReceiptCsv('sku,quantity,unit_cost\nA,1,2',false)).toThrow();
 });
 test('resolves in selected business and rejects draft duplicates or barcode mismatches',async()=>{
