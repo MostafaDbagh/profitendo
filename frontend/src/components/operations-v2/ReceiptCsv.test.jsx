@@ -121,3 +121,17 @@ test.each(['items.csv','items.xlsx'])('checks the 50 MB file size boundary for %
  expect(host.querySelector('[role=alert]').textContent).toContain('50 MB');
  expect(readReceiptWorkbook).not.toHaveBeenCalled();
 });
+
+test.each(['ar','en'])('shows preview activity while a lookup is pending (%s)',async lang=>{
+ let finish;
+ render({lang,api:()=>new Promise(resolve=>{finish=resolve;})});
+ await upload('sku,quantity\n001,2');
+ await click(lang==='ar'?'معاينة الأصناف':'Preview items');
+ expect(host.querySelector('button[aria-busy=true] svg')).toBeTruthy();
+ expect(host.querySelector('progress').max).toBe(1);
+ expect(host.querySelector('progress').previousElementSibling.previousElementSibling.textContent)
+  .toContain(lang==='ar'?'جارٍ التحقق':'Checking items');
+ await act(async()=>finish({product}));
+ expect(host.querySelector('progress')).toBeNull();
+ expect(host.querySelector('[data-import-row]')).toBeTruthy();
+});

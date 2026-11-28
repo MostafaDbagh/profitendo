@@ -58,9 +58,10 @@ export async function matchRow(row,api,root){
  }
  throw Error('AMBIGUOUS');
 }
-export async function inspectRows(rows,api,root,existing,cost){
+export async function inspectRows(rows,api,root,existing,cost,onProgress){
  const seen=new Set(),result=[];
  for(const row of rows){
+  onProgress?.(result.length);
   if(row.skip){result.push({...row,status:'SKIPPED'});continue;}
   const issue=rowIssue(row,cost);if(issue){result.push({...row,status:issue});continue;}
   try{

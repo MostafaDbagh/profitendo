@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {Download,Upload} from 'lucide-react';
+import {Download,Loader2,Upload} from 'lucide-react';
 import {buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {downloadCsv} from '../completion-v2/Shared';
@@ -33,6 +33,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
  const ar=lang==='ar',file=useRef(null),lock=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
+ const [preview,setPreview]=useState(null);
  const [hasHeaders,setHasHeaders]=useState(true);
  const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows,hasHeaders},saved=>{setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
  const text=key=>(messages[key]||messages.LOOKUP)[ar?0:1];
@@ -52,7 +53,23 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    setHasHeaders(incoming[0].grid.length>1 && detectMapping(incoming[0].grid[0]).some(Boolean));setSheets(incoming);setSheet(0);setMapping(detectMapping(incoming[0].grid[0]).map(key=>fields.includes(key)?key:''));setRows([]);setActive(null);setCreating(false);
   });
  }
- async function review(){await run(async()=>{const next=mappedRows(sheets[sheet].grid,mapping,cost,hasHeaders);setRows(await inspectRows(next,api,root,lines,cost));});}
+ async function review(){
+  await run(async()=>{
+   const total=sheets[sheet].grid.length-(hasHeaders?1:0);
+   setPreview({checked:0,total});
+   try{
+    // Give the pending state a paint before mapping a large file.
+    if(total>100)await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    const next=mappedRows(sheets[sheet].grid,mapping,cost,hasHeaders);
+    let lastUpdate=0;
+    const report=checked=>{
+     const now=performance.now();
+     if(now-lastUpdate>=200){setPreview({checked,total});lastUpdate=now;}
+    };
+    setRows(await inspectRows(next,api,root,lines,cost,report));
+   }finally{setPreview(null);}
+  });
+ }
  function edit(index,key,value){setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
  async function check(){await run(async()=>setRows(await inspectRows(rows,api,root,lines,cost)));}
  async function apply(){await run(async()=>{
@@ -102,11 +119,16 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
   {!!sheets.length&&<section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label={ar?'مراجعة الاستيراد':'Import review'}>
    {!rows.length&&<>
     {sheets.length>1&&<label className="block text-sm">{ar?'ورقة Excel':'Worksheet'}<select className={inputClass} value={sheet} disabled={busy||disabled} onChange={e=>{const i=Number(e.target.value);setHasHeaders(sheets[i].grid.length>1 && detectMapping(sheets[i].grid[0]).some(Boolean));setSheet(i);setMapping(detectMapping(sheets[i].grid[0]).map(key=>fields.includes(key)?key:''));}}>{sheets.map((item,i)=><option key={i} value={i}>{item.name}</option>)}</select></label>}
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={hasHeaders} onChange={e=>setHasHeaders(e.target.checked)} />{ar?'الصف الأول يحتوي على عناوين':'First row contains column headers'}</label>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy||disabled} checked={hasHeaders} onChange={e=>setHasHeaders(e.target.checked)} />{ar?'الصف الأول يحتوي على عناوين':'First row contains column headers'}</label>
     <h3 className="font-semibold">{ar?'مطابقة الأعمدة':'Map columns'}</h3>
     <p className="text-sm text-slate-500">{ar?'الأعمدة غير المعروفة تُتجاهل تلقائياً. يمكنك ربطها بحقل مدعوم.':'Unrecognized columns are ignored automatically. You can map them to a supported field.'}</p>
     <div className="grid max-h-80 gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{sheets[sheet].grid[0].map((header,i)=><label key={i} className="min-w-0 text-sm"><span className="block truncate" title={header}>{header||`${ar?'عمود':'Column'} ${i+1}`}</span><select aria-label={`${ar?'ربط العمود':'Map column'} ${i+1}`} className={inputClass} value={mapping[i]} disabled={busy||disabled} onChange={e=>setMapping(old=>old.map((key,n)=>n===i?e.target.value:key))}><option value="">{ar?'تجاهل':'Ignore'}</option>{fields.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>)}</div>
-    <button type="button" className={primaryClass} disabled={busy||disabled} onClick={review}>{ar?'معاينة الأصناف':'Preview items'}</button>
+    <button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>
+    {preview && <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-900">
+     <p role="status">{ar?'جارٍ التحقق من الأصناف في دليل المنتجات':'Checking items against your product catalogue'}</p>
+     <span className="tabular">{preview.checked.toLocaleString(lang)} / {preview.total.toLocaleString(lang)}</span>
+     <progress aria-label={ar?'تقدّم المعاينة':'Preview progress'} className="mt-1 block h-2 w-full accent-emerald-700" value={preview.checked} max={preview.total||1} />
+    </div>}
    </>}
    {!!rows.length&&<>
     <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold">{ar?'مراجعة الأصناف':'Review items'} ({rows.length})</h3><button type="button" className={buttonClass} onClick={exportReview} disabled={busy||disabled}><Download className="h-4 w-4" aria-hidden="true"/>{ar?'تصدير المعاينة CSV':'Export preview CSV'}</button></div>
