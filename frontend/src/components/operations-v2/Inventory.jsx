@@ -1,13 +1,12 @@
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import Migration from '../completion-v2/Migration';
 import { Info } from 'lucide-react';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
 import { useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Modal, Pager, Select, Table, buttonClass } from '../business-v2/UI';
+import { Feedback, Modal, Pager, Select, Table } from '../business-v2/UI';
 import LocationChips from '../business-v2/LocationChips';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 function MovementDetails({row, location, timezone, c, lang, close, returnFocus}) {
@@ -67,23 +66,10 @@ function StockRows({context,api,c,lang,location}){
  </div>;
 }
 export default function Inventory({context,api,c,lang}){
- const [importing,setImporting]=useState(false);
  const [location,setLocation]=useState(null);
- const importLabel=lang==='ar'?'استيراد رصيد افتتاحي CSV':'Import opening stock CSV';
- if(importing)return <section className="space-y-5"><button className={buttonClass} onClick={()=>setImporting(false)}>{c('back')}</button><Migration {...{context,api,c,lang}} initialLocation={location}/></section>;
  return <PageLayout>
   <PageHeader title={c('inventory')}/>
-  <div className="flex flex-nowrap items-start gap-2 sm:gap-3">
-   <div className="min-w-0">
-    <LocationChips {...{context,api,c,lang}} value={location} onChange={setLocation} all defaultSingle/>
-   </div>
-   {location&&context.permissions['migration.manage']&&(
-    <button type="button" className={`${buttonClass} shrink-0 whitespace-nowrap`} aria-label={importLabel} onClick={()=>setImporting(true)}>
-     <span className="sm:hidden">{lang==='ar'?'استيراد CSV':'Import CSV'}</span>
-     <span className="hidden sm:inline">{importLabel}</span>
-    </button>
-   )}
-  </div>
+  <LocationChips {...{context,api,c,lang}} value={location} onChange={setLocation} all defaultSingle/>
  {location&&<StockRows key={location.id} {...{context,api,c,lang,location}}/>}
  </PageLayout>;
 }
