@@ -104,12 +104,11 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
   });
  }
  async function receiveCreated(row,product,index){
-  const linked={...row,product,sku:product.sku,name:product.name};
+  const linked={...row,createdProductId:product.id,product,sku:product.sku,name:product.name};
   const [verified]=await inspectRows([linked],api,root,lines,cost);
   setRows(previous=>previous.map((item,i)=>i===index?verified:item));
   if(verified.status==='READY'){
    onImport(readyLines([verified]));
-   setNotice(ar?'أُضيف الصنف وكميته إلى مسودة الاستلام. أكّد الاستلام لتحديث المخزون.':'Item and quantity added to the receipt draft. Confirm receipt to update stock.');
   }
  }
  async function autoAdd(index){
@@ -179,16 +178,17 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
     <p className="text-sm text-slate-500">{ar?'الصفوف الحمراء تحتاج تصحيحاً أو إضافة المنتج أولاً. يمكنك استبعادها. الإضافة التلقائية تنشئ المنتج من بيانات السطر عند الضغط عليها فقط؛ المخزون لا يتغير.':'Red rows need correction or the product added first. You can exclude them. Auto-add creates the product from the row only when clicked; stock stays unchanged.'}</p>
     <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[850px] text-start text-sm"><thead className="bg-slate-50"><tr><th className="p-2 text-start">{ar?'تضمين':'Include'}</th>{reviewFields.map(key=><th key={key} className="p-2 text-start">{label(key)}</th>)}<th className="p-2 text-start">{ar?'الحالة':'Status'}</th></tr></thead><tbody>{rows.map((row,index)=>{
      const rowBusy=busy||adding.has(index);
+     const added=row.createdProductId&&row.createdProductId===row.product?.id&&['READY','EXISTS'].includes(row.status);
      const problem=row.status&&!['READY','EXISTS','SKIPPED'].includes(row.status);
      return <tr aria-busy={adding.has(index)} key={index} data-import-row={row.sourceRow} className={problem?'border-t border-red-200 bg-red-50':'border-t border-slate-100'}>
       <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" checked={!row.skip} disabled={rowBusy||disabled} onChange={e=>edit(index,'skip',!e.target.checked)} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
       {reviewFields.map(key=><td key={key} className="p-2"><input aria-label={`${label(key)} ${row.sourceRow}`} className={`${inputClass} ${key==='name'?'min-w-72':key==='barcode'?'min-w-48':'min-w-24'} ${problem?'!border-red-200 !bg-red-50':''}`} value={row[key]||''} disabled={rowBusy||disabled||row.skip} maxLength={key==='name'?160:128} onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></td>)}
-      <td className="min-w-64 space-y-2 p-2"><p className={problem?'text-red-700':'text-slate-600'}>{row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing')}</p>
+      <td className="min-w-64 space-y-2 p-2">{added?<p role="status" className="text-emerald-700">{ar?'تمت اضافة المنتج بنجاح':'Product added successfully'}</p>:<><p className={problem?'text-red-700':'text-slate-600'}>{row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing')}</p>
        {row.product&&!row.skip&&['READY','EXISTS'].includes(row.status)&&(mode==='skip'||!canUpdate)&&<p className="text-xs text-slate-500">{ar?'تم تخطي المنتج الموجود.':'Existing product skipped.'}</p>}
        {changesFor(row)&&<button type="button" className={buttonClass} disabled={disabled||rowBusy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
        {row.product&&<p className="text-xs text-slate-500">{row.product.name} · <bdi>{row.product.sku}</bdi> · {row.product.unit}</p>}
        {['MISSING','AMBIGUOUS'].includes(row.status)&&<div className="flex flex-wrap gap-2">{canCreate&&row.status==='MISSING'?<button type="button" className={primaryClass} disabled={rowBusy||disabled||row.skip} onClick={()=>autoAdd(index)}>{adding.has(index)&&<Loader2 aria-hidden="true" className="motion-safe:animate-spin"/>}{ar?'إضافة تلقائية':'Auto-add'}</button>:<button type="button" className={buttonClass} disabled={rowBusy||disabled} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>}{canCreate&&row.status==='MISSING'&&<button type="button" className={buttonClass} disabled={rowBusy||disabled} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>}</div>}
-      </td></tr>;
+      </>}</td></tr>;
     })}</tbody></table></div>
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
 
