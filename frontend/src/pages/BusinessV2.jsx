@@ -1,3 +1,4 @@
+import Brand from "../components/Brand";
 import Customers from '../components/loyalty/Customers';
 import {PageContainer, PageLayout} from '../components/page-layout/PageLayout';
 import WorkspaceLoader from '../components/business-v2/WorkspaceLoader';
@@ -128,7 +129,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, busin
           <Dialog.Trigger asChild>
             <button type="button" className={iconButton} aria-label={menuLabel}><Menu className="h-5 w-5" aria-hidden="true" /></button>
           </Dialog.Trigger>
-          <span dir="ltr" className="truncate text-center font-bold text-emerald-800">ProfitLens</span>
+          <div className="justify-self-center"><Brand /></div>
           <button type="button" disabled={loggingOut} onClick={logout} className={iconButton} aria-label={c('logout')}>
             <LogOut className="h-5 w-5 rtl:rotate-180" aria-hidden="true" />
           </button>
@@ -185,7 +186,7 @@ export default function BusinessV2() {
       <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
         {businessControls('desktop')}
       </div>
-      <span className="font-bold text-base sm:text-lg shrink-0">ProfitLens</span>
+      <Brand />
     </header>
     <h1 className="sr-only">{c('title')}</h1>
     <RequestStatus {...{api,lang}} businessId={selected}/>

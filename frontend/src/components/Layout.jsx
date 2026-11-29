@@ -1,3 +1,4 @@
+import Brand from "./Brand";
 import {PageContainer} from './page-layout/PageLayout';
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -16,7 +17,6 @@ import {
   Settings as SettingsIcon,
   Menu,
   X,
-  TrendingUp,
   Languages,
   LogOut,
   Crown,
@@ -44,21 +44,6 @@ const navItems = [
   { to: "/settings", icon: SettingsIcon, key: "navSettings" },
   { to: "/subscription", icon: Crown, key: "navSubscription", ownerOnly: true },
 ];
-
-function Brand() {
-  const { t } = useLanguage();
-  return (
-    <div className="flex items-center gap-3" data-testid="brand-logo">
-      <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center shadow-sm">
-        <TrendingUp className="w-5 h-5 text-white" />
-      </div>
-      <div>
-        <p className="font-bold text-lg leading-tight text-slate-900">{t("appName")}</p>
-        <p className="text-xs text-slate-500">{t("tagline")}</p>
-      </div>
-    </div>
-  );
-}
 
 function NavLinks({ onNavigate, can, isOwner }) {
   const { t } = useLanguage();
