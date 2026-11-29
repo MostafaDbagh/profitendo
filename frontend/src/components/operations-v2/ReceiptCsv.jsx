@@ -32,8 +32,10 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
  const [preview,setPreview]=useState(null);
+ const [mode,setMode]=useState('skip');
+ const canUpdate=Boolean(context?.permissions['catalogue.edit']);
  const [hasHeaders,setHasHeaders]=useState(true);
- const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows,hasHeaders},saved=>{setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
+ const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows,hasHeaders,mode},saved=>{setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
  const text=key=>(messages[key]||messages.LOOKUP)[ar?0:1];
  const fields=importFields.filter(key=>cost||!['unitCost','sellingPrice'].includes(key));
  const reviewFields=fields.filter(key=>key!=='sku');
@@ -43,7 +45,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
   if(disabled||lock.current)return;lock.current=true;setBusy(true);onBusy(true);setError('');setNotice('');
   try{await action();}catch(e){setError(text(e.message));}finally{lock.current=false;setBusy(false);onBusy(false);}
  }
- function reset(){setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
+ function reset(){setMode('skip');setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
  async function upload(event){
   const selected=event.target.files?.[0];event.target.value='';if(!selected)return;
   await run(async()=>{
@@ -71,6 +73,34 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
  }
  function edit(index,key,value){setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
  async function check(){await run(async()=>setRows(await inspectRows(rows,api,root,lines,cost)));}
+ function changesFor(row){
+  if(!canUpdate||mode!=='update'||row.skip||!['READY','EXISTS'].includes(row.status))return null;
+  const sku=sheets[sheet]?.grid[row.sourceRow-1]?.[mapping.indexOf('sku')];
+  const product=row.product;
+  if(!sku||String(sku).trim().toUpperCase()!==product?.sku?.toUpperCase())return null;
+  const changes={};
+  if(mapping.includes('name')&&row.name?.trim()&&row.name.trim()!==product.name)changes.name=row.name.trim();
+  if(cost&&context.permissions['catalogue.cost']){
+   for(const [column,key] of [['unitCost','purchasePrice'],['sellingPrice','sellingPrice']]){
+    const value=decimal(row[column]);
+    const canonical=v=>String(v).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+    if(mapping.includes(column)&&value&&canonical(value)!==canonical(product[key]))changes[key]=value;
+   }
+  }
+  if(mapping.includes('barcode')&&row.barcode&&Array.isArray(product.barcodes)&&!product.barcodes.includes(row.barcode))changes.barcodes=[...product.barcodes,row.barcode];
+  return Object.keys(changes).length?changes:null;
+ }
+ async function updateRow(index){
+  const row=rows[index],changes=changesFor(row);
+  if(!changes)return;
+  await run(async()=>{
+   try{
+    const product=await api(`${root}/products/${row.product.id}`,{method:'PATCH',body:{...changes,revision:row.product.revision}});
+    setRows(previous=>previous.map((item,i)=>i===index?{...item,product}:item));
+    setNotice(ar?'تم تحديث المنتج.':'Product updated.');
+   }catch(e){setError(c?.(e.message)||e.message);}
+  });
+ }
  async function autoAdd(index){
   if(!canCreate||rows[index]?.status!=='MISSING'||rows[index]?.skip)return;
   await run(async()=>{
@@ -105,6 +135,15 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
   {!sheets.length&&feedback}
   {!!sheets.length&&!creating&&<Modal wide {...{lang,c,busy}} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={ar?'راجع بيانات الملف.':'Review the file contents.'}>
    <div className="min-w-0 space-y-4">
+   <fieldset disabled={busy||disabled} className="space-y-2">
+    <legend className="text-sm font-semibold">{ar?'طريقة التعامل مع التكرار':'Duplicate handling'}</legend>
+    <div className="grid gap-2 sm:grid-cols-2">{[['skip',ar?'إضافة الجدد فقط (تخطي المكرر)':'Add new products only (skip duplicates)'],['update',ar?'تحديث المنتجات الموجودة حسب SKU':'Update existing products by SKU']].map(([value,title])=>{
+     const selected=(canUpdate?mode:'skip')===value;
+     return <label key={value} className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${selected?'border-emerald-500 bg-emerald-50':'border-slate-200'}`}>
+      <input type="radio" name="receipt-duplicate-mode" checked={selected} disabled={value==='update'&&!canUpdate} onChange={()=>setMode(value)} className="accent-emerald-600"/>{title}
+     </label>;
+    })}</div>
+   </fieldset>
    {feedback}
    {!rows.length&&<>
     {sheets.length>1&&<label className="block text-sm">{ar?'ورقة Excel':'Worksheet'}<select className={inputClass} value={sheet} disabled={busy||disabled} onChange={e=>{const i=Number(e.target.value);setHasHeaders(sheets[i].grid.length>1 && detectMapping(sheets[i].grid[0]).some(Boolean));setSheet(i);setMapping(detectMapping(sheets[i].grid[0]).map(key=>fields.includes(key)?key:''));}}>{sheets.map((item,i)=><option key={i} value={i}>{item.name}</option>)}</select></label>}
@@ -128,6 +167,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
       <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" checked={!row.skip} disabled={busy||disabled} onChange={e=>edit(index,'skip',!e.target.checked)} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
       {reviewFields.map(key=><td key={key} className="p-2"><input aria-label={`${label(key)} ${row.sourceRow}`} className={`${inputClass} ${key==='name'?'min-w-72':key==='barcode'?'min-w-48':'min-w-24'} ${problem?'!border-red-200 !bg-red-50':''}`} value={row[key]||''} disabled={busy||disabled||row.skip} maxLength={key==='name'?160:128} onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></td>)}
       <td className="min-w-64 space-y-2 p-2"><p className={problem?'text-red-700':'text-slate-600'}>{row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing')}</p>
+       {row.product&&!row.skip&&['READY','EXISTS'].includes(row.status)&&(mode==='skip'||!canUpdate)&&<p className="text-xs text-slate-500">{ar?'تم تخطي المنتج الموجود.':'Existing product skipped.'}</p>}
+       {changesFor(row)&&<button type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
        {row.product&&<p className="text-xs text-slate-500">{row.product.name} · <bdi>{row.product.sku}</bdi> · {row.product.unit}</p>}
        {problem&&<div className="flex flex-wrap gap-2">{canCreate&&row.status==='MISSING'?<button type="button" className={primaryClass} disabled={busy||disabled||row.skip} onClick={()=>autoAdd(index)}>{ar?'إضافة تلقائية':'Auto-add'}</button>:<button type="button" className={buttonClass} disabled={busy||disabled} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>}{canCreate&&row.status==='MISSING'&&<button type="button" className={buttonClass} disabled={busy||disabled} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>}</div>}
       </td></tr>;

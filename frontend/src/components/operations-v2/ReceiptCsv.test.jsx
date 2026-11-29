@@ -133,3 +133,16 @@ test.each(['ar','en'])('shows preview activity while a lookup is pending (%s)',a
  expect(host.querySelector('progress')).toBeNull();
  expect(host.querySelector('[data-import-row]')).toBeTruthy();
 });
+test('existing products are skipped unless update by SKU is selected and confirmed',async()=>{
+ const existing={...product,revision:3};
+ const api=jest.fn(async(path,options)=>options?.method==='PATCH'?{...existing,name:'New milk',revision:4}:{product:existing});
+ render({api,context:{permissions:{'catalogue.edit':true,'catalogue.cost':true}}});
+ await upload('sku,name,quantity\n001,New milk,2');
+ await click('Preview items');
+ expect(button('Update product')).toBeUndefined();
+ act(()=>host.querySelectorAll('input[name="receipt-duplicate-mode"]')[1].click());
+ expect(api.mock.calls.some(([,options])=>options?.method)).toBe(false);
+ await click('Update product');
+ expect(api).toHaveBeenCalledWith('/businesses/b/products/p',{method:'PATCH',body:{revision:3,name:'New milk'}});
+ expect(button('Update product')).toBeUndefined();
+});
