@@ -40,7 +40,8 @@ export function rowIssue(row,cost){
 export const unitCode=value=>({قطعة:'PIECE',علبة:'BOX',كرتون:'CARTON',كيلوغرام:'KG',غرام:'GRAM',لتر:'LITRE',متر:'METRE'})[value]||String(value||'PIECE').toUpperCase();
 const same=(a,b)=>decimal(a).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')===decimal(b).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
 export async function matchRow(row,api,root){
- if(row.product){const product=await api(`${root}/products/${row.product.id}`);return product;}
+ const linkedId=row.product?.id||row.product?.product?.id;
+ if(linkedId){const {product}=await api(`${root}/products/${linkedId}`);return product;}
  // Strong identifiers take precedence; never silently fall back to a similar name.
  if(row.sku||row.barcode){
   const value=row.sku||row.barcode;

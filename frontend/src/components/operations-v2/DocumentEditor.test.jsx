@@ -117,13 +117,13 @@ test.each(['en','ar'])('CSV recovery uses the real product form and preserves pu
  const added={id:'new-product',sku:'SAFI',name:'Safi milk',unit:'LITRE',purchasePrice:'100',active:true};
  api.mockImplementation(async(path,options)=>{
   if(options?.method==='POST'&&path.endsWith('/products')){created=true;return added;}
-  if(path.endsWith('/products/new-product'))return added;
+  if(path.endsWith('/products/new-product'))return {product:added};
   if(path.includes('/products/barcode?')){if(!created)throw new Error('PRODUCT_NOT_FOUND');return {product:added};}
   return {items:[],page:1,pageSize:25,total:0};
  });
  await render(lang,{'catalogue.create':true});
  const input=host.querySelector('input[type=file]');
- Object.defineProperty(input,'files',{value:[{size:100,text:async()=> 'sku,name,unit,quantity,unit_cost\nsafi,Safi milk,LITRE,2,100'}]});
+ Object.defineProperty(input,'files',{value:[{size:100,text:async()=> 'sku,name,unit,quantity,unit_cost\nsafi,Safi milk,LITRE,3,100'}]});
  await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
  await act(async()=>button(lang==='ar'?'معاينة الأصناف':'Preview items').click());
  const createLabel=lang==='ar'?'إضافة المنتج':'Add product';
@@ -135,7 +135,7 @@ test.each(['en','ar'])('CSV recovery uses the real product form and preserves pu
  await act(async()=>host.querySelector('#product-name').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(host.querySelector('#line-quantity-0').value).toBe('1');
  await act(async()=>button(lang==='ar'?'إعادة التحقق':'Recheck rows').click());
- expect(host.querySelector("#line-quantity-1")).toBeNull();
+ expect(host.querySelector("#line-quantity-1").value).toBe("3");
  const writes=api.mock.calls.filter(([,options])=>options?.method);
  expect(writes).toHaveLength(1);expect(writes[0][0]).toBe('/businesses/business/products');
  expect(writes[0][1].body).toMatchObject({name:'Safi milk',sku:'safi',unit:'LITRE',purchasePrice:'100'});

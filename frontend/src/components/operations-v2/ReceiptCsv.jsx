@@ -6,7 +6,7 @@ import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
-import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,unitCode,decimal} from './receiptImport';
+import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,readyLines,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
 const messages={
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
@@ -27,7 +27,7 @@ const messages={
  WORKBOOK:['تعذر قراءة Excel. استخدم XLSX دون خلايا مدمجة.','Could not read Excel. Use XLSX without merged cells.'],
  FORMULA:['حوّل الصيغ والروابط والتواريخ إلى قيم نصية أو رقمية قبل الاستيراد.','Convert formulas, links and dates to plain text or numbers before importing.']
 };
-export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,context,c}){
+export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,onBusy,context,c}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
  const [adding,setAdding]=useState(new Set());
@@ -103,6 +103,15 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
    }catch(e){setError(c?.(e.message)||e.message);}
   });
  }
+ async function receiveCreated(row,product,index){
+  const linked={...row,product,sku:product.sku,name:product.name};
+  const [verified]=await inspectRows([linked],api,root,lines,cost);
+  setRows(previous=>previous.map((item,i)=>i===index?verified:item));
+  if(verified.status==='READY'){
+   onImport(readyLines([verified]));
+   setNotice(ar?'أُضيف الصنف وكميته إلى مسودة الاستلام. أكّد الاستلام لتحديث المخزون.':'Item and quantity added to the receipt draft. Confirm receipt to update stock.');
+  }
+ }
  async function autoAdd(index){
   const source=rows[index];
   if(disabled||lock.current||pendingAdds.current.has(index)||!canCreate||source?.status!=='MISSING'||source.skip)return;
@@ -123,10 +132,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
      minimumStock:'0',active:true,
     }});
    }catch(e){setError(c?.(e.message)&&c(e.message)!==e.message?c(e.message):text('CREATE_FAILED'));return;}
-   const linked={...row,product,sku:product.sku,name:product.name};
-   const [verified]=await inspectRows([linked],api,root,lines,cost);
-   replaceRow(verified);
-   setNotice(ar?'تمت إضافة المنتج.':'Product added.');
+   await receiveCreated(row,product,index);
   });
   addQueue.current=task.catch(()=>{});
   try{await task;}catch(e){setError(text(e.message));}finally{
@@ -194,6 +200,6 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
    </div>
    </div>
   </Modal>}
-  {creating&&current&&<ProductForm {...{api,c,lang}} cost path={`${root}/products`} initialName={current.name||''} initialSku={current.sku||''} initialPurchasePrice={decimal(current.unitCost)} initialSellingPrice={decimal(current.sellingPrice)} initialBarcodes={current.barcode||''} initialUnit={unitCode(current.unit)} draftScope={`receipt-import:${current.sku||current.name||current.sourceRow}`} close={()=>{setCreating(false);setActive(null);}} done={(saved,product)=>{setCreating(false);if(saved&&product)match(product);else setActive(null);}}/>}
+  {creating&&current&&<ProductForm {...{api,c,lang}} cost path={`${root}/products`} initialName={current.name||''} initialSku={current.sku||''} initialPurchasePrice={decimal(current.unitCost)} initialSellingPrice={decimal(current.sellingPrice)} initialBarcodes={current.barcode||''} initialUnit={unitCode(current.unit)} draftScope={`receipt-import:${current.sku||current.name||current.sourceRow}`} close={()=>{setCreating(false);setActive(null);}} done={(saved,product)=>{setCreating(false);if(saved&&product)run(()=>receiveCreated(current,product,active));setActive(null);}}/>}
  </div>;
 }

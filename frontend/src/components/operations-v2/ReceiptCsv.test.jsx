@@ -12,7 +12,7 @@ const product={id:'p',sku:'001',name:'Milk',unit:'LITRE',purchasePrice:'3',activ
 const button=label=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
 beforeEach(()=>{jest.clearAllMocks();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
-function render(props={}){const api=jest.fn(async path=>path.endsWith('/products/p')?product:{product});const onImport=jest.fn();act(()=>root.render(<ReceiptCsv api={api} onImport={onImport} onBusy={()=>{}} lang="en" c={key=>key} root="/businesses/b" cost lines={[]} {...props}/>));return {api,onImport};}
+function render(props={}){const api=jest.fn(async path=>({product}));const onImport=jest.fn();act(()=>root.render(<ReceiptCsv api={api} onImport={onImport} onBusy={()=>{}} lang="en" c={key=>key} root="/businesses/b" cost lines={[]} {...props}/>));return {api,onImport};}
 async function upload(text,name='items.csv',size=text.length){const input=host.querySelector('input[type=file]');Object.defineProperty(input,'files',{configurable:true,value:[{name,size,text:async()=>text,arrayBuffer:async()=>new ArrayBuffer(4)}]});await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));}
 async function click(label){await act(async()=>button(label).click());}
 for(const lang of ['en','ar'])test(`missing rows are red and retained (${lang})`,async()=>{
@@ -49,11 +49,11 @@ test('permission restrictions hide product creation and cost columns',async()=>{
  render({cost:false,api:jest.fn().mockRejectedValue(Error('PRODUCT_NOT_FOUND'))});await upload('sku,quantity,unit_cost\nNEW,1,5');expect([...host.querySelectorAll('select')][2].value).toBe('');await click('Preview items');expect(button('Add product')).toBeUndefined();
 });
 test('failed lookups retain editable rows and retry succeeds',async()=>{
- let offline=true;const api=jest.fn(async path=>{if(offline)throw Error('NETWORK_ERROR');return path.endsWith('/products/p')?product:{product};});
+ let offline=true;const api=jest.fn(async path=>{if(offline)throw Error('NETWORK_ERROR');return ({product});});
  render({api});await upload('sku,quantity\n001,2');await click('Preview items');expect(host.textContent).toContain('Could not verify');offline=false;await click('Recheck rows');expect(host.textContent).toContain('Ready');
 });
 test('recheck detects catalogue changes and never imports an inactive match',async()=>{
- let inactive=false;const api=jest.fn(async path=>path.endsWith('/products/p')?{...product,active:!inactive}:{product});const {onImport}=render({api});
+ let inactive=false;const api=jest.fn(async path=>({product:{...product,active:!inactive}}));const {onImport}=render({api});
  await upload('sku,quantity\n001,1');await click('Preview items');inactive=true;await click('Recheck rows');expect(onImport).not.toHaveBeenCalled();expect(host.textContent).toContain('Add it first');
 });
 test('invalid quantity can be corrected in the review table',async()=>{
@@ -70,7 +70,7 @@ for(const lang of ['en','ar'])test(`auto-add creates a product from the row with
  let created=null;
  const api=jest.fn(async(path,options)=>{
   if(options?.method==='POST'){created={...options.body,id:'new',sku:'NEW'};return created;}
-  if(path.endsWith('/products/new'))return created;
+  if(path.endsWith('/products/new'))return {product:created};
   if(created)return {product:created};
   throw Error('PRODUCT_NOT_FOUND');
  });
@@ -79,7 +79,7 @@ for(const lang of ['en','ar'])test(`auto-add creates a product from the row with
  expect(button(lang==='ar'?'اختيار منتج':'Choose product')).toBeUndefined();
  await click(lang==='ar'?'إضافة تلقائية':'Auto-add');
  expect(api.mock.calls.filter(([,o])=>o?.method==='POST')).toEqual([['/businesses/b/products',{method:'POST',body:{sku:'NEW',name:'New milk',unit:'LITRE',purchasePrice:'450',sellingPrice:'600',barcodes:['00123'],minimumStock:'0',active:true}}]]);
- expect(onImport).not.toHaveBeenCalled();
+ expect(onImport).toHaveBeenCalledWith([expect.objectContaining({quantity:'2',productId:'new'})]);
  expect(host.textContent).toContain(lang==='ar'?'جاهز':'Ready');
 });
 test('auto-add rechecks products and avoids creating a duplicate',async()=>{
