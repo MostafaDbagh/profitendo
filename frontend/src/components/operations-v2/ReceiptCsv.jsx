@@ -29,6 +29,8 @@ const messages={
 };
 export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,context,c}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
+ const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
+ const [adding,setAdding]=useState(new Set());
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
  const [preview,setPreview]=useState(null);
@@ -102,11 +104,15 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
   });
  }
  async function autoAdd(index){
-  if(!canCreate||rows[index]?.status!=='MISSING'||rows[index]?.skip)return;
-  await run(async()=>{
-   // Recheck first: a previous request or another user may have created it already.
-   const checked=await inspectRows(rows,api,root,lines,cost);setRows(checked);
-   const row=checked[index];if(row.status!=='MISSING')return;
+  const source=rows[index];
+  if(disabled||lock.current||pendingAdds.current.has(index)||!canCreate||source?.status!=='MISSING'||source.skip)return;
+  pendingAdds.current.add(index);
+  setAdding(new Set(pendingAdds.current));
+  setError('');setNotice('');
+  const replaceRow=value=>setRows(previous=>previous.map((item,i)=>i===index?value:item));
+  const task=addQueue.current.then(async()=>{
+   const [row]=await inspectRows([source],api,root,lines,cost);
+   if(row.status!=='MISSING'){replaceRow(row);return;}
    if(!row.name?.trim()||row.name.trim().length<2||!decimal(row.unitCost))throw Error('CREATE_DETAILS');
    let product;
    try{
@@ -117,11 +123,16 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
      minimumStock:'0',active:true,
     }});
    }catch(e){setError(c?.(e.message)&&c(e.message)!==e.message?c(e.message):text('CREATE_FAILED'));return;}
-   const linked=checked.map((item,i)=>i===index?{...item,product,sku:product.sku,name:product.name,status:null}:item);
-   setRows(linked);
-   setRows(await inspectRows(linked,api,root,lines,cost));
+   const linked={...row,product,sku:product.sku,name:product.name};
+   const [verified]=await inspectRows([linked],api,root,lines,cost);
+   replaceRow(verified);
    setNotice(ar?'تمت إضافة المنتج.':'Product added.');
   });
+  addQueue.current=task.catch(()=>{});
+  try{await task;}catch(e){setError(text(e.message));}finally{
+   pendingAdds.current.delete(index);
+   setAdding(new Set(pendingAdds.current));
+  }
  }
  function match(product){if(product.active===false)return;setRows(previous=>previous.map((row,i)=>i===active?{...row,product,sku:product.sku,name:product.name,status:null}:row));setActive(null);}
  const current=active==null?null:rows[active];
@@ -133,7 +144,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
   </div>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {!sheets.length&&feedback}
-  {!!sheets.length&&!creating&&<Modal wide {...{lang,c,busy}} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={ar?'راجع بيانات الملف.':'Review the file contents.'}>
+  {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={ar?'راجع بيانات الملف.':'Review the file contents.'}>
    <div className="min-w-0 space-y-4">
    <fieldset disabled={busy||disabled} className="space-y-2">
     <legend className="text-sm font-semibold">{ar?'طريقة التعامل مع التكرار':'Duplicate handling'}</legend>
@@ -151,7 +162,6 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
     <h3 className="font-semibold">{ar?'مطابقة الأعمدة':'Map columns'}</h3>
     <p className="text-sm text-slate-500">{ar?'الأعمدة غير المعروفة تُتجاهل تلقائياً. يمكنك ربطها بحقل مدعوم.':'Unrecognized columns are ignored automatically. You can map them to a supported field.'}</p>
     <div className="grid max-h-80 gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{sheets[sheet].grid[0].map((header,i)=><label key={i} className="min-w-0 text-sm"><span className="block truncate" title={header}>{header||`${ar?'عمود':'Column'} ${i+1}`}</span><select aria-label={`${ar?'ربط العمود':'Map column'} ${i+1}`} className={inputClass} value={mapping[i]} disabled={busy||disabled} onChange={e=>setMapping(old=>old.map((key,n)=>n===i?e.target.value:key))}><option value="">{ar?'تجاهل':'Ignore'}</option>{fields.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>)}</div>
-    <button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>
     {preview && <div className="rounded-xl border border-emerald-200 bg-white p-4 text-sm text-emerald-900">
      <div className="flex flex-wrap items-center justify-between gap-2"><p role="status" className="font-semibold">{ar?'جارٍ التحقق من الأصناف في دليل المنتجات':'Checking items against your product catalogue'}</p>
      <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold tabular text-emerald-800">{ar ? `${preview.checked.toLocaleString(lang)} من ${preview.total.toLocaleString(lang)}` : `${preview.checked.toLocaleString(lang)} of ${preview.total.toLocaleString(lang)}`}</span></div>
@@ -162,23 +172,25 @@ export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,con
     <h3 className="font-semibold">{ar?'مراجعة الأصناف':'Review items'} ({rows.length})</h3>
     <p className="text-sm text-slate-500">{ar?'الصفوف الحمراء تحتاج تصحيحاً أو إضافة المنتج أولاً. يمكنك استبعادها. الإضافة التلقائية تنشئ المنتج من بيانات السطر عند الضغط عليها فقط؛ المخزون لا يتغير.':'Red rows need correction or the product added first. You can exclude them. Auto-add creates the product from the row only when clicked; stock stays unchanged.'}</p>
     <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[850px] text-start text-sm"><thead className="bg-slate-50"><tr><th className="p-2 text-start">{ar?'تضمين':'Include'}</th>{reviewFields.map(key=><th key={key} className="p-2 text-start">{label(key)}</th>)}<th className="p-2 text-start">{ar?'الحالة':'Status'}</th></tr></thead><tbody>{rows.map((row,index)=>{
+     const rowBusy=busy||adding.has(index);
      const problem=row.status&&!['READY','EXISTS','SKIPPED'].includes(row.status);
-     return <tr key={index} data-import-row={row.sourceRow} className={problem?'border-t border-red-200 bg-red-50':'border-t border-slate-100'}>
-      <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" checked={!row.skip} disabled={busy||disabled} onChange={e=>edit(index,'skip',!e.target.checked)} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
-      {reviewFields.map(key=><td key={key} className="p-2"><input aria-label={`${label(key)} ${row.sourceRow}`} className={`${inputClass} ${key==='name'?'min-w-72':key==='barcode'?'min-w-48':'min-w-24'} ${problem?'!border-red-200 !bg-red-50':''}`} value={row[key]||''} disabled={busy||disabled||row.skip} maxLength={key==='name'?160:128} onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></td>)}
+     return <tr aria-busy={adding.has(index)} key={index} data-import-row={row.sourceRow} className={problem?'border-t border-red-200 bg-red-50':'border-t border-slate-100'}>
+      <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" checked={!row.skip} disabled={rowBusy||disabled} onChange={e=>edit(index,'skip',!e.target.checked)} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
+      {reviewFields.map(key=><td key={key} className="p-2"><input aria-label={`${label(key)} ${row.sourceRow}`} className={`${inputClass} ${key==='name'?'min-w-72':key==='barcode'?'min-w-48':'min-w-24'} ${problem?'!border-red-200 !bg-red-50':''}`} value={row[key]||''} disabled={rowBusy||disabled||row.skip} maxLength={key==='name'?160:128} onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></td>)}
       <td className="min-w-64 space-y-2 p-2"><p className={problem?'text-red-700':'text-slate-600'}>{row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing')}</p>
        {row.product&&!row.skip&&['READY','EXISTS'].includes(row.status)&&(mode==='skip'||!canUpdate)&&<p className="text-xs text-slate-500">{ar?'تم تخطي المنتج الموجود.':'Existing product skipped.'}</p>}
-       {changesFor(row)&&<button type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
+       {changesFor(row)&&<button type="button" className={buttonClass} disabled={disabled||rowBusy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
        {row.product&&<p className="text-xs text-slate-500">{row.product.name} · <bdi>{row.product.sku}</bdi> · {row.product.unit}</p>}
-       {problem&&<div className="flex flex-wrap gap-2">{canCreate&&row.status==='MISSING'?<button type="button" className={primaryClass} disabled={busy||disabled||row.skip} onClick={()=>autoAdd(index)}>{ar?'إضافة تلقائية':'Auto-add'}</button>:<button type="button" className={buttonClass} disabled={busy||disabled} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>}{canCreate&&row.status==='MISSING'&&<button type="button" className={buttonClass} disabled={busy||disabled} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>}</div>}
+       {problem&&<div className="flex flex-wrap gap-2">{canCreate&&row.status==='MISSING'?<button type="button" className={primaryClass} disabled={rowBusy||disabled||row.skip} onClick={()=>autoAdd(index)}>{adding.has(index)&&<Loader2 aria-hidden="true" className="motion-safe:animate-spin"/>}{ar?'إضافة تلقائية':'Auto-add'}</button>:<button type="button" className={buttonClass} disabled={rowBusy||disabled} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>}{canCreate&&row.status==='MISSING'&&<button type="button" className={buttonClass} disabled={rowBusy||disabled} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>}</div>}
       </td></tr>;
     })}</tbody></table></div>
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
 
    </>}
-   <div className="flex flex-wrap gap-2">
-    {!!rows.length&&<button type="button" className={buttonClass} disabled={busy||disabled} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
-    <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
+   <div className="flex items-center gap-2">
+    {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
+    {!!rows.length&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
+    <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
    </div>
    </div>
   </Modal>}

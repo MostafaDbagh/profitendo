@@ -100,10 +100,14 @@ test('auto-add requires name and cost and respects creation permissions',async()
 test('auto-add blocks double clicks and retains rows after a failed save',async()=>{
  let rejectSave;const api=jest.fn(async(path,o)=>{if(o?.method==='POST')return new Promise((resolve,reject)=>{rejectSave=reject;});throw Error('PRODUCT_NOT_FOUND');});
  render({api,context:{permissions:{'catalogue.create':true,'catalogue.cost':true}}});
- await upload('sku,name,quantity,unit_cost\nNEW,New milk,2,3');await click('Preview items');
+ await upload('sku,name,quantity,unit_cost\nNEW,New milk,2,3\nOTHER,Other milk,1,2');await click('Preview items');
  await act(async()=>{button('Auto-add').click();button('Auto-add').click();});
  expect(button('Auto-add').disabled).toBe(true);expect(api.mock.calls.filter(([,o])=>o?.method==='POST')).toHaveLength(1);
+ const other=host.querySelector('input[aria-label="Product name 3"]');
+ expect(other.disabled).toBe(false);
+ act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(other,'Edited milk');other.dispatchEvent(new Event('input',{bubbles:true}));});
  await act(async()=>rejectSave(Error('NETWORK_ERROR')));
+ expect(other.value).toBe('Edited milk');
  expect(host.querySelector('[role=alert]').textContent).toContain('Could not add the product');
  expect(host.querySelector('input[aria-label="Product name 2"]').value).toBe('New milk');expect(button('Auto-add').disabled).toBe(false);
 });
