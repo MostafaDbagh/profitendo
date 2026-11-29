@@ -6,7 +6,7 @@ import {downloadCsv} from '../completion-v2/Shared';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
-import {receiptCsv,csvCell} from './receiptCsvUtils';
+import {csvCell} from './receiptCsvUtils';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
 import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,readyLines,canApply,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
@@ -111,8 +111,6 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
   <div className="flex flex-wrap gap-2">
    <input ref={file} type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label={ar?'استيراد ملف':'Import file'} onChange={upload} disabled={disabled||busy}/>
    <button type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}><Upload className="h-4 w-4" aria-hidden="true"/>{busy?(ar?'جارٍ التحقق…':'Checking…'):(ar?'استيراد CSV / Excel':'Import CSV / Excel')}</button>
-   <button type="button" className={buttonClass} disabled={disabled||busy||!lines.length} onClick={()=>downloadCsv({filename:'receipt-items.csv',csv:receiptCsv(lines,cost,lang)})}><Download className="h-4 w-4" aria-hidden="true"/>{ar?'تصدير المسودة CSV':'Export draft CSV'}</button>
-   <button type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>downloadCsv({filename:'receipt-template.csv',csv:receiptCsv([],cost,lang)+'\r\n'})}>{ar?'تنزيل قالب CSV':'Download CSV template'}</button>
   </div>
   <p className="text-xs text-slate-500">{ar?'الحد الأقصى لحجم الملف ٥٠ ميغابايت. نستخدم الحقول المدعومة فقط ونتجاهل البقية. راجع المطابقة والكميات قبل الإضافة؛ الكميات بالوحدة الأساسية.':'Maximum file size is 50 MB. Only supported fields are used; extra columns are ignored. Review matches and base-unit quantities before adding.'}</p>
   <LocalDraftNotice {...{draft,lang,busy}}/>
