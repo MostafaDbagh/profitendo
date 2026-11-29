@@ -14,7 +14,6 @@ import ProductSearch from './ProductSearch';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { unitLabel } from '../catalogue-v2/units';
 import Totals, {displayAmount} from './Totals';
-import ReceiptSteps from './ReceiptSteps';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { Feedback, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
@@ -93,7 +92,6 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </button>
  </header>
  {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} onBusy={setImporting} onImport={rows=>{setLines(old=>[...old,...rows]);setError('');}}/>}
- {kind==='RECEIPT'&&<ReceiptSteps stage={0} canConfirm={context.permissions['receiving.confirm']} c={c}/>}
  <div className={`${panelClass} grid gap-4 sm:grid-cols-2 lg:grid-cols-3`}>
  <LocationChips {...{context,api,c,lang}} value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">
