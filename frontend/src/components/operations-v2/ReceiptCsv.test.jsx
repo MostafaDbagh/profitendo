@@ -150,3 +150,10 @@ test('existing products are skipped unless update by SKU is selected and confirm
  expect(api).toHaveBeenCalledWith('/businesses/b/products/p',{method:'PATCH',body:{revision:3,name:'New milk'}});
  expect(button('Update product')).toBeUndefined();
 });
+test.each(['ar','en'])('a matched product with a different unit needs a unit correction (%s)',async lang=>{
+ render({lang});
+ await upload('sku,quantity,unit\n001,2,PIECE');
+ await click(lang==='ar'?'معاينة الأصناف':'Preview items');
+ expect(host.textContent).toContain(lang==='ar'?'الوحدة لا تطابق':'Unit differs');
+ expect(button(lang==='ar'?'اختيار منتج':'Choose product')).toBeUndefined();
+});
