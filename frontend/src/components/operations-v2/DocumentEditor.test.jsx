@@ -134,7 +134,7 @@ test.each(['en','ar'])('CSV recovery uses the real product form and preserves pu
  expect(host.querySelector('#product-purchasePrice').value).toBe('100');
  await act(async()=>host.querySelector('#product-name').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(host.querySelector('#line-quantity-0').value).toBe('1');
- await act(async()=>button(lang==='ar'?'إعادة التحقق':'Recheck rows').click());
+ await act(async()=>button(lang==='ar'?'تأكيد الاستيراد':'Confirm import').click());
  expect(host.querySelector("#line-quantity-1").value).toBe("3");
  const writes=api.mock.calls.filter(([,options])=>options?.method);
  expect(writes).toHaveLength(1);expect(writes[0][0]).toBe('/businesses/business/products');

@@ -6,7 +6,7 @@ import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
-import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,readyLines,unitCode,decimal} from './receiptImport';
+import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,canApply,readyLines,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
 const messages={
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
@@ -103,6 +103,20 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    }catch(e){setError(c?.(e.message)||e.message);}
   });
  }
+ function canConfirm(items){
+  return canApply(items)&&items.some(item=>!item.skip);
+ }
+ async function confirmImport(){
+  if(pendingAdds.current.size)return;
+  await run(async()=>{
+   const checked=await inspectRows(rows,api,root,lines,cost);
+   setRows(checked);
+   if(!canConfirm(checked))return;
+   const items=readyLines(checked);
+   if(items.length)onImport(items);
+   reset();
+  });
+ }
  async function receiveCreated(row,product,index){
   const linked={...row,createdProductId:product.id,product,sku:product.sku,name:product.name};
   const [verified]=await inspectRows([linked],api,root,lines,cost);
@@ -195,7 +209,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    </>}
    <div className="flex items-center gap-2">
     {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
-    {!!rows.length&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
+    {canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{ar?'تأكيد الاستيراد':'Confirm import'}</button>}
+    {!!rows.length&&!canConfirm(rows)&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
     <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
    </div>
    </div>

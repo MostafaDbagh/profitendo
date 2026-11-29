@@ -54,7 +54,7 @@ test('failed lookups retain editable rows and retry succeeds',async()=>{
 });
 test('recheck detects catalogue changes and never imports an inactive match',async()=>{
  let inactive=false;const api=jest.fn(async path=>({product:{...product,active:!inactive}}));const {onImport}=render({api});
- await upload('sku,quantity\n001,1');await click('Preview items');inactive=true;await click('Recheck rows');expect(onImport).not.toHaveBeenCalled();expect(host.textContent).toContain('Add it first');
+ await upload('sku,quantity\n001,1');await click('Preview items');inactive=true;await click('Confirm import');expect(onImport).not.toHaveBeenCalled();expect(host.textContent).toContain('Add it first');
 });
 test('invalid quantity can be corrected in the review table',async()=>{
  render();await upload('sku,quantity\n001,wrong');await click('Preview items');
