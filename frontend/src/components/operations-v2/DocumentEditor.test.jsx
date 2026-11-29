@@ -135,9 +135,7 @@ test.each(['en','ar'])('CSV recovery uses the real product form and preserves pu
  await act(async()=>host.querySelector('#product-name').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(host.querySelector('#line-quantity-0').value).toBe('1');
  await act(async()=>button(lang==='ar'?'إعادة التحقق':'Recheck rows').click());
- await act(async()=>button(lang==='ar'?'إضافة الأصناف المراجعة إلى المسودة':'Add reviewed items to draft').click());
- expect(host.querySelector('#line-quantity-1').value).toBe('2');
- expect(host.querySelector('#line-cost-1').value).toBe('100');
+ expect(host.querySelector("#line-quantity-1")).toBeNull();
  const writes=api.mock.calls.filter(([,options])=>options?.method);
  expect(writes).toHaveLength(1);expect(writes[0][0]).toBe('/businesses/business/products');
  expect(writes[0][1].body).toMatchObject({name:'Safi milk',sku:'safi',unit:'LITRE',purchasePrice:'100'});

@@ -1,14 +1,12 @@
 import {useRef,useState} from 'react';
-import {Download,Loader2,Upload} from 'lucide-react';
+import {Loader2,Upload} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
-import {downloadCsv} from '../completion-v2/Shared';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
-import {csvCell} from './receiptCsvUtils';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
-import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,readyLines,canApply,unitCode,decimal} from './receiptImport';
+import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
 const messages={
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
@@ -29,7 +27,7 @@ const messages={
  WORKBOOK:['تعذر قراءة Excel. استخدم XLSX دون خلايا مدمجة.','Could not read Excel. Use XLSX without merged cells.'],
  FORMULA:['حوّل الصيغ والروابط والتواريخ إلى قيم نصية أو رقمية قبل الاستيراد.','Convert formulas, links and dates to plain text or numbers before importing.']
 };
-export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,onBusy,context,c}){
+export default function ReceiptCsv({api,root,lang,cost,lines,disabled,onBusy,context,c}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
@@ -73,12 +71,6 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
  }
  function edit(index,key,value){setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
  async function check(){await run(async()=>setRows(await inspectRows(rows,api,root,lines,cost)));}
- async function apply(){await run(async()=>{
-  const checked=await inspectRows(rows,api,root,lines,cost);setRows(checked);
-  if(!canApply(checked))return;
-  const items=readyLines(checked);if(items.length)onImport(items);
-  reset();setNotice(ar?'أُضيفت الأصناف إلى مسودة الشراء. لا يتغير المخزون حتى تأكيد الاستلام.':'Items added to the purchase draft. Stock changes only after confirming receipt.');
- });}
  async function autoAdd(index){
   if(!canCreate||rows[index]?.status!=='MISSING'||rows[index]?.skip)return;
   await run(async()=>{
@@ -98,14 +90,10 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    const linked=checked.map((item,i)=>i===index?{...item,product,sku:product.sku,name:product.name,status:null}:item);
    setRows(linked);
    setRows(await inspectRows(linked,api,root,lines,cost));
-   setNotice(ar?'تمت إضافة المنتج. أضف الأصناف المراجعة إلى المسودة للمتابعة.':'Product added. Add the reviewed items to the draft to continue.');
+   setNotice(ar?'تمت إضافة المنتج.':'Product added.');
   });
  }
  function match(product){if(product.active===false)return;setRows(previous=>previous.map((row,i)=>i===active?{...row,product,sku:product.sku,name:product.name,status:null}:row));setActive(null);}
- function exportReview(){
-  const headers=fields.map(label);
-  downloadCsv({filename:'purchase-import-review.csv',csv:[headers.map(csvCell).join(','),...rows.map(row=>fields.map(key=>csvCell(row[key])).join(','))].join('\r\n')});
- }
  const current=active==null?null:rows[active];
  const feedback=<> {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}</>;
  return <div className="space-y-3">
@@ -115,7 +103,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
   </div>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {!sheets.length&&feedback}
-  {!!sheets.length&&!creating&&<Modal wide {...{lang,c,busy}} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={ar?'راجع بيانات الملف قبل إضافتها إلى مسودة الشراء.':'Review the file before adding items to the purchase draft.'}>
+  {!!sheets.length&&!creating&&<Modal wide {...{lang,c,busy}} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={ar?'راجع بيانات الملف.':'Review the file contents.'}>
    <div className="min-w-0 space-y-4">
    {feedback}
    {!rows.length&&<>
@@ -132,8 +120,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
     </div>}
    </>}
    {!!rows.length&&<>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold">{ar?'مراجعة الأصناف':'Review items'} ({rows.length})</h3><button type="button" className={buttonClass} onClick={exportReview} disabled={busy||disabled}><Download className="h-4 w-4" aria-hidden="true"/>{ar?'تصدير المعاينة CSV':'Export preview CSV'}</button></div>
-    <p className="text-sm text-slate-500">{ar?'الصفوف الحمراء تحتاج تصحيحاً أو إضافة المنتج أولاً. يمكنك تصديرها أو استبعادها. الإضافة التلقائية تنشئ المنتج من بيانات السطر عند الضغط عليها فقط؛ المخزون لا يتغير.':'Red rows need correction or the product added first. You can export or exclude them. Auto-add creates the product from the row only when clicked; stock stays unchanged.'}</p>
+    <h3 className="font-semibold">{ar?'مراجعة الأصناف':'Review items'} ({rows.length})</h3>
+    <p className="text-sm text-slate-500">{ar?'الصفوف الحمراء تحتاج تصحيحاً أو إضافة المنتج أولاً. يمكنك استبعادها. الإضافة التلقائية تنشئ المنتج من بيانات السطر عند الضغط عليها فقط؛ المخزون لا يتغير.':'Red rows need correction or the product added first. You can exclude them. Auto-add creates the product from the row only when clicked; stock stays unchanged.'}</p>
     <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[850px] text-start text-sm"><thead className="bg-slate-50"><tr><th className="p-2 text-start">{ar?'تضمين':'Include'}</th>{reviewFields.map(key=><th key={key} className="p-2 text-start">{label(key)}</th>)}<th className="p-2 text-start">{ar?'الحالة':'Status'}</th></tr></thead><tbody>{rows.map((row,index)=>{
      const problem=row.status&&!['READY','EXISTS','SKIPPED'].includes(row.status);
      return <tr key={index} data-import-row={row.sourceRow} className={problem?'border-t border-red-200 bg-red-50':'border-t border-slate-100'}>
@@ -145,9 +133,12 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
       </td></tr>;
     })}</tbody></table></div>
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
-    <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy||disabled} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button><button type="button" className={primaryClass} disabled={busy||disabled||!canApply(rows)} onClick={apply}>{ar?'إضافة الأصناف المراجعة إلى المسودة':'Add reviewed items to draft'}</button><button type="button" className={buttonClass} disabled={busy||disabled} onClick={()=>{setRows([]);setActive(null);}}>{ar?'تعديل ربط الأعمدة':'Change column mapping'}</button></div>
+
    </>}
-   <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
+   <div className="flex flex-wrap gap-2">
+    {!!rows.length&&<button type="button" className={buttonClass} disabled={busy||disabled} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
+    <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
+   </div>
    </div>
   </Modal>}
   {creating&&current&&<ProductForm {...{api,c,lang}} cost path={`${root}/products`} initialName={current.name||''} initialSku={current.sku||''} initialPurchasePrice={decimal(current.unitCost)} initialSellingPrice={decimal(current.sellingPrice)} initialBarcodes={current.barcode||''} initialUnit={unitCode(current.unit)} draftScope={`receipt-import:${current.sku||current.name||current.sourceRow}`} close={()=>{setCreating(false);setActive(null);}} done={(saved,product)=>{setCreating(false);if(saved&&product)match(product);else setActive(null);}}/>}
