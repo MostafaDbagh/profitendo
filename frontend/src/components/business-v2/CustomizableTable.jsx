@@ -1,4 +1,5 @@
 import {useRef, useState} from 'react';
+import {mutedButtonClass} from '../page-layout/tokens';
 import {Field} from '../auth-v2/Fields';
 import {Table, Modal, Feedback, buttonClass, primaryClass} from './UI';
 
@@ -26,7 +27,7 @@ export default function CustomizableTable({tableName, actionKey, context, api, r
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
   return <>
-    {permissions['business.edit']&&<button type="button" ref={trigger} className={`${buttonClass} mb-4`} onClick={()=>{setDraft({});setError('');}}>{title}</button>}
+    {permissions['business.edit']&&<button type="button" ref={trigger} className={`${mutedButtonClass} mb-4`} onClick={()=>{setDraft({});setError('');}}>{title}</button>}
     <Table {...props} headers={headers} c={(key,...args)=>labels[columnKey(key)]||c(key,...args)}/>
     {draft&&<Modal {...{title,busy,c,lang}} close={()=>setDraft(null)} returnFocus={trigger.current}
       description={lang==='ar'?'خصّص التسميات الظاهرة في هذه الشاشة لنشاطك. امسح النص لاستعادة الاسم الأصلي.':'Customize the labels shown on this screen for your business. Clear a field to restore its default.'}>

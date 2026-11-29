@@ -1,5 +1,5 @@
 import CustomizableTable from '../business-v2/CustomizableTable';
-import {rowButtonClass} from '../page-layout/tokens';
+import {mutedButtonClass,rowButtonClass} from '../page-layout/tokens';
 import TableStatus from '../page-layout/TableStatus';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
@@ -86,7 +86,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
     actions={actions} pagination={data&&<Pager {...{data,setPage}} c={key=>defaults[key]?displayLabel(key):c(key)}/>}
     toolbar={<>
     <details className={`${panelClass} group !p-0`}>
-      <summary className={`${buttonClass} flex w-full cursor-pointer list-none justify-between group-open:bg-muted [&::-webkit-details-marker]:hidden`}>
+      <summary className={`${mutedButtonClass} flex w-full cursor-pointer list-none justify-between [&::-webkit-details-marker]:hidden`}>
         <span className="flex items-center gap-2">
           <ScanBarcode aria-hidden="true" className="text-emerald-700"/>
           {displayLabel('scanner')}

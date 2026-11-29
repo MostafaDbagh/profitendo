@@ -52,9 +52,12 @@ export default function PlannedOrderEditor({context,api,c,lang,document,initialS
 
   useEffect(()=>{onBusyChange?.(busy);return ()=>onBusyChange?.(false);},[busy,onBusyChange]);
   return <section className="max-w-2xl space-y-5">
-    <button type="button" className={buttonClass} disabled={busy} onClick={close}>
-      <ArrowRight aria-hidden="true" className="h-4 w-4 ltr:rotate-180"/>{embedded?(ar?'عرض سجل المشتريات':'Show purchase history'):c('back')}
-    </button>
+    {embedded?<a href={busy?undefined:'?tab=purchases'} aria-disabled={Boolean(busy)} className="text-sm font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 aria-disabled:opacity-50" onClick={event=>{
+     if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+     event.preventDefault();if(!(busy))close();
+   }}>{ar?'عرض سجل المشتريات':'Show purchase history'}</a>:<button type="button" className={buttonClass} disabled={busy} onClick={close}>
+      <ArrowRight aria-hidden="true" className="h-4 w-4 ltr:rotate-180"/>{c('back')}
+    </button>}
     {!embedded&&<PageHeader title={c(document?'editDocument':'newOrder')}/>}
     <LocalDraftNotice {...{draft,lang,busy}}/>
     <Feedback {...{error,c}}/>

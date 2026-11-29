@@ -86,10 +86,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  return <section className="mx-auto w-full max-w-5xl space-y-5">
  <header className="flex flex-wrap items-center justify-between gap-3">
   {(addingPurchase||!embedded)&&<PageHeader title={addingPurchase?(lang==='ar'?'إضافة شراء':'Add purchase'):c(kind==='ORDER'?'newOrder':'newReceipt')}/>}
-  <button type="button" className={buttonClass} disabled={busy||scanning||importing} onClick={close}>
+  {embedded?<a href={busy||scanning||importing?undefined:'?tab=purchases'} aria-disabled={Boolean(busy||scanning||importing)} className="text-sm font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 aria-disabled:opacity-50" onClick={event=>{
+     if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+     event.preventDefault();if(!(busy||scanning||importing))close();
+   }}>{lang==='ar'?'عرض سجل المشتريات':'Show purchase history'}</a>:<button type="button" className={buttonClass} disabled={busy||scanning||importing} onClick={close}>
    <ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`}/>
-   {embedded?(lang==='ar'?'عرض سجل المشتريات':'Show purchase history'):c('back')}
-  </button>
+   {c('back')}
+  </button>}
  </header>
  {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
  <div className={`${panelClass} grid gap-4 sm:grid-cols-2 lg:grid-cols-3`}>
