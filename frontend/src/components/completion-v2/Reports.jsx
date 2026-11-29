@@ -88,9 +88,9 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
 
   return <PageLayout>
     <PageHeader title={c('reports')}/>
-    <div className="flex max-w-full overflow-x-auto border-b border-slate-200" role="group" aria-label={c('reportView')}>
+    <div className="flex h-9 w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground" role="group" aria-label={c('reportView')}>
       {primary.map(key => <button key={key} type="button" aria-pressed={view === key}
-        className={`shrink-0 border-b-2 px-3 py-3 text-sm font-semibold focus-visible:outline-emerald-600 lg:px-4 ${view===key ? "border-emerald-600 text-emerald-700" : "border-transparent text-slate-700 hover:text-emerald-700"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
+        className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view===key ? "bg-background text-foreground shadow" : "hover:text-foreground"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
     </div>
     <div className={`${panelClass} flex flex-wrap items-end gap-4`}>
       {!moneyView && <div className="min-w-0 flex-[2_1_32rem] space-y-2"><div className="flex flex-wrap gap-2" role="group" aria-label={c('reportPeriod')}>
