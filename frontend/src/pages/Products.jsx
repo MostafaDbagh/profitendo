@@ -312,7 +312,7 @@ export default function Products() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="delete-cancel-btn">{t("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel data-action="cancel" data-testid="delete-cancel-btn">{t("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               data-testid="delete-confirm-btn"
               onClick={confirmDelete}

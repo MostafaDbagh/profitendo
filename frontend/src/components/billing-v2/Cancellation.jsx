@@ -21,12 +21,12 @@ export default function Cancellation({ businessId, api, c, lang, compact=false }
         : <p className="text-sm text-slate-600">{c(data.cancellationAvailable ? 'cancellationHint' : 'noLinkedSubscription')}</p>)}
     </div>
       {data && <div className="flex flex-wrap items-center gap-2">
-        {data.cancellationAvailable && !data.cancellation && <button ref={trigger} className={`${buttonClass} !text-red-700 !border-red-200 hover:!bg-red-50`} onClick={() => { setFailure(''); setOpen(true); }}>{c('cancelSubscription')}</button>}
+        {data.cancellationAvailable && !data.cancellation && <button data-action="cancel" ref={trigger} className={`${buttonClass} !text-red-700 !border-red-200 hover:!bg-red-50`} onClick={() => { setFailure(''); setOpen(true); }}>{c('cancelSubscription')}</button>}
         <button className={compact ? `${buttonClass} !border-orange-300 !bg-orange-300 !text-slate-950 hover:!bg-orange-400` : buttonClass} onClick={reload}>{c('refreshStatus')}</button>
       </div>}
     {open && <Modal title={c('cancelSubscription')} description={c('cancellationConfirmHint')} {...{c,lang,busy}} returnFocus={trigger.current} close={() => setOpen(false)}>
       <Feedback error={failure} c={c} />
-      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button className={buttonClass} disabled={busy} onClick={() => setOpen(false)}>{c('keepSubscription')}</button><button className={`${buttonClass} !bg-red-600 !text-white !border-red-600 hover:!bg-red-700`} disabled={busy} onClick={submit}>{c(busy ? 'saving' : 'confirmCancellation')}</button></div>
+      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button className={buttonClass} disabled={busy} onClick={() => setOpen(false)}>{c('keepSubscription')}</button><button data-action="cancel" className={`${buttonClass} !bg-red-600 !text-white !border-red-600 hover:!bg-red-700`} disabled={busy} onClick={submit}>{c(busy ? 'saving' : 'confirmCancellation')}</button></div>
     </Modal>}
   </section>;
 }

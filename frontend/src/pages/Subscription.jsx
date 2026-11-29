@@ -242,7 +242,7 @@ export default function Subscription() {
 
               {(sub.status === "active" || sub.status === "past_due") && (
                 <div className="mt-6 pt-5 border-t border-slate-800">
-                  <button
+                  <button data-action="cancel"
                     data-testid="sub-cancel-btn"
                     onClick={() => setConfirmCancel(true)}
                     disabled={!!busy}
@@ -464,7 +464,7 @@ export default function Subscription() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="sub-cancel-keep" className="bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700">{t("subCancelKeep")}</AlertDialogCancel>
-            <AlertDialogAction data-testid="sub-cancel-confirm" onClick={doCancel} className="bg-red-600 hover:bg-red-500 text-white">
+            <AlertDialogAction data-action="cancel" data-testid="sub-cancel-confirm" onClick={doCancel} className="bg-red-600 hover:bg-red-500 text-white">
               {t("subCancelConfirmBtn")}
             </AlertDialogAction>
           </AlertDialogFooter>

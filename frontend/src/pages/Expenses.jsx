@@ -239,7 +239,7 @@ export default function Expenses() {
             <AlertDialogDescription>{fmtMoney(toDelete?.amount || 0)} — {t(`cat_${toDelete?.category || "other"}`)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="expense-delete-cancel">{t("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel data-action="cancel" data-testid="expense-delete-cancel">{t("cancel")}</AlertDialogCancel>
             <AlertDialogAction data-testid="expense-delete-confirm" onClick={doDelete} className="bg-red-500 hover:bg-red-600 text-white">
               {t("confirmDelete")}
             </AlertDialogAction>

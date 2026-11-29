@@ -108,7 +108,7 @@ export default function Returns() {
                         </button>
                       )}
                       {r.status !== "cancelled" && can("returns.cancel") && (
-                        <button data-testid={`cancel-return-${r.return_id}`} onClick={() => setToCancel(r)}
+                        <button data-action="cancel" data-testid={`cancel-return-${r.return_id}`} onClick={() => setToCancel(r)}
                           className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors">
                           <XCircle className="w-4 h-4" />
                         </button>
@@ -144,8 +144,8 @@ export default function Returns() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="cancel-return-no">{t("cancel")}</AlertDialogCancel>
-            <AlertDialogAction data-testid="cancel-return-yes" onClick={cancelReturn} className="bg-red-500 hover:bg-red-600 text-white">
+            <AlertDialogCancel data-action="cancel" data-testid="cancel-return-no">{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction data-action="cancel" data-testid="cancel-return-yes" onClick={cancelReturn} className="bg-red-500 hover:bg-red-600 text-white">
               {t("cancelReturn")}
             </AlertDialogAction>
           </AlertDialogFooter>

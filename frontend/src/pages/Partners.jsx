@@ -328,7 +328,7 @@ export default function Partners() {
             </div>
             <p className="text-xs text-slate-400 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" /> {t("capitalEditNote")}</p>
             <div className="flex gap-3">
-              <button type="button" data-testid="partner-edit-cancel-btn" onClick={() => setEditOpen(false)}
+              <button data-action="cancel" type="button" data-testid="partner-edit-cancel-btn" onClick={() => setEditOpen(false)}
                 className="flex-1 py-3 rounded-lg border border-slate-200 text-slate-600 font-semibold text-sm hover:bg-slate-50 transition-colors">{t("cancel")}</button>
               <button data-testid="partner-edit-save-btn" type="submit" disabled={savingEdit || !editForm.name || editForm.ownership_percentage === ""}
                 className="flex-1 py-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-2">

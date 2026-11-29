@@ -41,7 +41,7 @@ function Notes({ text, value, onChange }) {
 
 function FormActions({busy, close, c}) {
   return <div className="flex flex-wrap justify-end gap-2">
-    <button type="button" disabled={busy} className={buttonClass} onClick={close}>{c('cancel')}</button>
+    <button data-action="cancel" type="button" disabled={busy} className={buttonClass} onClick={close}>{c('cancel')}</button>
     <button type="submit" disabled={busy} className={primaryClass}>{c(busy ? 'saving' : 'save')}</button>
   </div>;
 }

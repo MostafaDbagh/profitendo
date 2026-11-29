@@ -75,7 +75,7 @@ export function DangerZone() {
                   className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-sm font-mono focus:ring-2 focus:ring-rose-500 focus:border-rose-500 mb-5"
                 />
                 <div className="flex gap-3">
-                  <button onClick={resetModal} data-testid="danger-cancel-btn"
+                  <button data-action="cancel" onClick={resetModal} data-testid="danger-cancel-btn"
                     className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-600 font-bold text-sm hover:bg-slate-50 transition-colors">
                     {t("cancel")}
                   </button>
@@ -92,7 +92,7 @@ export function DangerZone() {
               <>
                 <p className="text-sm text-slate-600 leading-relaxed mb-6">{t("dangerFinalDesc")}</p>
                 <div className="flex gap-3">
-                  <button onClick={resetModal} disabled={busy} data-testid="danger-cancel-final-btn"
+                  <button data-action="cancel" onClick={resetModal} disabled={busy} data-testid="danger-cancel-final-btn"
                     className="flex-1 py-2.5 rounded-lg border border-slate-300 text-slate-600 font-bold text-sm hover:bg-slate-50 transition-colors">
                     {t("cancel")}
                   </button>

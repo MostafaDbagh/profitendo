@@ -25,7 +25,7 @@ export default function LocationForm({ location, path, api, c, lang, close, done
         {!location && !initialKind && <Select id="location-kind" label={c('locationKind')} required value={form.kind} onChange={set('kind')}><option value="" disabled>{lang === 'ar' ? 'اختر نوع الموقع' : 'Choose a location type'}</option><option value="WAREHOUSE">{c('WAREHOUSE')}</option><option value="SHOP">{c('SHOP')}</option></Select>}
         <Field id="location-address" label={c('locationAddress')} placeholder={c('locationAddressPlaceholder')} value={form.address} onChange={set('address')} maxLength={500} />
       </fieldset>
-      <div className="flex flex-wrap justify-end rtl:justify-start gap-2"><button className={primaryClass} disabled={busy || error==='REVISION_CONFLICT'}>{c(busy?'saving':'save')}</button><button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button></div>
+      <div className="flex flex-wrap justify-end rtl:justify-start gap-2"><button className={primaryClass} disabled={busy || error==='REVISION_CONFLICT'}>{c(busy?'saving':'save')}</button><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button></div>
     </form>
   </Modal>;
 }

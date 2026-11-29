@@ -24,7 +24,7 @@ export default function Program({context,api,c,lang,reload}){
    {program.stages.map((s,i)=><div key={i} className="space-y-2 rounded-lg border p-3">
     <Field id={'gift-step-'+i} type="number" min={1} max={program.length} label={ar?'رقم الزيارة':'Visit number'} value={s.step} onChange={e=>stage(i,{step:Number(e.target.value)})}/>
     <Field id={'gift-name-'+i} maxLength={120} label={ar?'اسم الهدية':'Gift name'} value={s.name} onChange={e=>stage(i,{name:e.target.value})}/>
-    {s.productId?<div><span>{names[s.productId]??(ar?'صنف مرتبط':'Linked product')}</span> <button type="button" className={buttonClass} onClick={()=>stage(i,{productId:null})}>{ar?'إلغاء ربط الصنف':'Unlink product'}</button></div>:
+    {s.productId?<div><span>{names[s.productId]??(ar?'صنف مرتبط':'Linked product')}</span> <button data-action="cancel" type="button" className={buttonClass} onClick={()=>stage(i,{productId:null})}>{ar?'إلغاء ربط الصنف':'Unlink product'}</button></div>:
      <ProductSearch {...{api,root,c,lang}} label={ar?'ربط بصنف مخزون (اختياري)':'Link a stock item (optional)'} onSelect={p=>{stage(i,{productId:p.id});setNames(n=>({...n,[p.id]:p.name}));}}/>}
     <button type="button" className={buttonClass} onClick={()=>change({stages:program.stages.filter((_,j)=>i!==j)})}>{ar?'حذف المرحلة':'Remove milestone'}</button>
    </div>)}

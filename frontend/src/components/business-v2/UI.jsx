@@ -40,6 +40,6 @@ function PlainTable({headers,children,empty,c,tableClassName,compact,numericHead
     </table>
   </TableRegion>;
 }
-export function Modal({ title, description, children, close, busy, c, lang, returnFocus }) {
-  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}><DialogContent closeLabel={c('close')} onCloseAutoFocus={event => { if (returnFocus?.isConnected) { event.preventDefault(); returnFocus.focus(); } }} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="max-w-lg w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto rounded-xl bg-white text-start" onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}><DialogTitle className="pe-8">{title}</DialogTitle><DialogDescription>{description}</DialogDescription>{children}</DialogContent></Dialog>;
+export function Modal({ title, description, children, close, busy, c, lang, returnFocus, wide = false }) {
+  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}><DialogContent closeLabel={c('close')} onCloseAutoFocus={event => { if (returnFocus?.isConnected) { event.preventDefault(); returnFocus.focus(); } }} dir={lang === 'ar' ? 'rtl' : 'ltr'} className={`${wide ? 'max-w-6xl' : 'max-w-lg'} w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto rounded-xl bg-white text-start`} onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}><DialogTitle className="pe-8">{title}</DialogTitle><DialogDescription>{description}</DialogDescription>{children}</DialogContent></Dialog>;
 }

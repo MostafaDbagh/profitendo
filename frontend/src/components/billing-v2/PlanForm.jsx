@@ -18,5 +18,5 @@ export default function PlanForm({api,c,done,cancel,setBusy,busy,plan}) {
     <Select id="plan-currency" label={c('currency')} value={form.currency} onChange={set('currency')}>{['USD','EUR','GBP','AED','SAR'].map(v=><option key={v}>{v}</option>)}</Select>
     <Select id="plan-interval" label={c('interval')} value={form.interval} onChange={set('interval')}>{['MONTH','YEAR'].map(v=><option key={v} value={v}>{c(v)}</option>)}</Select>
     {['trialDays','maxMembers','maxWarehouses','maxShops'].map(k=><Field key={k} id={`plan-${k}`} label={c(k)} placeholder={k==='maxMembers'?'10':k==='trialDays'?'14':k==='maxWarehouses'?'2':'3'} type="number" min={k==='maxMembers'?1:0} max={k==='trialDays'?60:k==='maxMembers'?100000:10000} step="1" required value={form[k]} onChange={set(k)}/>)}
-  </fieldset><div className="flex justify-end gap-2"><button type="button" className={buttonClass} disabled={busy} onClick={cancel}>{c('cancel')}</button><button className={primaryClass} disabled={busy}>{c(busy?'saving':'save')}</button></div></form>;
+  </fieldset><div className="flex justify-end gap-2"><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={cancel}>{c('cancel')}</button><button className={primaryClass} disabled={busy}>{c(busy?'saving':'save')}</button></div></form>;
 }

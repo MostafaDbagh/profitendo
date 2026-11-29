@@ -6,7 +6,7 @@ import {readReceiptWorkbook} from './readReceiptWorkbook';
 jest.mock('./readReceiptWorkbook',()=>({readReceiptWorkbook:jest.fn()}));
 jest.mock('./ProductSearch',()=>({onSelect})=><button onClick={()=>onSelect({id:'p',sku:'001',active:true,name:'Milk',unit:'LITRE'})}>Match product</button>);
 jest.mock('../catalogue-v2/ProductForm',()=>({done,initialName,initialSku})=><button onClick={()=>done(true,{id:'new',sku:initialSku||'NEW',name:initialName,active:true})}>Save product</button>);
-jest.mock('../business-v2/UI',()=>({buttonClass:'button',primaryClass:'primary'}));
+jest.mock('../business-v2/UI',()=>({Modal:({children})=><div role="dialog">{children}</div>,buttonClass:'button',primaryClass:'primary'}));
 jest.mock('../completion-v2/Shared',()=>({downloadCsv:jest.fn()}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root;

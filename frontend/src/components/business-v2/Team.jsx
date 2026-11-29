@@ -34,7 +34,7 @@ function EditMember({ member, api, path, c, lang, close, done, returnFocus, perm
         <div><label className="flex items-center gap-3 text-sm font-medium text-slate-700"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={active} disabled={member.accountDisabled} onChange={e => setActive(e.target.checked)} />{c('active')}</label><p className="text-xs text-slate-500 mt-1.5">{c(member.accountDisabled ? 'accountDisabled' : 'activeHint')}</p></div>
         <Disclosure title={`${customizeLabel(lang)}${Object.keys(overrides).length?' ('+Object.keys(overrides).length+')':''}`}><fieldset className="space-y-3"><legend className="sr-only">{c('custom')}</legend>{groups.map(group=><Disclosure key={group} title={`${c(permissionGroupLabels[group]||group)}${Object.keys(overrides).some(key=>key.startsWith(group+'.'))?(lang==='ar'?' · مخصص':' · Customized'):''}`}>{permissionKeys.filter(key=>key.startsWith(group+'.')).map(key => <Select key={key} id={`permission-${key}`} label={c(key)} value={typeof overrides[key] === 'boolean' ? String(overrides[key]) : 'default'} onChange={e => setOverrides(current => { const next = { ...current }; if (e.target.value === 'default') delete next[key]; else next[key] = e.target.value === 'true'; return next; })}><option value="default">{`${c('default')} · ${c(roleDefaults.find(r=>r.role===role)?.permissions[key]?'allow':'deny')}`}</option><option value="true" disabled={!isOwner&&!actorPermissions[key]}>{c('allow')}</option><option value="false">{c('deny')}</option></Select>)}</Disclosure>)}</fieldset></Disclosure>
       </fieldset>
-      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy || error === 'REVISION_CONFLICT'}>{c(busy ? 'saving' : 'save')}</button></div>
+      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy || error === 'REVISION_CONFLICT'}>{c(busy ? 'saving' : 'save')}</button></div>
     </form>
   </Modal>;
 }
@@ -51,7 +51,7 @@ function RemoveMember({ member, api, path, c, lang, close, done, returnFocus }) 
     <p className="text-sm text-slate-600" dir="ltr"><CopyableCode kind="email">{member.email}</CopyableCode></p>
     <Feedback error={error} c={c} retry={error === 'REVISION_CONFLICT' ? () => done(false) : undefined} />
     <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse">
-      <button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button>
+      <button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button>
       <button type="button" className={`${buttonClass} !border-red-200 !text-red-700 hover:!bg-red-50`} disabled={busy || error === 'REVISION_CONFLICT'} onClick={remove}>{c(busy ? 'saving' : 'removeTeamMember')}</button>
     </div>
   </Modal>;

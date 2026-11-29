@@ -16,6 +16,6 @@ export default function SupplierForm({canDelete,row,path,api,c,lang,close,done,r
   {['contact','email','address'].map(key=><Field key={key} id={`supplier-${key}`} label={c(key)} placeholder={c(`${key}Placeholder`)} type={key==='email'?'email':key==='phone'?'tel':'text'} maxLength={{contact:160,phone:40,email:254,address:500}[key]} disabled={busy} {...field(key)}/>)}
   <label className="block text-sm font-medium" htmlFor="supplier-notes">{c('notes')}</label><textarea id="supplier-notes" className={inputClass} placeholder={c('notesPlaceholder')} maxLength={2000} disabled={busy} {...field('notes')}/></OptionalFields>
   {row&&<label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={value.active} disabled={busy || (row.active && !canDelete)} onChange={e=>setValue(v=>({...v,active:e.target.checked}))}/>{c('active')}</label>}
-  <div className="flex flex-wrap gap-2"><button className={primaryClass} disabled={busy}>{c(busy?'saving':'save')}</button><button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button></div>
+  <div className="flex flex-wrap gap-2"><button className={primaryClass} disabled={busy}>{c(busy?'saving':'save')}</button><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button></div>
  </form></Modal>;
 }

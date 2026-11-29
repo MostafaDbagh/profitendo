@@ -57,7 +57,7 @@ function AccountForm({ account, text, lang, c, busy, error, close, save, returnF
       </fieldset>
       <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
         <button type="submit" className={`${primaryClass} order-last rtl:order-first`} disabled={busy}>{c(busy ? 'saving' : 'save')}</button>
-        <button type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>
+        <button data-action="cancel" type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>
       </div>
     </form>
   </Modal>;
@@ -153,7 +153,7 @@ export default function ChartAccounts({ context, api, c, lang }) {
       <p className="mb-3 text-sm font-semibold"><bdi>{dialog.account.code}</bdi> · {dialog.account.name}</p>
       <Feedback error={error} c={t} />
       <div className="mt-3 flex flex-wrap justify-end gap-2">
-        <button type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>
+        <button data-action="cancel" type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>
         <button type="button" className={`${buttonClass} !text-rose-700`} disabled={busy}
           onClick={()=>write('DELETE',dialog.account,{revision:dialog.account.revision})}>{text.remove}</button>
       </div>

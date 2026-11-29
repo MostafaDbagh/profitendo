@@ -1,6 +1,6 @@
 import {useRef,useState} from 'react';
 import {Download,Loader2,Upload} from 'lucide-react';
-import {buttonClass,primaryClass} from '../business-v2/UI';
+import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {downloadCsv} from '../completion-v2/Shared';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
@@ -30,7 +30,7 @@ const messages={
  FORMULA:['حوّل الصيغ والروابط والتواريخ إلى قيم نصية أو رقمية قبل الاستيراد.','Convert formulas, links and dates to plain text or numbers before importing.']
 };
 export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,onBusy,context,c}){
- const ar=lang==='ar',file=useRef(null),lock=useRef(false);
+ const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
  const [preview,setPreview]=useState(null);
@@ -107,15 +107,17 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
   downloadCsv({filename:'purchase-import-review.csv',csv:[headers.map(csvCell).join(','),...rows.map(row=>fields.map(key=>csvCell(row[key])).join(','))].join('\r\n')});
  }
  const current=active==null?null:rows[active];
+ const feedback=<> {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}</>;
  return <div className="space-y-3">
   <div className="flex flex-wrap gap-2">
    <input ref={file} type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label={ar?'استيراد ملف':'Import file'} onChange={upload} disabled={disabled||busy}/>
-   <button type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}><Upload className="h-4 w-4" aria-hidden="true"/>{busy?(ar?'جارٍ التحقق…':'Checking…'):(ar?'استيراد CSV / Excel':'Import CSV / Excel')}</button>
+   <button ref={trigger} type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}><Upload className="h-4 w-4" aria-hidden="true"/>{busy?(ar?'جارٍ التحقق…':'Checking…'):(ar?'استيراد CSV / Excel':'Import CSV / Excel')}</button>
   </div>
-  <p className="text-xs text-slate-500">{ar?'الحد الأقصى لحجم الملف ٥٠ ميغابايت. نستخدم الحقول المدعومة فقط ونتجاهل البقية. راجع المطابقة والكميات قبل الإضافة؛ الكميات بالوحدة الأساسية.':'Maximum file size is 50 MB. Only supported fields are used; extra columns are ignored. Review matches and base-unit quantities before adding.'}</p>
   <LocalDraftNotice {...{draft,lang,busy}}/>
-  {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}
-  {!!sheets.length&&<section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label={ar?'مراجعة الاستيراد':'Import review'}>
+  {!sheets.length&&feedback}
+  {!!sheets.length&&!creating&&<Modal wide {...{lang,c,busy}} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={ar?'راجع بيانات الملف قبل إضافتها إلى مسودة الشراء.':'Review the file before adding items to the purchase draft.'}>
+   <div className="min-w-0 space-y-4">
+   {feedback}
    {!rows.length&&<>
     {sheets.length>1&&<label className="block text-sm">{ar?'ورقة Excel':'Worksheet'}<select className={inputClass} value={sheet} disabled={busy||disabled} onChange={e=>{const i=Number(e.target.value);setHasHeaders(sheets[i].grid.length>1 && detectMapping(sheets[i].grid[0]).some(Boolean));setSheet(i);setMapping(detectMapping(sheets[i].grid[0]).map(key=>fields.includes(key)?key:''));}}>{sheets.map((item,i)=><option key={i} value={i}>{item.name}</option>)}</select></label>}
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy||disabled} checked={hasHeaders} onChange={e=>setHasHeaders(e.target.checked)} />{ar?'الصف الأول يحتوي على عناوين':'First row contains column headers'}</label>
@@ -145,8 +147,9 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
     <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy||disabled} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button><button type="button" className={primaryClass} disabled={busy||disabled||!canApply(rows)} onClick={apply}>{ar?'إضافة الأصناف المراجعة إلى المسودة':'Add reviewed items to draft'}</button><button type="button" className={buttonClass} disabled={busy||disabled} onClick={()=>{setRows([]);setActive(null);}}>{ar?'تعديل ربط الأعمدة':'Change column mapping'}</button></div>
    </>}
-   <button type="button" className={buttonClass} disabled={busy||disabled} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
-  </section>}
+   <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
+   </div>
+  </Modal>}
   {creating&&current&&<ProductForm {...{api,c,lang}} cost path={`${root}/products`} initialName={current.name||''} initialSku={current.sku||''} initialPurchasePrice={decimal(current.unitCost)} initialSellingPrice={decimal(current.sellingPrice)} initialBarcodes={current.barcode||''} initialUnit={unitCode(current.unit)} draftScope={`receipt-import:${current.sku||current.name||current.sourceRow}`} close={()=>{setCreating(false);setActive(null);}} done={(saved,product)=>{setCreating(false);if(saved&&product)match(product);else setActive(null);}}/>}
  </div>;
 }

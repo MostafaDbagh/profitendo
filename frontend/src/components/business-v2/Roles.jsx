@@ -45,7 +45,7 @@ function AddRole({ data, api, path, c, lang, close, done, returnFocus }) {
           </Disclosure>)}
         </fieldset></Disclosure>
       </fieldset>
-      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy}>{c(busy ? 'saving' : 'addRole')}</button></div>
+      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy}>{c(busy ? 'saving' : 'addRole')}</button></div>
     </form>
   </Modal>;
 }

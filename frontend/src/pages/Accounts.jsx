@@ -246,7 +246,7 @@ export default function Accounts() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel data-action="cancel">{t("cancel")}</AlertDialogCancel>
             <AlertDialogAction data-testid="account-delete-confirm" onClick={confirmDelete}
               className="bg-red-600 hover:bg-red-700">{t("delete")}</AlertDialogAction>
           </AlertDialogFooter>

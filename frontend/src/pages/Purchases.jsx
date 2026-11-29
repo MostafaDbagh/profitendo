@@ -155,7 +155,7 @@ export default function Purchases() {
                         </button>
                       )}
                       {p.status === "confirmed" && can("purchases.cancel") && (
-                        <button data-testid={`cancel-purchase-${p.purchase_id}`} onClick={() => setToCancel(p)}
+                        <button data-action="cancel" data-testid={`cancel-purchase-${p.purchase_id}`} onClick={() => setToCancel(p)}
                           className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors">
                           <XCircle className="w-4 h-4" />
                         </button>
@@ -190,8 +190,8 @@ export default function Purchases() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="cancel-purchase-no">{t("cancel")}</AlertDialogCancel>
-            <AlertDialogAction data-testid="cancel-purchase-yes" onClick={cancelPurchase} className="bg-red-500 hover:bg-red-600 text-white">
+            <AlertDialogCancel data-action="cancel" data-testid="cancel-purchase-no">{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction data-action="cancel" data-testid="cancel-purchase-yes" onClick={cancelPurchase} className="bg-red-500 hover:bg-red-600 text-white">
               {t("cancelPurchase")}
             </AlertDialogAction>
           </AlertDialogFooter>

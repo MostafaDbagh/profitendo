@@ -37,7 +37,7 @@ export default function AddMember({ context, roles, api, c, lang, close, done, r
 
         {!available.length && <p className="text-sm text-slate-500">{c('noAssignableRoleHint')}</p>}
       </fieldset>
-      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy || !role}>{c(busy ? 'saving' : 'addTeamMember')}</button></div>
+      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy || !role}>{c(busy ? 'saving' : 'addTeamMember')}</button></div>
     </form>
   </Modal>;
 }
