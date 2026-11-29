@@ -7,6 +7,7 @@ jest.mock('./ProductSearch',()=>({onSelect})=><button onClick={()=>onSelect({id:
 jest.mock('../catalogue-v2/ProductForm',()=>({done,initialName,initialSku})=><button onClick={()=>done(true,{id:'new',sku:initialSku||'NEW',name:initialName,active:true})}>Save product</button>);
 jest.mock('../business-v2/UI',()=>({Modal:({children})=><div role="dialog">{children}</div>,buttonClass:'button',primaryClass:'primary'}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
+Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 'test-import-id'}});
 let host,root;
 const product={id:'p',sku:'001',name:'Milk',unit:'LITRE',purchasePrice:'3',active:true};
 const button=label=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
@@ -156,4 +157,26 @@ test.each(['ar','en'])('a matched product with a different unit needs a unit cor
  await click(lang==='ar'?'معاينة الأصناف':'Preview items');
  expect(host.textContent).toContain(lang==='ar'?'الوحدة لا تطابق':'Unit differs');
  expect(button(lang==='ar'?'اختيار منتج':'Choose product')).toBeUndefined();
+});
+test('successful confirmation shows the imported quantity until dismissed',async()=>{
+ const {onImport}=render();
+ await upload('sku,quantity\n001,3');
+ await click('Preview items');
+ await click('Confirm import');
+ expect(onImport).toHaveBeenCalledWith([expect.objectContaining({quantity:'3'})]);
+ expect(host.querySelector('[role="dialog"] li').textContent).toContain('3 LITRE');
+ await click('Done');
+ expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+test('stock confirmation includes already staged products and retries with the same receipt key',async()=>{
+ const postStock=jest.fn().mockRejectedValueOnce(Error('NETWORK_ERROR')).mockResolvedValueOnce();
+ render({postStock,lines:[{productId:'p',quantity:'3',unitCost:'3'}]});
+ await upload('sku,quantity\n001,3');await click('Preview items');
+ await click('Confirm import and receive stock');
+ expect(host.querySelector('[role=alert]')).not.toBeNull();
+ await click('Confirm import and receive stock');
+ expect(postStock.mock.calls[0]).toEqual([[{productId:'p',quantity:'3',unitCost:'3'}],'test-import-id']);
+ expect(postStock.mock.calls[1]).toEqual(postStock.mock.calls[0]);
+ expect(host.querySelector('[role="dialog"]')).toBeNull();
+ expect(host.querySelector('[role="status"]').textContent).toContain('Product stock updated');
 });

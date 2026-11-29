@@ -75,6 +75,21 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    draft.clear();done(result);
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
+ async function postImportedStock(items,importKey){
+  if(!location?.id)throw Error('IMPORT_LOCATION');
+  const path=`${root}/operations/purchases`;
+  const receipt=await api(path,{method:'POST',body:{
+   clientKey:importKey,kind:'RECEIPT',locationId:location.id,supplierId:supplier?.id,
+   documentDate:date,supplierReference:reference,notes,
+   lines:items.map(({productId,quantity,unitCost})=>({productId,quantity,...(cost?{unitCost}:{})})),
+  }});
+  if(receipt.status!=='COMPLETED'){
+   const posted=await api(`${path}/${receipt.id}/status`,{method:'POST',body:{revision:receipt.revision,action:'receive',confirm:true}});
+   if(posted.status!=='COMPLETED')throw Error('IMPORT_UNCONFIRMED');
+  }
+  const received=new Set(items.map(item=>item.productId));
+  setLines(previous=>previous.filter(item=>!received.has(item.productId)));
+ }
  const amountPattern=/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
  const lineTotal=line=>{
   if(!amountPattern.test(line.quantity)||!amountPattern.test(line.unitCost))return '—';
@@ -94,7 +109,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    {c('back')}
   </button>}
  </header>
- {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
+ {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
  <div className={`${panelClass} grid gap-4 sm:grid-cols-2 lg:grid-cols-3`}>
  <LocationChips {...{context,api,c,lang}} value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">

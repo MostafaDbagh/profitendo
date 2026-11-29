@@ -3,12 +3,15 @@ import {Loader2,Upload} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
+import {formatQuantity} from '../../lib/quantity';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
 import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,canApply,readyLines,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
 const messages={
+ IMPORT_LOCATION:['اختر متجر الاستلام قبل تأكيد الاستيراد.','Select a receiving location before confirming the import.'],
+ IMPORT_UNCONFIRMED:['لم يتأكد تحديث المخزون. أعد المحاولة.','Stock update could not be confirmed. Retry.'],
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
  CREATE_DETAILS:['أدخل اسم المنتج وتكلفة الوحدة أولاً، أو استخدم إضافة المنتج.','Enter the product name and unit cost first, or use Add product.'],
  CREATE_FAILED:['تعذرت إضافة المنتج. راجع بيانات السطر وأعد المحاولة.','Could not add the product. Check the row and retry.'],
@@ -27,7 +30,7 @@ const messages={
  WORKBOOK:['تعذر قراءة Excel. استخدم XLSX دون خلايا مدمجة.','Could not read Excel. Use XLSX without merged cells.'],
  FORMULA:['حوّل الصيغ والروابط والتواريخ إلى قيم نصية أو رقمية قبل الاستيراد.','Convert formulas, links and dates to plain text or numbers before importing.']
 };
-export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,onBusy,context,c}){
+export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
  const [adding,setAdding]=useState(new Set());
@@ -36,8 +39,10 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
  const [preview,setPreview]=useState(null);
  const [mode,setMode]=useState('skip');
  const canUpdate=Boolean(context?.permissions['catalogue.edit']);
+ const [importKey,setImportKey]=useState(()=>crypto.randomUUID());
+ const [completed,setCompleted]=useState(null);
  const [hasHeaders,setHasHeaders]=useState(true);
- const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows,hasHeaders,mode},saved=>{setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
+ const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows,hasHeaders,mode,importKey},saved=>{if(saved.importKey)setImportKey(saved.importKey);setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
  const text=key=>(messages[key]||messages.LOOKUP)[ar?0:1];
  const fields=importFields.filter(key=>cost||!['unitCost','sellingPrice'].includes(key));
  const reviewFields=fields.filter(key=>key!=='sku');
@@ -47,7 +52,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
   if(disabled||lock.current)return;lock.current=true;setBusy(true);onBusy(true);setError('');setNotice('');
   try{await action();}catch(e){setError(text(e.message));}finally{lock.current=false;setBusy(false);onBusy(false);}
  }
- function reset(){setMode('skip');setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
+ function reset(){setImportKey(crypto.randomUUID());setMode('skip');setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
  async function upload(event){
   const selected=event.target.files?.[0];event.target.value='';if(!selected)return;
   await run(async()=>{
@@ -113,15 +118,22 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    setRows(checked);
    if(!canConfirm(checked))return;
    const items=readyLines(checked);
-   if(items.length)onImport(items);
+   if(postStock){
+    const included=checked.filter(row=>!row.skip).map(row=>({productId:row.product.id,quantity:row.quantity,unitCost:row.unitCost}));
+    try{await postStock(included,importKey);}catch(e){
+     setError(messages[e.message]?text(e.message):(c?.(e.message)||e.message));return;
+    }
+   }else if(items.length)onImport(items);
    reset();
+   if(postStock)setNotice(ar?'تم الاستيراد وتحديث كميات المنتجات.':'Import complete. Product stock updated.');
+   else setCompleted(checked.filter(row=>!row.skip));
   });
  }
  async function receiveCreated(row,product,index){
   const linked={...row,createdProductId:product.id,product,sku:product.sku,name:product.name};
   const [verified]=await inspectRows([linked],api,root,lines,cost);
   setRows(previous=>previous.map((item,i)=>i===index?verified:item));
-  if(verified.status==='READY'){
+  if(!postStock&&verified.status==='READY'){
    onImport(readyLines([verified]));
   }
  }
@@ -209,11 +221,15 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,disabled,o
    </>}
    <div className="flex items-center gap-2">
     {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
-    {canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{ar?'تأكيد الاستيراد':'Confirm import'}</button>}
+    {canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{postStock?(ar?'تأكيد الاستيراد وإضافة المخزون':'Confirm import and receive stock'):(ar?'تأكيد الاستيراد':'Confirm import')}</button>}
     {!!rows.length&&!canConfirm(rows)&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
     <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
    </div>
    </div>
+  </Modal>}
+  {completed&&<Modal {...{c,lang}} returnFocus={trigger.current} close={()=>setCompleted(null)} title={ar?'تم الاستيراد بنجاح':'Import complete'} description={ar?'الكميات التالية في مسودة الاستلام. تُضاف إلى المخزون عند تأكيد الاستلام.':'These quantities are in the receipt draft. Confirm receipt to add them to stock.'}>
+   <ul className="max-h-64 divide-y divide-slate-200 overflow-y-auto">{completed.map(row=><li key={row.sourceRow} className="flex justify-between gap-4 py-2 text-sm"><span>{row.product.name}</span><bdi className="font-semibold tabular-nums">{formatQuantity(row.quantity)} {c(row.product.unit)}</bdi></li>)}</ul>
+   <button type="button" className={primaryClass} onClick={()=>setCompleted(null)}>{ar?'تم':'Done'}</button>
   </Modal>}
   {creating&&current&&<ProductForm {...{api,c,lang}} cost path={`${root}/products`} initialName={current.name||''} initialSku={current.sku||''} initialPurchasePrice={decimal(current.unitCost)} initialSellingPrice={decimal(current.sellingPrice)} initialBarcodes={current.barcode||''} initialUnit={unitCode(current.unit)} draftScope={`receipt-import:${current.sku||current.name||current.sourceRow}`} close={()=>{setCreating(false);setActive(null);}} done={(saved,product)=>{setCreating(false);if(saved&&product)run(()=>receiveCreated(current,product,active));setActive(null);}}/>}
  </div>;
