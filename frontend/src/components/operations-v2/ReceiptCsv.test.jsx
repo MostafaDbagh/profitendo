@@ -80,7 +80,7 @@ for(const lang of ['en','ar'])test(`auto-add creates a product from the row with
  expect(button(lang==='ar'?'اختيار منتج':'Choose product')).toBeUndefined();
  await click(lang==='ar'?'إضافة تلقائية':'Auto-add');
  expect(api.mock.calls.filter(([,o])=>o?.method==='POST')).toEqual([['/businesses/b/products',{method:'POST',body:{sku:'NEW',name:'New milk',unit:'LITRE',purchasePrice:'450',sellingPrice:'600',barcodes:['00123'],minimumStock:'0',active:true}}]]);
- expect(onImport).toHaveBeenCalledWith([expect.objectContaining({quantity:'2',productId:'new'})]);
+ expect(onImport).not.toHaveBeenCalled();
  expect(host.querySelector('[data-import-row] td:last-child').textContent).toBe(lang==='ar'?'تمت اضافة المنتج بنجاح':'Product added successfully');
 });
 test('auto-add rechecks products and avoids creating a duplicate',async()=>{
@@ -179,4 +179,43 @@ test('stock confirmation includes already staged products and retries with the s
  expect(postStock.mock.calls[1]).toEqual(postStock.mock.calls[0]);
  expect(host.querySelector('[role="dialog"]')).toBeNull();
  expect(host.querySelector('[role="status"]').textContent).toContain('Product stock updated');
+});
+test('scattered issues open together and ignoring ready rows preserves the issues',async()=>{
+ const api=jest.fn(async path=>{
+  const sku=path.split('value=')[1];
+  if(!sku||sku.startsWith('X'))throw Error('PRODUCT_NOT_FOUND');
+  return {product:{...product,id:sku,sku}};
+ });
+ render({api});
+ await upload('sku,quantity\nX1,2\n001,3\nX2,4\n002,5\nX3,6');
+ await click('Preview items');
+ const visible=()=>Array.from(host.querySelectorAll('[data-import-row]'),row=>row.dataset.importRow);
+ expect(visible()).toEqual(['2','4','6']);
+ expect(host.textContent).toContain('2 ready, 3 need review, 0 excluded');
+ await click('Ready (2)');
+ expect(visible()).toEqual(['3','5']);
+ await click('Ignore all ready items');
+ expect(visible()).toEqual(['2','4','6']);
+ expect(host.textContent).toContain('0 ready, 3 need review, 2 excluded');
+});
+test.each(['en','ar'])('horizontal review slider stays synchronized in %s',async lang=>{
+ let measure;
+ const original=global.ResizeObserver;
+ global.ResizeObserver=class {constructor(callback){measure=callback;}observe(){}disconnect(){}};
+ try{
+  render({lang});await upload('sku,quantity\n001,1');await click(lang==='ar'?'معاينة الأصناف':'Preview items');
+  const viewport=host.querySelector('[role="region"]');
+  Object.defineProperties(viewport,{scrollWidth:{value:1200},clientWidth:{value:600,configurable:true}});
+  act(()=>measure());
+  const slider=host.querySelector('input[type=range]');
+  expect(slider.max).toBe('600');
+  const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  act(()=>{setter.call(slider,'400');slider.dispatchEvent(new Event('input',{bubbles:true}));});
+  expect(viewport.scrollLeft).toBe(lang==='ar'?-400:400);
+  act(()=>{viewport.scrollLeft=lang==='ar'?-100:100;viewport.dispatchEvent(new Event('scroll'));});
+  expect(slider.value).toBe('100');
+  Object.defineProperty(viewport,'clientWidth',{value:1200});
+  act(()=>measure());
+  expect(host.querySelector('input[type=range]')).toBeNull();
+ }finally{global.ResizeObserver=original;}
 });
