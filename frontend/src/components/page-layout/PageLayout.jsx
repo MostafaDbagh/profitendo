@@ -1,6 +1,6 @@
 import {forwardRef} from 'react';
 import {Loader2} from 'lucide-react';
-import {buttonClass, primaryClass, stack, rowGap, surface, focusRing} from './tokens';
+import {buttonClass, mutedButtonClass, primaryClass, stack, rowGap, surface, focusRing} from './tokens';
 import {useLanguage} from '../../context/LanguageContext';
 
 /** @typedef {import('react').ReactNode} Slot */
@@ -10,7 +10,7 @@ import {useLanguage} from '../../context/LanguageContext';
  * @property {string} label
  * @property {import('react').ElementType} [icon]
  * @property {import('react').MouseEventHandler<HTMLButtonElement>} [onClick]
- * @property {'primary'|'secondary'} [variant]
+ * @property {'primary'|'secondary'|'muted'} [variant]
  * @property {boolean} [visible]
  * @property {boolean} [disabled]
  * @property {boolean} [loading]
@@ -24,7 +24,7 @@ export function PageActions({items=[],children}) {
   return <div className={`flex min-w-0 flex-wrap items-center ${rowGap} empty:hidden [&>div]:max-w-full [&>div]:flex-wrap [&_a]:min-h-[var(--page-control-height)] [&_button]:min-h-[var(--page-control-height)]`}>
     {actions.map(({id,label,icon:Icon,onClick,variant,disabled,loading,pressed})=>
       <button key={id} type="button" className={variant==='primary' ? `${primaryClass} aria-pressed:!bg-[hsl(var(--page-action-hover))]` :
-          `${buttonClass} aria-pressed:border-emerald-200 aria-pressed:bg-accent aria-pressed:text-accent-foreground`}
+          variant==='muted' ? mutedButtonClass : `${buttonClass} aria-pressed:border-emerald-200 aria-pressed:bg-accent aria-pressed:text-accent-foreground`}
         onClick={onClick} disabled={disabled||loading} aria-busy={loading||undefined} aria-pressed={pressed}>
         {loading?<Loader2 className="motion-safe:animate-spin" aria-hidden="true"/>:Icon&&<Icon aria-hidden="true"/>}
         <span className="min-w-0 break-words">{label}</span>

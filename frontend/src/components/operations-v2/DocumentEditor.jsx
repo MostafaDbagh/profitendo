@@ -108,7 +108,8 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </button>}
  </header>
  {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
- <div className={`${panelClass} grid gap-4 sm:grid-cols-2 lg:grid-cols-3`}>
+ <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-y-5 lg:grid-cols-[35%_60%] lg:gap-x-[5%]">
+ <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">
   <SupplierSearch {...{api,c,lang}} path={`${root}/operations/suppliers`} value={supplier} onSelect={setSupplier}
@@ -121,12 +122,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   value={date} disabled={busy||importing} required onChange={e=>setDate(e.target.value)}/>
  <Field id="supplier-reference" wrapperClassName="min-w-0 sm:col-start-1" form={formId} label={c('supplierReference')} placeholder={c('supplierReferencePlaceholder')}
   value={reference} maxLength={120} disabled={busy||importing} onChange={e=>setReference(e.target.value)}/>
- <div className="min-w-0 lg:col-span-2">
+ <div className="min-w-0">
   <label htmlFor="document-notes" className="mb-1.5 block text-sm font-medium text-slate-700">{c('notes')}</label>
   <input id="document-notes" form={formId} className={inputClass} placeholder={c('notesPlaceholder')}
    maxLength={2000} value={notes} disabled={busy||importing} onChange={e=>setNotes(e.target.value)}/>
  </div>
  </div>
+ <div className="min-w-0 space-y-5">
  {seed?.plannedItems?.length>0&&<div className={`${panelClass} space-y-3`}>
   <h3 className="font-semibold">{lang==='ar'?'أصناف طلب الشراء':'Planned items'}</h3>
   <p className="text-sm text-slate-600">{lang==='ar'?'اختر منتج المخزون المقابل لكل صنف استلمته.':'Choose the inventory product for each planned item you received.'}</p>
@@ -137,7 +139,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </div>)}
  </div>}
  <section className={`${panelClass} space-y-4`}>
- <h3 className="font-bold text-slate-900">{lang==='ar'?'أصناف الشراء':'Purchase items'}</h3>
+ <h3 className="font-bold text-slate-900">{lang==='ar'?'إضافة أصناف الشراء':'Add purchase items'}</h3>
  {!seed&&!plannedReceipt&&<div className="space-y-3">
  <ProductSearch {...{api,root,c,lang,context}} disabled={busy||importing} inputRef={productSearchRef}
   value={scan} onTextChange={setScan} onScan={lookup} onSelect={product=>{scannedProduct.current=null;add(product);}}
@@ -183,6 +185,8 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   {lines.length>0&&<Totals {...{lines,c,cost}} currency={context.business.baseCurrency}/>}
  </div></form>
  </section>
+ </div>
+ </div>
  {addingSupplier&&<SupplierForm path={`${root}/operations/suppliers`} {...{api,c,lang}}
   returnFocus={trigger.current} close={()=>setAddingSupplier(false)}
   done={saved=>{setSupplier(saved);setAddingSupplier(false);}}/>}
