@@ -278,8 +278,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       <h4 role="status" className="whitespace-nowrap text-xs font-semibold text-slate-800 sm:text-sm">{ar?'الأصناف المستبعدة':'Excluded items'} <span className="text-slate-600 tabular-nums">({excluded.length.toLocaleString(lang)})</span></h4>
      <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-emerald-600 disabled:opacity-50" disabled={busy||disabled||adding.size>0} onClick={()=>{setRows(previous=>previous.map(row=>row.skip?{...row,skip:false,excludedReason:null,status:null}:row));setSelectedGroup('issues');}}><Undo2 aria-hidden="true" className="h-3.5 w-3.5 rtl:-scale-x-100"/>{ar?'تراجع عن الاستبعاد':'Undo exclusions'}</button>
      </div>
-     <ul aria-label={ar?'الأصناف المستبعدة':'Excluded items'} tabIndex={0} className="h-10 overflow-auto overscroll-contain focus-visible:outline-emerald-600">
-      {excluded.map(row=><li key={row.sourceRow} className="flex h-10 w-max min-w-full items-center whitespace-nowrap border-b border-slate-100 px-3 text-xs last:border-0 sm:text-sm">
+     <ul aria-label={ar?'الأصناف المستبعدة':'Excluded items'} tabIndex={0} className="max-h-24 snap-y snap-mandatory overflow-auto overscroll-contain focus-visible:outline-emerald-600">
+      {excluded.map(row=><li key={row.sourceRow} className="flex h-12 w-max min-w-full snap-start items-center whitespace-nowrap border-b border-slate-100 px-3 text-xs last:border-0 sm:text-sm">
        <span className="font-semibold text-slate-900">{row.name||row.product?.name||row.sku||row.barcode||(ar?'صنف غير محدد':'Unidentified item')}</span>
        <span className="ms-2 text-slate-600"> · {ar?'السطر':'Row'} {row.sourceRow.toLocaleString(lang)} · {(exclusionReasons[row.excludedReason]||exclusionReasons.MANUAL)[ar?0:1]}</span>
       </li>)}
