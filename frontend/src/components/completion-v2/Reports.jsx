@@ -88,18 +88,16 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
 
   return <PageLayout>
     <PageHeader title={c('reports')}/>
-    <div className="flex h-9 w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground" role="group" aria-label={c('reportView')}>
+    <div className="flex w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground" role="group" aria-label={c('reportView')}>
       {primary.map(key => <button key={key} type="button" aria-pressed={view === key}
-        className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view===key ? "bg-background text-foreground shadow" : "hover:text-foreground"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
+        className={`min-h-12 shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === key ? "bg-primary text-primary-foreground shadow-sm" : "hover:text-foreground"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
     </div>
     <div className={`${panelClass} flex flex-wrap items-end gap-4`}>
-      {!moneyView && <div className="min-w-0 flex-[2_1_32rem] space-y-2"><div className="flex flex-wrap gap-2" role="group" aria-label={c('reportPeriod')}>
-        {presets.map(key => <button key={key} type="button" aria-pressed={preset === key}
-          className={`${buttonClass} !px-2.5 ${preset === key ? '!border-slate-900 !bg-slate-900 !text-white' : ''}`}
-          onClick={() => changePreset(key)}>{c(`reportRange_${key}`)}</button>)}
-      </div>
-      </div>}
-      <div className="flex min-w-0 flex-[1_1_19rem] flex-wrap items-end gap-3 [&>div]:min-w-0 [&>div]:flex-1">
+      <div className="grid w-full min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
+        {!moneyView && <Select id="report-period" label={c('reportPeriod')} value={preset}
+          onChange={event => changePreset(event.target.value)}>
+          {presets.map(key => <option key={key} value={key}>{c(`reportRange_${key}`)}</option>)}
+        </Select>}
         <LocationChoice {...{context,api,c,lang}} value={location} onChange={value => { setLocation(value); setPage(1); setError(''); }} all asSelect />
         <Select id="additional-reports" label={c('reportMore')} value={more.includes(view) ? view : ''}
           onChange={event => { if (event.target.value) changeView(event.target.value); }}>
