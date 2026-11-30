@@ -6,7 +6,7 @@ import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
 import SupplierForm from './SupplierForm';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import { ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Trash2 } from 'lucide-react';
 import ProductEntryHelp from './ProductEntryHelp';
 import ProductSearch from './ProductSearch';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
@@ -109,7 +109,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  </header>
  {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
  <div className={`${panelClass} grid gap-4 sm:grid-cols-2 lg:grid-cols-3`}>
- <LocationChips {...{context,api,c,lang}} value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
+ <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">
   <SupplierSearch {...{api,c,lang}} path={`${root}/operations/suppliers`} value={supplier} onSelect={setSupplier}
    disabled={busy||importing||!canChooseSupplier} required={kind==='ORDER'}
@@ -137,7 +137,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </div>)}
  </div>}
  <section className={`${panelClass} space-y-4`}>
- <h3 className="font-bold text-slate-900">{lang==='ar'?'الأصناف':'Items'}</h3>
+ <h3 className="font-bold text-slate-900">{lang==='ar'?'أصناف الشراء':'Purchase items'}</h3>
  {!seed&&!plannedReceipt&&<div className="space-y-3">
  <ProductSearch {...{api,root,c,lang,context}} disabled={busy||importing} inputRef={productSearchRef}
   value={scan} onTextChange={setScan} onScan={lookup} onSelect={product=>{scannedProduct.current=null;add(product);}}
@@ -176,8 +176,6 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </li>)}
  </ul>
  {!lines.length&&<p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">{c('noLines')}</p>}
- {!seed&&!plannedReceipt&&<button type="button" className={`${buttonClass} border-dashed`} disabled={busy||importing}
-  onClick={()=>productSearchRef.current?.focus()}><Plus aria-hidden="true"/>{lang==='ar'?'إضافة صنف':'Add item'}</button>}
  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
   <button type="submit" className={primaryClass} disabled={busy||scanning||importing||!location||(kind==='ORDER'&&!supplier)||!lines.length}>
    {c(busy?'saving':kind==='RECEIPT'?'reviewReceipt':'saveDraft')}
