@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {Loader2,Upload} from 'lucide-react';
+import {Loader2,Undo2,Upload} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
@@ -230,7 +230,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
   </div>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {!sheets.length&&feedback}
-  {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={progress?(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى تكتمل العملية.':'Keep this window open until this step finishes.'):(ar?'راجع بيانات الملف.':'Review the file contents.')}>
+  {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={progress&&(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى تكتمل العملية.':'Keep this window open until this step finishes.')}>
    {progress?<div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
     <p role="status" className="flex items-center gap-2 font-semibold"><Loader2 aria-hidden="true" className="h-5 w-5 motion-safe:animate-spin"/>
      {progress.posting?(ar?'جارٍ تحديث كميات المخزون…':'Updating inventory quantities…'):(ar?'جارٍ التحقق من الأصناف…':'Verifying items…')}
@@ -251,7 +251,6 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    {feedback}
    {!rows.length&&<>
     {sheets.length>1&&<label className="block text-sm">{ar?'ورقة Excel':'Worksheet'}<select className={inputClass} value={sheet} disabled={busy||disabled} onChange={e=>{const i=Number(e.target.value);setHasHeaders(sheets[i].grid.length>1 && detectMapping(sheets[i].grid[0]).some(Boolean));setSheet(i);setMapping(detectMapping(sheets[i].grid[0]).map(key=>fields.includes(key)?key:''));}}>{sheets.map((item,i)=><option key={i} value={i}>{item.name}</option>)}</select></label>}
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy||disabled} checked={hasHeaders} onChange={e=>setHasHeaders(e.target.checked)} />{ar?'الصف الأول يحتوي على عناوين':'First row contains column headers'}</label>
     <h3 className="font-semibold">{ar?'مطابقة الأعمدة':'Map columns'}</h3>
     <p className="text-sm text-slate-500">{ar?'الأعمدة غير المعروفة تُتجاهل تلقائياً. يمكنك ربطها بحقل مدعوم.':'Unrecognized columns are ignored automatically. You can map them to a supported field.'}</p>
     <div className="grid max-h-80 gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{sheets[sheet].grid[0].map((header,i)=><label key={i} className="min-w-0 text-sm"><span className="block truncate" title={header}>{header||`${ar?'عمود':'Column'} ${i+1}`}</span><select aria-label={`${ar?'ربط العمود':'Map column'} ${i+1}`} className={inputClass} value={mapping[i]} disabled={busy||disabled} onChange={e=>setMapping(old=>old.map((key,n)=>n===i?e.target.value:key))}><option value="">{ar?'تجاهل':'Ignore'}</option>{fields.map(key=><option key={key} value={key}>{label(key)}</option>)}</select></label>)}</div>
@@ -262,21 +261,29 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
     </div>}
    </>}
    {!!rows.length&&<>
-    <h3 className="font-semibold">{ar?'مراجعة الأصناف':'Review items'} ({rows.length})</h3>
-    <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-     {ar?`تم فرز البيانات. عدد الأصناف الجاهزة: ${groups.ready.length.toLocaleString(lang)}، `:`File sorted. ${groups.ready.length} ready, `}
-     <span className={groups.issues.length>0?'text-red-700':undefined}>{ar?`وتحتاج إلى مراجعة: ${groups.issues.length.toLocaleString(lang)}`:`${groups.issues.length} need review`}</span>.
-    </p>
+    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 sm:px-4 sm:py-3">
+     <h3 className="flex items-center gap-1 text-xs font-semibold text-slate-900 sm:gap-2 sm:text-base">
+      <span>{ar?'مراجعة الأصناف':'Review items'}</span>
+      <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs tabular-nums">{rows.length.toLocaleString(lang)}</span>
+     </h3>
+     <p role="status" className="flex items-center gap-1 text-center text-xs font-semibold tabular-nums sm:gap-2 sm:text-sm">
+      <span className="rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800">{ar?`جاهزة: ${groups.ready.length.toLocaleString(lang)}`:`${groups.ready.length.toLocaleString(lang)} ready`}</span>
+      <span className="sr-only">{ar?'، ':', '}</span>
+      <span className={`rounded-lg px-2 py-1 ${groups.issues.length?'bg-red-50 text-red-700':'bg-slate-100 text-slate-600'}`}>{ar?`تحتاج إلى مراجعة: ${groups.issues.length.toLocaleString(lang)}`:`${groups.issues.length.toLocaleString(lang)} need review`}</span><span className="sr-only">.</span>
+     </p>
+    </div>
     <div className="flex flex-wrap gap-2">{Object.keys(groups).map(key=><button type="button" key={key} aria-pressed={key===group} disabled={!groups[key].length} className={key===group?primaryClass:buttonClass} onClick={()=>{setSelectedGroup(key);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>)}</div>
-    {excluded.length>0&&<section className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
-     <h4 role="status" className="font-semibold">{ar?'الأصناف المستبعدة':'Excluded items'} ({excluded.length.toLocaleString(lang)})</h4>
-     <ul aria-label={ar?'الأصناف المستبعدة':'Excluded items'} className="max-h-40 divide-y divide-slate-100 overflow-auto">
-      {excluded.map(row=><li key={row.sourceRow} className="py-1.5">
-       <span className="font-medium">{row.name||row.product?.name||row.sku||row.barcode||(ar?'صنف غير محدد':'Unidentified item')}</span>
-       <span className="text-slate-600"> · {ar?'السطر':'Row'} {row.sourceRow.toLocaleString(lang)} · {(exclusionReasons[row.excludedReason]||exclusionReasons.MANUAL)[ar?0:1]}</span>
+    {excluded.length>0&&<section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white text-sm">
+     <div className="flex items-center justify-between gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1 sm:px-3">
+      <h4 role="status" className="whitespace-nowrap text-xs font-semibold text-slate-800 sm:text-sm">{ar?'الأصناف المستبعدة':'Excluded items'} <span className="text-slate-600 tabular-nums">({excluded.length.toLocaleString(lang)})</span></h4>
+     <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-emerald-600 disabled:opacity-50" disabled={busy||disabled||adding.size>0} onClick={()=>{setRows(previous=>previous.map(row=>row.skip?{...row,skip:false,excludedReason:null,status:null}:row));setSelectedGroup('issues');}}><Undo2 aria-hidden="true" className="h-3.5 w-3.5 rtl:-scale-x-100"/>{ar?'تراجع عن الاستبعاد':'Undo exclusions'}</button>
+     </div>
+     <ul aria-label={ar?'الأصناف المستبعدة':'Excluded items'} tabIndex={0} className="h-10 overflow-auto overscroll-contain focus-visible:outline-emerald-600">
+      {excluded.map(row=><li key={row.sourceRow} className="flex h-10 w-max min-w-full items-center whitespace-nowrap border-b border-slate-100 px-3 text-xs last:border-0 sm:text-sm">
+       <span className="font-semibold text-slate-900">{row.name||row.product?.name||row.sku||row.barcode||(ar?'صنف غير محدد':'Unidentified item')}</span>
+       <span className="ms-2 text-slate-600"> · {ar?'السطر':'Row'} {row.sourceRow.toLocaleString(lang)} · {(exclusionReasons[row.excludedReason]||exclusionReasons.MANUAL)[ar?0:1]}</span>
       </li>)}
      </ul>
-     <button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{setRows(previous=>previous.map(row=>row.skip?{...row,skip:false,excludedReason:null,status:null}:row));setSelectedGroup('issues');}}>{ar?'تراجع عن الاستبعاد':'Undo exclusions'}</button>
     </section>}
     {group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{for(const index of missing)autoAdd(index);}}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
     <ReceiptTableScroll ar={ar}><table className="w-full min-w-[850px] text-start text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-2 text-start">{ar?'تضمين':'Include'}</th>{reviewFields.map(key=><th key={key} className="p-2 text-start">{label(key)}</th>)}<th className="p-2 text-start">{ar?'الحالة':'Status'}</th></tr></thead><tbody>{groups[group]?.map(index=>{
