@@ -77,7 +77,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   const actions=[
     {id:'add',label:addLabel,icon:Plus,variant:'primary',visible:!!(create&&cost),onClick:event=>open(event,null)},
     {id:'import',label:displayLabel('importProducts'),icon:Upload,visible:!!(create&&cost),onClick:event=>{trigger.current=event.currentTarget;setImporting(true);}},
-    {id:'references',label:displayLabel('references'),
+    {id:'references',label:displayLabel('references'),variant:'primary',
      visible:!!context.permissions['catalogue.manage'],onClick:event=>{trigger.current=event.currentTarget;setReferences(true);}},
   ];
   const currency=data?.currency ?? context.business.baseCurrency;
