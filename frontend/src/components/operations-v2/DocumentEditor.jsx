@@ -1,4 +1,5 @@
-import {PageHeader} from '../page-layout/PageLayout';
+import {PageHeader, PageLayout} from '../page-layout/PageLayout';
+import {EmptyState} from '../page-layout/PageResults';
 import LocationChips from '../business-v2/LocationChips';
 import ReceiptCsv from './ReceiptCsv';
 import RequiredMark from '../RequiredMark';
@@ -6,7 +7,7 @@ import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
 import SupplierForm from './SupplierForm';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import { ArrowRight, Trash2 } from 'lucide-react';
+import { ArrowRight, ShoppingBasket, Trash2 } from 'lucide-react';
 import ProductEntryHelp from './ProductEntryHelp';
 import ProductSearch from './ProductSearch';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
@@ -96,7 +97,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  };
  const validNumber='(0|[1-9][0-9]{0,13})([.][0-9]{1,4})?';
  const addingPurchase=kind==='RECEIPT'&&!doc&&!seed;
- return <section className="mx-auto w-full max-w-5xl space-y-5">
+ return <PageLayout className="mx-auto w-full max-w-screen-2xl">
  <header className="flex flex-wrap items-center justify-between gap-3">
   {(addingPurchase||!embedded)&&<PageHeader title={addingPurchase?(lang==='ar'?'إضافة شراء':'Add purchase'):c(kind==='ORDER'?'newOrder':'newReceipt')}/>}
   {embedded?<a href={busy||scanning||importing?undefined:'?tab=purchases'} aria-disabled={Boolean(busy||scanning||importing)} className="text-sm font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 aria-disabled:opacity-50" onClick={event=>{
@@ -108,7 +109,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </button>}
  </header>
  {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
- <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-y-5 lg:grid-cols-[35%_60%] lg:gap-x-[5%]">
+ <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,12fr)]">
  <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">
@@ -150,7 +151,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  {notice&&<p role="status" className="text-sm text-emerald-700">{c(notice)}</p>}<LocalDraftNotice {...{draft,lang}} busy={busy||importing}/><Feedback {...{error,c}}/>
  <form id={formId} onSubmit={save} className="space-y-5">
  {lines.length>0&&<p className="text-xs text-slate-500">{c('quantitiesBase')} · {context.business.baseCurrency}</p>}
- <ul className="receipt-items space-y-3">
+ {lines.length>0?<ul className="receipt-items space-y-3">
   {lines.map((line,index)=><li key={line.productId} data-cost={cost?'visible':'hidden'} className="receipt-line grid items-start gap-x-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
    <div className="receipt-line-product min-w-0">
     <h4 className="break-words font-semibold">{line.name}</h4>
@@ -176,8 +177,9 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
     <Trash2 className="h-4 w-4" aria-hidden="true"/>
    </button>
   </li>)}
- </ul>
- {!lines.length&&<p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">{c('noLines')}</p>}
+ </ul>:<EmptyState icon={ShoppingBasket} className="grid min-h-40 content-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6">
+  {c('noLines')}
+ </EmptyState>}
  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
   <button type="submit" className={primaryClass} disabled={busy||scanning||importing||!location||(kind==='ORDER'&&!supplier)||!lines.length}>
    {c(busy?'saving':kind==='RECEIPT'?'reviewReceipt':'saveDraft')}
@@ -190,5 +192,5 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  {addingSupplier&&<SupplierForm path={`${root}/operations/suppliers`} {...{api,c,lang}}
   returnFocus={trigger.current} close={()=>setAddingSupplier(false)}
   done={saved=>{setSupplier(saved);setAddingSupplier(false);}}/>}
- </section>;
+ </PageLayout>;
 }
