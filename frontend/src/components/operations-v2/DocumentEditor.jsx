@@ -34,7 +34,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const plannedReceipt=Boolean(seed?.plannedItems?.length||doc?.lines.some(line=>line.plannedItemId));
  const canChooseSupplier=!doc&&!seed?.supplierId;
  const [focusProduct,setFocusProduct]=useState('');
- const scanRef=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
+ const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
  const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,date,reference,notes,lines,scan,mode},saved=>{setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setLines(saved.lines.map(l=>({...l,quantity:formatQuantity(l.quantity)})));setScan(saved.scan);setMode(saved.mode);});
  function add(product,repeated=false){
@@ -56,16 +56,17 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   }]);
   setFocusProduct(product.id);
  }
- async function lookup(e){
-  e.preventDefault();if(busy||importing||!scan.trim())return;
-  scanQueue.current.push({barcode:scan.trim(),mode});setScan('');
+ async function lookup(barcode,searchInstead){
+  if(busy||importing)return;
+  if(barcode.length>128){searchInstead();return;}
+  scanQueue.current.push({barcode,mode,searchInstead});
   if(scanLock.current)return;
   scanLock.current=true;setScanning(true);setError('');
   try{while(scanQueue.current.length){
    const next=scanQueue.current.shift();
-   try{draft.checkpoint({});const result=await api(`${root}/products/barcode?value=${encodeURIComponent(next.barcode)}`);add(result.product,next.mode==='repeat');}
-   catch(e){setError(e.message);}
-   if(next.mode==='repeat')scanRef.current?.focus();
+   try{draft.checkpoint({});const result=await api(`${root}/products/barcode?value=${encodeURIComponent(next.barcode)}`);scannedProduct.current=result.product.id;add(result.product,next.mode==='repeat');}
+   catch(e){if(['PRODUCT_NOT_FOUND','PRODUCT_CODE_AMBIGUOUS'].includes(e.message))next.searchInstead();else setError(e.message);}
+   if(next.mode==='repeat')productSearchRef.current?.focus();
   }}finally{scanLock.current=false;setScanning(false);}
  }
  function edit(index,key,value){setLines(old=>old.map((l,i)=>i===index?{...l,[key]:value}:l));}
@@ -141,13 +142,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  <section className={`${panelClass} space-y-4`}>
  <h3 className="font-bold text-slate-900">{lang==='ar'?'الأصناف':'Items'}</h3>
  {!seed&&!plannedReceipt&&<div className="space-y-3">
- <ProductSearch {...{api,root,c,lang,context}} disabled={busy||importing} onSelect={add} inputRef={productSearchRef}/>
+ <ProductSearch {...{api,root,c,lang,context}} disabled={busy||importing} inputRef={productSearchRef}
+  value={scan} onTextChange={setScan} onScan={lookup} onSelect={product=>{scannedProduct.current=null;add(product);}}
+  label={lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}
+  placeholder={lang==='ar'?'امسح الباركود أو اكتب الاسم أو الرمز':'Scan barcode or type a name or SKU'}/>
  <ProductEntryHelp compact lang={lang} canCreate={context.permissions['catalogue.create']&&cost}/>
- <Disclosure title={c('scanOptional')} hasValue={Boolean(scan)||mode==='repeat'}>
- <form onSubmit={lookup} className="grid gap-3 lg:grid-cols-[16rem_minmax(0,1fr)] items-end">
+ <Disclosure title={lang==='ar'?'إعدادات المسح':'Scan settings'} hasValue={mode==='repeat'}>
  <ScanModeSelect value={mode} onChange={setMode} disabled={busy||scanning||importing} {...{c,lang}}/>
- <div className="min-w-0"><label className="text-sm font-medium block mb-1.5" htmlFor="receipt-scan">{c('receivingBarcode')}<RequiredMark/></label><div className="flex gap-2"><input ref={scanRef} id="receipt-scan" className={`${inputClass} h-11 flex-1 min-w-0`} dir="ltr" placeholder={lang==='ar'?'امسح الباركود أو أدخل رمز الصنف':'Scan barcode or enter SKU'} required maxLength={128} value={scan} disabled={busy||importing} onChange={e=>setScan(e.target.value)}/><button className={`${buttonClass} h-11 shrink-0`} disabled={busy||importing}>{lang==='ar'?(scanning?'جارٍ البحث…':'إضافة'):(scanning?'Searching…':'Add')}</button></div></div>
- </form>
  </Disclosure>
  </div>}
  {notice&&<p role="status" className="text-sm text-emerald-700">{c(notice)}</p>}<LocalDraftNotice {...{draft,lang}} busy={busy||importing}/><Feedback {...{error,c}}/>
@@ -164,7 +165,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
     <input ref={el=>quantityRefs.current[line.productId]=el} id={`line-quantity-${index}`} {...selectInputOnFocus}
      className={inputClass} dir="ltr" inputMode="decimal" pattern={validNumber} placeholder={c('lineQuantityPlaceholder')}
      required value={line.quantity} disabled={busy||importing} onChange={e=>edit(index,'quantity',e.target.value)}
-     onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(scanRef.current?.closest('details')?.open)scanRef.current.focus();else if(cost)document.getElementById(`line-cost-${index}`)?.focus();}}}/>
+     onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(scannedProduct.current===line.productId)productSearchRef.current?.focus();else if(cost)document.getElementById(`line-cost-${index}`)?.focus();}}}/>
    </div>
    {cost&&<>
     <Field wrapperClassName="receipt-line-field [grid-area:cost]" id={`line-cost-${index}`} label={c('unitCost')} placeholder={c('costPlaceholder')} dir="ltr" inputMode="decimal"

@@ -1,3 +1,4 @@
+import {Barcode} from 'lucide-react';
 import {LoadingState} from '../page-layout/PageResults';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Feedback, Pager, TableSearchForm, primaryClass } from '../business-v2/UI';
@@ -5,9 +6,10 @@ import { useResource } from '../business-v2/useBusinessApi';
 import ProductForm from '../catalogue-v2/ProductForm';
 
 export default function ProductSearch({ api, root, c, lang, context, disabled, onSelect, describedBy,
-  lookupPath=`${root}/products?state=active`, selectCreated=true, inputRef, value, onTextChange,
+  lookupPath=`${root}/products?state=active`, selectCreated=true, inputRef, value, onTextChange, onScan,
   label=c('search'), placeholder=c('productSearchPlaceholder'), required, maxLength=160 }) {
   const id = useId();
+  const inputRevision=useRef(0);
   const resultsRef=useRef(null),addTrigger=useRef(null),timerRef=useRef(null);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState(null);
@@ -27,39 +29,69 @@ export default function ProductSearch({ api, root, c, lang, context, disabled, o
 
   function selectProduct(product) {
     clearTimeout(timerRef.current);
+    inputRevision.current++;
+    if(onScan)onTextChange('');
     onSelect(product);
     setSearch('');
     setQuery(null);
   }
 
+  function handleKeyDown(event){
+    if(event.key==='Escape'){inputRevision.current++;clearTimeout(timerRef.current);setQuery(null);}
+    if(event.key==='Enter'&&onTextChange&&!onScan){event.preventDefault();submitSearch(value??search);}
+    if(event.key==='ArrowDown'&&data?.items?.length){
+      event.preventDefault();
+      resultsRef.current?.querySelector('button')?.focus();
+    }
+  }
+
+  function handleChange(event){
+    const text=event.target.value;
+    inputRevision.current++;
+    setSearch(text);
+    onTextChange?.(text);
+    setQuery(null);
+    clearTimeout(timerRef.current);
+    if(text.trim())timerRef.current=setTimeout(()=>submitSearch(text),220);
+  }
+
+  function submitScan(event){
+    event.preventDefault();
+    const term=value.trim();
+    if(!term||disabled)return;
+    const revision=++inputRevision.current;
+    clearTimeout(timerRef.current);
+    setQuery(null);
+    onTextChange('');
+    onScan(term,()=>{
+      if(revision!==inputRevision.current)return;
+      onTextChange(term);
+      submitSearch(term);
+    });
+  }
+
   return (
     <div className="min-w-0 space-y-3">
-      <TableSearchForm
+      {onScan?<form onSubmit={submitScan}>
+        <label htmlFor="receipt-scan" className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
+        <div className="relative">
+          <Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/>
+          <input id="receipt-scan" ref={inputRef} value={value} disabled={disabled} autoComplete="off" maxLength={maxLength}
+            className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            placeholder={placeholder} onChange={handleChange} onKeyDown={handleKeyDown}/>
+        </div>
+      </form>:<TableSearchForm
         id={id} label={label} submitLabel={c('search')} insideForm={Boolean(onTextChange)}
         placeholder={placeholder} value={value??search} maxLength={maxLength}
         autoComplete="off" disabled={disabled} aria-describedby={describedBy} required={required}
         inputRef={inputRef}
-        onKeyDown={event=>{
-          if(event.key==='Escape'){clearTimeout(timerRef.current);setQuery(null);}
-          if(event.key==='Enter'&&onTextChange){event.preventDefault();submitSearch(value??search);}
-          if(event.key==='ArrowDown'&&data?.items.length){
-            event.preventDefault();
-            resultsRef.current?.querySelector('button')?.focus();
-          }
-        }}
-        onChange={event => {
-          const text=event.target.value;
-          setSearch(text);
-          onTextChange?.(text);
-          setQuery(null);
-          clearTimeout(timerRef.current);
-          if(text.trim())timerRef.current=setTimeout(()=>submitSearch(text),220);
-        }}
+        onKeyDown={handleKeyDown}
+        onChange={handleChange}
         onSearch={() => {
           if (disabled) return;
           submitSearch(value??search);
         }}
-      />
+      />}
       {path && <>
         <Feedback c={c} error={error} retry={reload} />
         {!data && !error && <LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
