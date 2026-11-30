@@ -7,7 +7,7 @@ import {DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadi
 import SaleCatalog from './SaleCatalog';
 import {OptionalFields} from '../business-v2/Disclosure';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
-import { Barcode, ChevronDown, Plus, ShoppingBasket, Store, Trash2 } from 'lucide-react';
+import { Barcode, ChevronDown, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
 import useLocationOptions from '../business-v2/useLocationOptions';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -54,16 +54,19 @@ export default function Editor({context,api,c,lang,doc,done,close}){
  const insufficientStock=rows.some(row=>exceedsStock(row.productId));
  async function save(e){e.preventDefault();if(!shop||insufficientStock)return;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({productId:r.productId,packId:r.packId,quantity:r.quantity,...discountPayload(r),discountReason:r.discountReason}))};const fingerprint=JSON.stringify({...content,locationId:shop.id});if(request.current!==fingerprint){key.current=crypto.randomUUID();request.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:request.current});
  try{const result=await api(doc?`${path}/${doc.id}`:path,{method:doc?'PATCH':'POST',body:doc?{...content,revision:doc.revision}:{...content,locationId:shop.id,clientKey:key.current}});draft.clear();done(result);}catch(e){setError(e.message);}finally{setBusy(false);}}
- return <PageLayout as="div" className="mx-auto w-full max-w-screen-2xl"><header dir={lang==='ar'?'rtl':'ltr'} className="flex h-[78px] items-center gap-2 rounded-xl bg-[#047756] px-3 text-white">
-  <h1 className="shrink-0 text-xl font-bold">{doc?c('saleEdit'):lang==='ar'?'بيع':'Sale'}</h1>
-  <span aria-hidden="true" className="h-6 w-px shrink-0 bg-white/60"/>
+ return <PageLayout as="div" className="mx-auto w-full max-w-screen-2xl"><header dir={lang==='ar'?'rtl':'ltr'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
+  <h1 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
+   <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShoppingCart className="h-6 w-6"/></span>
+   {doc?c('saleEdit'):lang==='ar'?'بيع':'Sale'}
+  </h1>
+  <div className="flex min-w-0 items-center gap-2">
   <DropdownMenu dir={lang==='ar'?'rtl':'ltr'}>
    <DropdownMenuTrigger id="sale-store" type="button" disabled={shopLocked||shops.loading||!shops.items.length}
     aria-label={[c('chooseLocation'),shop?.name].filter(Boolean).join(' · ')}
-    className="group inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg bg-[#047756] px-3 text-white ring-1 ring-inset ring-white/60 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white">
-    <Store aria-hidden="true" className="h-5 w-5 shrink-0"/>
+    className="group inline-flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-slate-700 enabled:hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-700">
+    <Store aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700"/>
     <bdi className="min-w-0 truncate text-sm font-semibold">{shop?.name||c('chooseLocation')}</bdi>
-    <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-data-[state=open]:rotate-180"/>
+    <ChevronDown aria-hidden="true" className="ms-auto h-4 w-4 shrink-0 group-data-[state=open]:rotate-180"/>
    </DropdownMenuTrigger>
    <DropdownMenuContent align="start" sideOffset={6} collisionPadding={8} aria-label={c('chooseLocation')}
     className="w-max min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(22rem,calc(100vw-1rem))] rounded-xl border-slate-200 bg-white p-1.5 shadow-lg">
@@ -75,7 +78,8 @@ export default function Editor({context,api,c,lang,doc,done,close}){
     </DropdownMenuRadioGroup>
    </DropdownMenuContent>
   </DropdownMenu>
-  <button className="ms-auto min-h-11 shrink-0 rounded-lg border border-white/60 px-3 font-semibold" disabled={busy||pending>0} onClick={close}>{c('close')}</button>
+  <button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>
+  </div>
  </header><LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/>
    {!doc&&<Feedback error={shops.error} c={c} retry={shops.reload}/>}
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
