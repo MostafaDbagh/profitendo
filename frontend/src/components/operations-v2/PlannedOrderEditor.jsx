@@ -30,6 +30,18 @@ export default function PlannedOrderEditor({context,api,c,lang,document,initialS
   const editItem=(key,field,value)=>setForm(current=>({...current,items:current.items.map(item=>item.key===key?{...item,[field]:value}:item)}));
   const valid=form.items.every(item=>item.name.trim()&&/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/.test(item.quantity)&&Number(item.quantity)>0);
 
+  async function scanProduct(term,searchInstead,selectMatch) {
+    if(term.length>128){searchInstead();return;}
+    setError('');
+    try {
+      const {product}=await api(`${root}/products/barcode?value=${encodeURIComponent(term)}`);
+      selectMatch(product);
+    } catch(e) {
+      searchInstead();
+      if(!['PRODUCT_NOT_FOUND','PRODUCT_CODE_AMBIGUOUS'].includes(e.message))setError(e.message);
+    }
+  }
+
   async function save(event) {
     event.preventDefault();
     if(busy||!valid)return;
@@ -63,9 +75,11 @@ export default function PlannedOrderEditor({context,api,c,lang,document,initialS
     <Feedback {...{error,c}}/>
     <form className={panelClass} onSubmit={save}>
       <fieldset disabled={busy} className="min-w-0 space-y-5">
-        {form.items.map((item,index)=><div key={item.key} className="grid items-start gap-4 sm:grid-cols-2">
+        {form.items.map((item,index)=><div key={item.key} className="grid min-w-0 gap-3">
           {context.permissions['catalogue.view']
-            ? <ProductSearch {...{api,root,c,lang,context}} label={ar?'اسم المنتج':'Product name'} required disabled={busy}
+            ? <ProductSearch {...{api,root,c,lang,context}} label={ar?'اسم المنتج أو الباركود':'Product name or barcode'} required disabled={busy}
+                placeholder={ar?'امسح الباركود أو اكتب الاسم أو رمز الصنف':'Scan a barcode or enter a name or SKU'}
+                insideForm onScan={scanProduct}
                 value={item.name} onTextChange={value=>editItem(item.key,'name',value)}
                 onSelect={product=>editItem(item.key,'name',product.name)}/>
             : <Field id={`planned-name-${index}`} label={ar?'اسم المنتج':'Product name'} placeholder={ar?'اكتب اسم المنتج':'Enter product name'}

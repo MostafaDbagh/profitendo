@@ -2,13 +2,17 @@ import {Barcode} from 'lucide-react';
 import {LoadingState} from '../page-layout/PageResults';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Feedback, Pager, TableSearchForm, primaryClass } from '../business-v2/UI';
+import { TableSearchButton } from '../page-layout/PageToolbar';
+import RequiredMark from '../RequiredMark';
 import { useResource } from '../business-v2/useBusinessApi';
 import ProductForm from '../catalogue-v2/ProductForm';
 
 export default function ProductSearch({ api, root, c, lang, context, disabled, onSelect, describedBy,
   lookupPath=`${root}/products?state=active`, selectCreated=true, inputRef, value, onTextChange, onScan,
-  label=c('search'), placeholder=c('productSearchPlaceholder'), required, maxLength=160 }) {
+  label=c('search'), placeholder=c('productSearchPlaceholder'), required, maxLength=160, insideForm=false }) {
   const id = useId();
+  const scanId=insideForm?id:'receipt-scan';
+  const ScanWrapper=insideForm?'div':'form';
   const inputRevision=useRef(0);
   const resultsRef=useRef(null),addTrigger=useRef(null),timerRef=useRef(null);
   const [search, setSearch] = useState('');
@@ -19,7 +23,7 @@ export default function ProductSearch({ api, root, c, lang, context, disabled, o
   const path = query === null || disabled ? null : `${lookupPath}&page=${page}&search=${encodeURIComponent(query)}`;
   const { data, error, reload } = useResource(api, path);
 
-  useEffect(()=>()=>clearTimeout(timerRef.current),[]);
+  useEffect(()=>()=>{inputRevision.current++;clearTimeout(timerRef.current);},[]);
 
   function submitSearch(text) {
     clearTimeout(timerRef.current);
@@ -38,6 +42,7 @@ export default function ProductSearch({ api, root, c, lang, context, disabled, o
 
   function handleKeyDown(event){
     if(event.key==='Escape'){inputRevision.current++;clearTimeout(timerRef.current);setQuery(null);}
+    if(event.key==='Enter'&&onScan&&insideForm){submitScan(event);return;}
     if(event.key==='Enter'&&onTextChange&&!onScan){event.preventDefault();submitSearch(value??search);}
     if(event.key==='ArrowDown'&&data?.items?.length){
       event.preventDefault();
@@ -67,20 +72,22 @@ export default function ProductSearch({ api, root, c, lang, context, disabled, o
       if(revision!==inputRevision.current)return;
       onTextChange(term);
       submitSearch(term);
+    },product=>{
+      if(revision===inputRevision.current)selectProduct(product);
     });
   }
 
   return (
     <div className="min-w-0 space-y-3">
-      {onScan?<form onSubmit={submitScan}>
-        <label htmlFor="receipt-scan" className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
-        <div className="relative">
+      {onScan?<ScanWrapper onSubmit={insideForm?undefined:submitScan}>
+        <label htmlFor={scanId} className="mb-1.5 block text-sm font-medium text-slate-700">{label}<RequiredMark required={Boolean(required)}/></label>
+        <div className="flex gap-2"><div className="relative min-w-0 flex-1">
           <Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/>
-          <input id="receipt-scan" ref={inputRef} value={value} disabled={disabled} autoComplete="off" maxLength={maxLength}
+          <input id={scanId} ref={inputRef} value={value} disabled={disabled} autoComplete="off" maxLength={maxLength} required={required}
             className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             placeholder={placeholder} onChange={handleChange} onKeyDown={handleKeyDown}/>
-        </div>
-      </form>:<TableSearchForm
+        </div>{insideForm&&<TableSearchButton type="button" label={c('search')} disabled={disabled} onClick={()=>submitSearch(value)}/>}</div>
+      </ScanWrapper>:<TableSearchForm
         id={id} label={label} submitLabel={c('search')} insideForm={Boolean(onTextChange)}
         placeholder={placeholder} value={value??search} maxLength={maxLength}
         autoComplete="off" disabled={disabled} aria-describedby={describedBy} required={required}
