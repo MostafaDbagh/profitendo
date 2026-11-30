@@ -2,12 +2,10 @@ import {PageHeader} from '../page-layout/PageLayout';
 import LocationChips from '../business-v2/LocationChips';
 import ReceiptCsv from './ReceiptCsv';
 import RequiredMark from '../RequiredMark';
-import Disclosure from '../business-v2/Disclosure';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
 import SupplierForm from './SupplierForm';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import ScanModeSelect from './ScanModeSelect';
 import { ArrowRight, Plus, Trash2 } from 'lucide-react';
 import ProductEntryHelp from './ProductEntryHelp';
 import ProductSearch from './ProductSearch';
@@ -27,7 +25,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [clientKey,setClientKey]=useState(()=>crypto.randomUUID()),[location,setLocation]=useState(source?.locationId?{id:source.locationId,name:source.locationName}:null),[supplier,setSupplier]=useState(source?.supplierId?{id:source.supplierId,name:source.supplierName}:null);
  const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
  const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:l.unitCost??''})).filter(l=>scaled(l.quantity)>0n)||[]);
- const [scan,setScan]=useState(''),[mode,setMode]=useState('once'),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [addingSupplier,setAddingSupplier]=useState(false);
  const [importing,setImporting]=useState(false);
  useEffect(()=>{onBusyChange?.(busy||scanning||importing);return ()=>onBusyChange?.(false);},[busy,scanning,importing,onBusyChange]);
@@ -36,12 +34,12 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [focusProduct,setFocusProduct]=useState('');
  const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
- const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,date,reference,notes,lines,scan,mode},saved=>{setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setLines(saved.lines.map(l=>({...l,quantity:formatQuantity(l.quantity)})));setScan(saved.scan);setMode(saved.mode);});
- function add(product,repeated=false){
+ const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,date,reference,notes,lines,scan},saved=>{setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setLines(saved.lines.map(l=>({...l,quantity:formatQuantity(l.quantity)})));setScan(saved.scan);});
+ function add(product){
   setError('');setNotice('lineAdded');
-  setLines(old=>{const exists=old.find(l=>l.productId===product.id);if(exists&&repeated&&!/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/.test(exists.quantity||'')){setError('INVALID_QUANTITY');return old;}if(exists)return repeated?old.map(l=>l.productId===product.id?{...l,quantity:formatQuantity(fixed(scaled(l.quantity||'0')+10000n))}:l):old;
+  setLines(old=>{if(old.some(line=>line.productId===product.id))return old;
    return [...old,{productId:product.id,name:product.name,sku:product.sku,unit:product.unit,quantity:'1',unitCost:product.purchasePrice||''}];});
-  if(!repeated)setFocusProduct(product.id);
+  setFocusProduct(product.id);
  }
  function addPlannedProduct(item, product) {
   if (lines.some(line => line.productId === product.id)) {
@@ -59,14 +57,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  async function lookup(barcode,searchInstead){
   if(busy||importing)return;
   if(barcode.length>128){searchInstead();return;}
-  scanQueue.current.push({barcode,mode,searchInstead});
+  scanQueue.current.push({barcode,searchInstead});
   if(scanLock.current)return;
   scanLock.current=true;setScanning(true);setError('');
   try{while(scanQueue.current.length){
    const next=scanQueue.current.shift();
-   try{draft.checkpoint({});const result=await api(`${root}/products/barcode?value=${encodeURIComponent(next.barcode)}`);scannedProduct.current=result.product.id;add(result.product,next.mode==='repeat');}
+   try{draft.checkpoint({});const result=await api(`${root}/products/barcode?value=${encodeURIComponent(next.barcode)}`);scannedProduct.current=result.product.id;add(result.product);}
    catch(e){if(['PRODUCT_NOT_FOUND','PRODUCT_CODE_AMBIGUOUS'].includes(e.message))next.searchInstead();else setError(e.message);}
-   if(next.mode==='repeat')productSearchRef.current?.focus();
   }}finally{scanLock.current=false;setScanning(false);}
  }
  function edit(index,key,value){setLines(old=>old.map((l,i)=>i===index?{...l,[key]:value}:l));}
@@ -147,9 +144,6 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   label={lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}
   placeholder={lang==='ar'?'امسح الباركود أو اكتب الاسم أو الرمز':'Scan barcode or type a name or SKU'}/>
  <ProductEntryHelp compact lang={lang} canCreate={context.permissions['catalogue.create']&&cost}/>
- <Disclosure title={lang==='ar'?'إعدادات المسح':'Scan settings'} hasValue={mode==='repeat'}>
- <ScanModeSelect value={mode} onChange={setMode} disabled={busy||scanning||importing} {...{c,lang}}/>
- </Disclosure>
  </div>}
  {notice&&<p role="status" className="text-sm text-emerald-700">{c(notice)}</p>}<LocalDraftNotice {...{draft,lang}} busy={busy||importing}/><Feedback {...{error,c}}/>
  <form id={formId} onSubmit={save} className="space-y-5">
