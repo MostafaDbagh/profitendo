@@ -34,6 +34,8 @@ test('edits invalidate review and duplicate rows can be excluded',async()=>{
  render();await upload('sku,quantity\n001,1\n001,2');await click('Preview items');
  expect(host.querySelectorAll('.bg-red-50').length).toBeGreaterThan(0);
  act(()=>host.querySelector('button[aria-label="Exclude row 3"]').click());await click('Recheck rows');expect(button('Confirm import')).toBeDefined();expect(button('Undo exclusions')).toBeDefined();
+ expect(host.querySelector('ul[aria-label="Excluded items"] li').textContent).toContain('Milk · Row 3 · Duplicate product in file');
+ await click('Undo exclusions');expect(host.querySelector('ul[aria-label="Excluded items"]')).toBeNull();
 });
 test('Excel supports worksheet selection and maps the selected sheet',async()=>{
  readReceiptWorkbook.mockResolvedValue([{name:'First',grid:[['sku','quantity'],['001','1']]},{name:'Second',grid:[['sku','quantity'],['001','4']]}]);
@@ -198,6 +200,8 @@ test('scattered issues open together and ignoring ready rows preserves the issue
  for(const row of ['3','5'])act(()=>host.querySelector(`input[aria-label="Include row ${row}"]`).click());
  expect(visible()).toEqual(['2','4','6']);
  expect(host.textContent).toContain('0 ready, 3 need review.');
+ expect(host.textContent).toContain('Excluded items (2)');
+ expect(host.querySelector('ul[aria-label="Excluded items"]').textContent).toContain('Manually excluded');
 });
 test.each(['en','ar'])('horizontal review slider stays synchronized in %s',async lang=>{
  let measure;

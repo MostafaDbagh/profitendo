@@ -31,13 +31,25 @@ const messages={
  WORKBOOK:['تعذر قراءة Excel. استخدم XLSX دون خلايا مدمجة.','Could not read Excel. Use XLSX without merged cells.'],
  FORMULA:['حوّل الصيغ والروابط والتواريخ إلى قيم نصية أو رقمية قبل الاستيراد.','Convert formulas, links and dates to plain text or numbers before importing.']
 };
+const exclusionReasons={
+ DUPLICATE:['منتج مكرر في الملف','Duplicate product in file'],
+ MISSING:['المنتج غير موجود في دليل المنتجات النشطة','Product missing from the active catalogue'],
+ AMBIGUOUS:['أكثر من منتج مطابق','Multiple matching products'],
+ QUANTITY:['كمية غير صالحة','Invalid quantity'],
+ COST:['تكلفة الوحدة أو سعر البيع غير صالح','Invalid unit cost or selling price'],
+ UNIT:['الوحدة تختلف عن وحدة المنتج','Unit differs from the product unit'],
+ IDENTIFIER:['معرّف المنتج مفقود','Missing product identifier'],
+ CONFLICT:['اختلاف الكمية أو التكلفة عن المسودة','Quantity or cost differs from the draft'],
+ LOOKUP:['تعذّر التحقق من المنتج','Product lookup failed'],
+ MANUAL:['استبعاد يدوي','Manually excluded']
+};
 export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
  const [adding,setAdding]=useState(new Set());
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sheets,setSheets]=useState([]),[sheet,setSheet]=useState(0),[mapping,setMapping]=useState([]),[rows,setRows]=useState([]),[active,setActive]=useState(null),[creating,setCreating]=useState(false);
- const [confirmation,setConfirmation]=useState(null);
+ const [progress,setProgress]=useState(null);
  const [preview,setPreview]=useState(null);
  const [selectedGroup,setSelectedGroup]=useState(null);
  const groups={issues:[],ready:[]};
@@ -46,6 +58,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
   const key=['READY','EXISTS'].includes(row.status)?'ready':'issues';
   groups[key].push(index);
  });
+ const excluded=rows.filter(row=>row.skip);
  const missing=groups.issues.filter(index=>rows[index].status==='MISSING');
  const group=groups[selectedGroup]?.length?selectedGroup:Object.keys(groups).find(key=>groups[key].length);
  const labels=ar?{issues:'تحتاج إلى مراجعة',ready:'جاهزة'}:{issues:'Needs review',ready:'Ready'};
@@ -90,8 +103,27 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    }finally{setPreview(null);}
   });
  }
- function edit(index,key,value){if(key!=='skip')setSelectedGroup('issues');setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
- async function check(){await run(async()=>setRows(await inspectRows(rows,api,root,lines,cost)));}
+ function excludeRow(index){
+  if(active===index)setActive(null);
+  setRows(previous=>previous.map((row,i)=>i===index?{...row,skip:true,excludedReason:exclusionReasons[row.status]?row.status:'MANUAL',status:null}:row));
+ }
+ function edit(index,key,value){setSelectedGroup('issues');setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
+ async function verifyRows(){
+  setProgress({checked:0});
+  let lastUpdate=performance.now();
+  const checked=await inspectRows(rows,api,root,lines,cost,count=>{
+   const now=performance.now();
+   if(now-lastUpdate>=250){setProgress({checked:count});lastUpdate=now;}
+  });
+  setRows(checked);
+  return checked;
+ }
+ async function check(){
+  await run(async()=>{
+   try{await verifyRows();setSelectedGroup(null);}
+   finally{setProgress(null);}
+  });
+ }
  function changesFor(row){
   if(!canUpdate||mode!=='update'||row.skip||!['READY','EXISTS'].includes(row.status))return null;
   const sku=sheets[sheet]?.grid[row.sourceRow-1]?.[mapping.indexOf('sku')];
@@ -126,19 +158,13 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  async function confirmImport(){
   if(pendingAdds.current.size)return;
   await run(async()=>{
-   setConfirmation({checked:0});
    try{
-    let lastUpdate=performance.now();
-    const checked=await inspectRows(rows,api,root,lines,cost,count=>{
-     const now=performance.now();
-     if(now-lastUpdate>=250){setConfirmation({checked:count});lastUpdate=now;}
-    });
-    setRows(checked);
+    const checked=await verifyRows();
     if(!canConfirm(checked)){setSelectedGroup('issues');return;}
     const items=readyLines(checked);
     if(postStock){
      const included=checked.filter(row=>!row.skip).map(row=>({productId:row.product.id,quantity:row.quantity,unitCost:row.unitCost}));
-     setConfirmation({posting:true});
+     setProgress({posting:true});
      try{await postStock(included,importKey);}catch(e){
       setError(messages[e.message]?text(e.message):(c?.(e.message)||e.message));return;
      }
@@ -146,7 +172,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
     reset();
     if(postStock)setNotice(ar?'تم الاستيراد وتحديث كميات المنتجات.':'Import complete. Product stock updated.');
     else setCompleted(checked.filter(row=>!row.skip));
-   }finally{setConfirmation(null);}
+   }finally{setProgress(null);}
   });
  }
  function applyProductMatch(index,verified){
@@ -204,13 +230,13 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
   </div>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {!sheets.length&&feedback}
-  {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={confirmation?(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى يكتمل الاستيراد.':'Keep this window open until the import finishes.'):(ar?'راجع بيانات الملف.':'Review the file contents.')}>
-   {confirmation?<div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
+  {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={progress?(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى تكتمل العملية.':'Keep this window open until this step finishes.'):(ar?'راجع بيانات الملف.':'Review the file contents.')}>
+   {progress?<div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
     <p role="status" className="flex items-center gap-2 font-semibold"><Loader2 aria-hidden="true" className="h-5 w-5 motion-safe:animate-spin"/>
-     {confirmation.posting?(ar?'جارٍ تحديث كميات المخزون…':'Updating inventory quantities…'):(ar?'جارٍ التحقق من الأصناف…':'Verifying items…')}
+     {progress.posting?(ar?'جارٍ تحديث كميات المخزون…':'Updating inventory quantities…'):(ar?'جارٍ التحقق من الأصناف…':'Verifying items…')}
     </p>
-    {!confirmation.posting&&<><p className="text-sm tabular-nums">{ar?`تم التحقق من ${confirmation.checked.toLocaleString(lang)} من أصل ${rows.length.toLocaleString(lang)}`:`${confirmation.checked.toLocaleString(lang)} of ${rows.length.toLocaleString(lang)} rows checked`}</p>
-     <progress className="purchase-preview-progress" aria-label={ar?'تقدّم التحقق':'Verification progress'} value={confirmation.checked} max={rows.length}/></>}
+    {!progress.posting&&<><p className="text-sm tabular-nums">{ar?`تم التحقق من ${progress.checked.toLocaleString(lang)} من أصل ${rows.length.toLocaleString(lang)}`:`${progress.checked.toLocaleString(lang)} of ${rows.length.toLocaleString(lang)} rows checked`}</p>
+     <progress className="purchase-preview-progress" aria-label={ar?'تقدّم التحقق':'Verification progress'} value={progress.checked} max={rows.length}/></>}
    </div>:
    <div className="min-w-0 space-y-4">
    <fieldset disabled={busy||disabled} className="space-y-2">
@@ -242,7 +268,16 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
      <span className={groups.issues.length>0?'text-red-700':undefined}>{ar?`وتحتاج إلى مراجعة: ${groups.issues.length.toLocaleString(lang)}`:`${groups.issues.length} need review`}</span>.
     </p>
     <div className="flex flex-wrap gap-2">{Object.keys(groups).map(key=><button type="button" key={key} aria-pressed={key===group} disabled={!groups[key].length} className={key===group?primaryClass:buttonClass} onClick={()=>{setSelectedGroup(key);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>)}</div>
-    {rows.some(row=>row.skip)&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{setRows(previous=>previous.map(row=>row.skip?{...row,skip:false,status:null}:row));setSelectedGroup('issues');}}>{ar?'تراجع عن الاستبعاد':'Undo exclusions'}</button>}
+    {excluded.length>0&&<section className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
+     <h4 role="status" className="font-semibold">{ar?'الأصناف المستبعدة':'Excluded items'} ({excluded.length.toLocaleString(lang)})</h4>
+     <ul aria-label={ar?'الأصناف المستبعدة':'Excluded items'} className="max-h-40 divide-y divide-slate-100 overflow-auto">
+      {excluded.map(row=><li key={row.sourceRow} className="py-1.5">
+       <span className="font-medium">{row.name||row.product?.name||row.sku||row.barcode||(ar?'صنف غير محدد':'Unidentified item')}</span>
+       <span className="text-slate-600"> · {ar?'السطر':'Row'} {row.sourceRow.toLocaleString(lang)} · {(exclusionReasons[row.excludedReason]||exclusionReasons.MANUAL)[ar?0:1]}</span>
+      </li>)}
+     </ul>
+     <button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{setRows(previous=>previous.map(row=>row.skip?{...row,skip:false,excludedReason:null,status:null}:row));setSelectedGroup('issues');}}>{ar?'تراجع عن الاستبعاد':'Undo exclusions'}</button>
+    </section>}
     {group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{for(const index of missing)autoAdd(index);}}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
     <ReceiptTableScroll ar={ar}><table className="w-full min-w-[850px] text-start text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-2 text-start">{ar?'تضمين':'Include'}</th>{reviewFields.map(key=><th key={key} className="p-2 text-start">{label(key)}</th>)}<th className="p-2 text-start">{ar?'الحالة':'Status'}</th></tr></thead><tbody>{groups[group]?.map(index=>{
      const row=rows[index];
@@ -250,14 +285,14 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
      const added=row.createdProductId&&row.createdProductId===row.product?.id&&['READY','EXISTS'].includes(row.status);
      const problem=row.status&&!['READY','EXISTS','SKIPPED'].includes(row.status);
      return <tr aria-busy={adding.has(index)} key={index} data-import-row={row.sourceRow} className={problem?'border-t border-red-200 bg-red-50':'border-t border-slate-100'}>
-      <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" checked={!row.skip} disabled={rowBusy||disabled} onChange={e=>edit(index,'skip',!e.target.checked)} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
+      <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" checked={!row.skip} disabled={rowBusy||disabled} onChange={()=>excludeRow(index)} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
       {reviewFields.map(key=><td key={key} className="p-2"><input aria-label={`${label(key)} ${row.sourceRow}`} className={`${inputClass} ${key==='name'?'min-w-72':key==='barcode'?'min-w-48':'min-w-24'} ${problem?'!border-red-200 !bg-red-50':''}`} value={row[key]||''} disabled={rowBusy||disabled||row.skip} maxLength={key==='name'?160:128} onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></td>)}
       <td className="min-w-64 space-y-2 p-2">{added?<p role="status" className="text-emerald-700">{ar?'تمت اضافة المنتج بنجاح':'Product added successfully'}</p>:<><p className={problem?'text-red-700':'text-slate-600'}>{row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing')}</p>
        {changesFor(row)&&<button type="button" className={buttonClass} disabled={disabled||rowBusy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
        {row.product&&<p className="text-xs text-slate-500">{row.product.name} · <bdi>{row.product.sku}</bdi> · {row.product.unit}</p>}
        {['MISSING','AMBIGUOUS'].includes(row.status)&&<div className="flex flex-wrap gap-2">{canCreate&&row.status==='MISSING'?<button type="button" className={primaryClass} disabled={rowBusy||disabled||row.skip} onClick={()=>autoAdd(index)}>{adding.has(index)&&<Loader2 aria-hidden="true" className="motion-safe:animate-spin"/>}{ar?'إضافة تلقائية':'Auto-add'}</button>:<button type="button" className={buttonClass} disabled={rowBusy||disabled} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>}{canCreate&&row.status==='MISSING'&&<button type="button" className={buttonClass} disabled={rowBusy||disabled} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>}</div>}
       </>}
-       <button type="button" className={buttonClass} disabled={rowBusy||disabled} aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>{if(active===index)setActive(null);edit(index,'skip',true);}}>{ar?'استبعاد':'Exclude'}</button>
+       <button type="button" className={buttonClass} disabled={rowBusy||disabled} aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>excludeRow(index)}>{ar?'استبعاد':'Exclude'}</button>
       </td></tr>;
     })}</tbody></table></ReceiptTableScroll>
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
