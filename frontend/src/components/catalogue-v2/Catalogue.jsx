@@ -82,7 +82,9 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   ];
   const currency=data?.currency ?? context.business.baseCurrency;
   return <PageLayout title={displayLabel('catalogue')}
-    titleMeta={currency && <>{c('pricesCurrency')}: <bdi dir="ltr" className="font-semibold">{currency}</bdi></>}
+    titleMeta={currency && <span className="inline-block whitespace-nowrap rounded-md bg-blue-100/80 px-2 py-1 text-blue-900 backdrop-blur-sm">
+      {c('pricesCurrency')}: <bdi dir="ltr" className="font-semibold">{currency}</bdi>
+    </span>}
     actions={actions} pagination={data&&<Pager {...{data,setPage}} c={key=>defaults[key]?displayLabel(key):c(key)}/>}
     toolbar={<>
     <details className={`${panelClass} group !p-0`}>

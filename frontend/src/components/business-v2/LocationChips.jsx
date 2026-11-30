@@ -17,7 +17,7 @@ export function LocationChipGroup({label,required=false,stacked=false,children})
  </div>;
 }
 
-export default function LocationChips({context,api,c,lang,value,onChange,disabled=false,all=false,label,required=false,excludeId,documentLocation,defaultSingle=false,asSelect=false,stacked=false}){
+export default function LocationChips({context,api,c,lang,value,onChange,disabled=false,all=false,label,required=false,excludeId,documentLocation,defaultSingle=false,asSelect=false,stacked=false,renderSelector}){
  const path=`/businesses/${context.business.id}/locations?state=${all?'all':'active'}`;
  const current=useLocationOptions(api,documentLocation?null:path);
  const options=(documentLocation?[documentLocation]:current.items).filter(item=>item.id!==excludeId);
@@ -28,7 +28,7 @@ export default function LocationChips({context,api,c,lang,value,onChange,disable
   if(value&&!documentLocation&&!current.loading&&!current.error&&!validSelection)onChange(null);
  },[soleOption,value,documentLocation,current.loading,current.error,validSelection,onChange]);
  return <div className="min-w-0 space-y-2" dir={lang==='ar'?'rtl':'ltr'}>
-  {asSelect ? <Select id="report-location" label={label||c('chooseLocation')} value={value?.id||''} disabled={disabled||current.loading} onChange={event=>onChange(options.find(item=>item.id===event.target.value)||null)}>
+  {renderSelector ? renderSelector({options,selected:options.find(item=>item.id===value?.id),soleOption}) : asSelect ? <Select id="report-location" label={label||c('chooseLocation')} value={value?.id||''} disabled={disabled||current.loading} onChange={event=>onChange(options.find(item=>item.id===event.target.value)||null)}>
    <option value="">{c('allLocations')}</option>
    {options.map(option=><option key={option.id} value={option.id} dir="auto">{option.name}</option>)}
   </Select> : <LocationChipGroup label={label||c('chooseLocation')} required={required} stacked={stacked}>

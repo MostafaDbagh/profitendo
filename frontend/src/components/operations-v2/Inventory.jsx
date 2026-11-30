@@ -1,13 +1,13 @@
-import {PageHeader, PageLayout} from '../page-layout/PageLayout';
+import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import { Info } from 'lucide-react';
+import { Boxes, ChevronDown, Info, Store } from 'lucide-react';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Modal, Pager, Select, Table } from '../business-v2/UI';
-import LocationChips from '../business-v2/LocationChips';
+import { Feedback, Modal, Pager, Table } from '../business-v2/UI';
+import LocationChips, {locationIcons} from '../business-v2/LocationChips';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 function MovementDetails({row, location, timezone, c, lang, close, returnFocus}) {
  const ar=lang==='ar';
@@ -36,8 +36,8 @@ function MovementDetails({row, location, timezone, c, lang, close, returnFocus})
   </dl>
  </Modal>;
 }
-function StockRows({context,api,c,lang,location}){
- const [view,setView]=useState('balances'),[page,setPage]=useState(1),[search,setSearch]=useState(''),[query,setQuery]=useState('');
+function StockRows({context,api,c,lang,location,view,page,setPage}){
+ const [search,setSearch]=useState(''),[query,setQuery]=useState('');
  const [movement,setMovement]=useState(null),movementTrigger=useRef(null);
  const {data,error,reload}=useResource(api,`/businesses/${context.business.id}/operations/inventory?locationId=${location.id}&view=${view}&page=${page}&search=${encodeURIComponent(query)}`);
  useLiveSearch(search,query,setQuery,setPage);
@@ -50,7 +50,7 @@ function StockRows({context,api,c,lang,location}){
   setQuery(term);
   setPage(1);
  }
- return <div className="space-y-4"><div className="max-w-xs"><Select id="stock-view" label={c('inventory')} value={view} onChange={e=>{setView(e.target.value);setPage(1);}}>{['balances','movements'].map(k=><option key={k} value={k}>{c(k)}</option>)}</Select></div><Feedback {...{error,c}} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
+ return <div className="space-y-4"><Feedback {...{error,c}} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
  <><Table showRows={!!data} searchContent={<ProductTableSearch id="stock-search" {...{c,lang}}
    value={search} onChange={setSearch} onSearch={searchStock} results={products} failed={currentResults&&Boolean(error)}
    onSelect={product=>searchStock(product.sku||product.name)}/>} c={c} headers={view==='balances'?['productName','barcodes','unit','onHand','reserved','available','status']:['date','productName','barcodes','movement','quantity','unit','reference']} empty={!data?.items.length} tableClassName="min-w-[880px]">{data?.items.map(row=><tr key={row.id}>{view==='movements'&&<td className="px-5 py-3 whitespace-nowrap text-start"><bdi>{new Date(row.createdAt).toLocaleString(lang==='ar'?'ar-AE':'en-GB',{timeZone:context.business.timezone})}</bdi></td>}<td className="px-5 py-3 font-semibold">{row.product.name}<span className="block text-xs text-slate-500"><CopyableCode>{row.product.sku}</CopyableCode></span></td><td className="px-5 py-3 text-start">{row.product.barcodes?.length?row.product.barcodes.map(b=><span className="block" key={b.value}><CopyableCode kind="barcode">{b.value}</CopyableCode></span>):'—'}</td>{view==='balances'?<><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td>{['onHand','reserved','available'].map(k=><td key={k} className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row[k])}</bdi></td>)}<td className="px-5 py-3">{row.lowStock?<span className="text-amber-800 bg-amber-50 rounded px-2 py-1">{c('lowStock')}</span>:'—'}</td></>:<><td className="px-5 py-3"><div className="flex items-center gap-2">
@@ -65,11 +65,48 @@ function StockRows({context,api,c,lang,location}){
   {...{location,c,lang}} returnFocus={movementTrigger.current} close={()=>setMovement(null)}/>}
  </div>;
 }
+function InventorySelect({id,label,value,disabled,onChange,icon:Icon,display,badge,children}){
+ return <div className="min-w-0">
+  <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
+  <div className="relative flex h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700">
+   {Icon&&<Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700"/>}
+   <bdi dir="auto" aria-hidden="true" className="truncate">{display}</bdi>
+   {badge&&<span id={`${id}-badge`} className="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">{badge}</span>}
+   {!disabled&&<ChevronDown aria-hidden="true" className="ms-auto h-4 w-4 shrink-0 text-slate-600"/>}
+   <select id={id} value={value} disabled={disabled} onChange={onChange} aria-describedby={badge?`${id}-badge`:undefined}
+    className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default">{children}</select>
+  </div>
+ </div>;
+}
 export default function Inventory({context,api,c,lang}){
  const [location,setLocation]=useState(null);
+ const [view,setView]=useState('balances'),[page,setPage]=useState(1);
+ const selectLocation=useCallback(next=>{
+  setLocation(next);
+  setView('balances');
+  setPage(1);
+ },[]);
+ const ar=lang==='ar';
  return <PageLayout>
-  <PageHeader title={c('inventory')}/>
-  <LocationChips {...{context,api,c,lang}} value={location} onChange={setLocation} all defaultSingle/>
- {location&&<StockRows key={location.id} {...{context,api,c,lang,location}}/>}
+  <header dir={ar?'rtl':'ltr'} className="space-y-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+   <h2 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
+    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Boxes aria-hidden="true" className="h-6 w-6"/></span>
+    {c('inventory')}
+   </h2>
+   <div className="grid max-w-2xl gap-3 md:grid-cols-2">
+    <LocationChips {...{context,api,c,lang}} value={location} onChange={selectLocation} all defaultSingle renderSelector={({options,selected,soleOption})=>
+     <InventorySelect id="stock-location" label={c('chooseLocation')} value={selected?.id||''} disabled={options.length<2}
+      icon={locationIcons[selected?.kind]||Store} display={selected?.name||c('chooseLocation')}
+      badge={selected&&soleOption&&(ar?'افتراضيًا':'Default')} onChange={e=>selectLocation(options.find(item=>item.id===e.target.value))}>
+      <option value="" disabled>{c('chooseLocation')}</option>
+      {options.map(item=><option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
+     </InventorySelect>}/>
+    <InventorySelect id="stock-view" label={ar?'عرض المخزون':'Inventory view'} value={view} display={c(view)} disabled={!location}
+     onChange={e=>{setView(e.target.value);setPage(1);}}>
+     {['balances','movements'].map(key=><option key={key} value={key}>{c(key)}</option>)}
+    </InventorySelect>
+   </div>
+  </header>
+ {location&&<StockRows key={location.id} {...{context,api,c,lang,location,view,page,setPage}}/>}
  </PageLayout>;
 }

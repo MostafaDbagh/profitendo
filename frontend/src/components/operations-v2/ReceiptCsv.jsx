@@ -43,7 +43,7 @@ const exclusionReasons={
  LOOKUP:['تعذّر التحقق من المنتج','Product lookup failed'],
  MANUAL:['استبعاد يدوي','Manually excluded']
 };
-export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c}){
+export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c,renderToolbar}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
  const [adding,setAdding]=useState(new Set());
@@ -223,11 +223,13 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  function match(product){if(product.active===false)return;setRows(previous=>previous.map((row,i)=>i===active?{...row,product,sku:product.sku,name:product.name,status:null}:row));setActive(null);}
  const current=active==null?null:rows[active];
  const feedback=<> {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}</>;
+ const importButton=<button ref={trigger} type="button" className={renderToolbar?primaryClass:buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}>
+  <Upload className="h-4 w-4" aria-hidden="true"/>
+  {busy?(ar?'جارٍ التحقق…':'Checking…'):<span>{ar?'استيراد ':'Import '}<bdi dir="ltr">{renderToolbar?'Excel / CSV':'CSV / Excel'}</bdi></span>}
+ </button>;
  return <div className="space-y-3">
-  <div className="flex flex-wrap gap-2">
-   <input ref={file} type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label={ar?'استيراد ملف':'Import file'} onChange={upload} disabled={disabled||busy}/>
-   <button ref={trigger} type="button" className={buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}><Upload className="h-4 w-4" aria-hidden="true"/>{busy?(ar?'جارٍ التحقق…':'Checking…'):(ar?'استيراد CSV / Excel':'Import CSV / Excel')}</button>
-  </div>
+  {renderToolbar?renderToolbar(importButton):importButton}
+  <input ref={file} type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label={ar?'استيراد ملف':'Import file'} onChange={upload} disabled={disabled||busy}/>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {!sheets.length&&feedback}
   {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={progress&&(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى تكتمل العملية.':'Keep this window open until this step finishes.')}>
