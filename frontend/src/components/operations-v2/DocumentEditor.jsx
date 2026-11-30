@@ -109,8 +109,8 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </button>}
  </header>
  {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
- <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,12fr)]">
- <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-1`}>
+ <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,12fr)_minmax(0,7fr)]">
+ <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:order-last lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">
   <SupplierSearch {...{api,c,lang}} path={`${root}/operations/suppliers`} value={supplier} onSelect={setSupplier}
