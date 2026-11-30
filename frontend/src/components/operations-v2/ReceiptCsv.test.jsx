@@ -33,7 +33,7 @@ test('100 columns ignore extras; recognized fields can be previewed',async()=>{
 test('edits invalidate review and duplicate rows can be excluded',async()=>{
  render();await upload('sku,quantity\n001,1\n001,2');await click('Preview items');
  expect(host.querySelectorAll('.bg-red-50').length).toBeGreaterThan(0);
- act(()=>host.querySelector('input[aria-label="Include row 3"]').click());await click('Recheck rows');expect(host.textContent).toContain('Excluded');
+ act(()=>host.querySelector('button[aria-label="Exclude row 3"]').click());await click('Recheck rows');expect(button('Confirm import')).toBeDefined();expect(button('Undo exclusions')).toBeDefined();
 });
 test('Excel supports worksheet selection and maps the selected sheet',async()=>{
  readReceiptWorkbook.mockResolvedValue([{name:'First',grid:[['sku','quantity'],['001','1']]},{name:'Second',grid:[['sku','quantity'],['001','4']]}]);
@@ -81,7 +81,7 @@ for(const lang of ['en','ar'])test(`auto-add creates a product from the row with
  await click(lang==='ar'?'إضافة تلقائية':'Auto-add');
  expect(api.mock.calls.filter(([,o])=>o?.method==='POST')).toEqual([['/businesses/b/products',{method:'POST',body:{sku:'NEW',name:'New milk',unit:'LITRE',purchasePrice:'450',sellingPrice:'600',barcodes:['00123'],minimumStock:'0',active:true}}]]);
  expect(onImport).not.toHaveBeenCalled();
- expect(host.querySelector('[data-import-row] td:last-child').textContent).toBe(lang==='ar'?'تمت اضافة المنتج بنجاح':'Product added successfully');
+ expect(host.querySelector('[data-import-row] td:last-child [role="status"]').textContent).toBe(lang==='ar'?'تمت اضافة المنتج بنجاح':'Product added successfully');
 });
 test('auto-add rechecks products and avoids creating a duplicate',async()=>{
  let exists=false;const api=jest.fn(async()=>{if(exists)return {product};throw Error('PRODUCT_NOT_FOUND');});
@@ -191,12 +191,13 @@ test('scattered issues open together and ignoring ready rows preserves the issue
  await click('Preview items');
  const visible=()=>Array.from(host.querySelectorAll('[data-import-row]'),row=>row.dataset.importRow);
  expect(visible()).toEqual(['2','4','6']);
- expect(host.textContent).toContain('2 ready, 3 need review, 0 excluded');
+ expect(host.textContent).toContain('2 ready, 3 need review.');
  await click('Ready (2)');
  expect(visible()).toEqual(['3','5']);
- await click('Ignore all ready items');
+ expect(button('Ignore all ready items')).toBeUndefined();
+ for(const row of ['3','5'])act(()=>host.querySelector(`input[aria-label="Include row ${row}"]`).click());
  expect(visible()).toEqual(['2','4','6']);
- expect(host.textContent).toContain('0 ready, 3 need review, 2 excluded');
+ expect(host.textContent).toContain('0 ready, 3 need review.');
 });
 test.each(['en','ar'])('horizontal review slider stays synchronized in %s',async lang=>{
  let measure;
@@ -218,4 +219,20 @@ test.each(['en','ar'])('horizontal review slider stays synchronized in %s',async
   act(()=>measure());
   expect(host.querySelector('input[type=range]')).toBeNull();
  }finally{global.ResizeObserver=original;}
+});
+test('bulk adding repeated names shows duplicate rows before confirmation',async()=>{
+ let created=false;
+ const api=jest.fn(async(path,options)=>{
+  if(options?.method==='POST'){created=true;return product;}
+  if(path.includes('search='))return {items:created?[product]:[],total:created?1:0,pageSize:25};
+  return {product};
+ });
+ render({api,context:{permissions:{'catalogue.create':true,'catalogue.cost':true}}});
+ await upload('name,quantity,unit_cost\nMilk,3,2\nMilk,5,3');await click('Preview items');
+ await click('Auto-add all missing products (2)');
+ expect(host.textContent).toContain('1 ready, 1 need review');
+ expect(host.querySelector('[data-import-row]').dataset.importRow).toBe('3');
+ expect(host.textContent).toContain('Duplicate product in file');
+ expect(button('Confirm import')).toBeUndefined();
+ expect(api.mock.calls.filter(([,opts])=>opts?.method==='POST')).toHaveLength(1);
 });
