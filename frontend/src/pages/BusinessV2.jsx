@@ -28,7 +28,7 @@ import Suppliers from '../components/operations-v2/Suppliers';
 import Purchases from '../components/operations-v2/Purchases';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Settings as SettingsIcon, Package, ShoppingBag, Boxes, Receipt, Building2, Users, ShieldCheck, LogOut, History, ArrowLeftRight, ShoppingCart, RotateCcw, ClipboardCheck, Wallet, BarChart3, BookOpen, Menu, X, TrendingUp, Handshake, Headset } from 'lucide-react';
+import { Settings as SettingsIcon, Package, ShoppingBag, Boxes, Receipt, Building2, Users, ShieldCheck, LogOut, History, ArrowLeftRight, ShoppingCart, RotateCcw, ClipboardCheck, Wallet, BarChart3, BookOpen, Menu, X, TrendingUp, Handshake, Headset, Globe, Store, ChevronDown } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { Seo } from '../components/Seo';
 import { businessCopy } from '../components/business-v2/copy';
@@ -174,9 +174,24 @@ export default function BusinessV2() {
     return () => controller.abort();
   }, [api, navigate, version]);
   const hasBusiness = businesses?.some(business => business.id === selected);
+  const activeName = headerShop?.businessId === selected && headerShop.name
+    ? headerShop.name : businesses?.find(b => b.id === selected)?.name;
+  const storeCaption = lang === 'ar' ? 'أنت تستخدم هذا المتجر' : "You’re using this store";
   const businessControls = surface => <>
-        <button className={`${buttonClass} shrink-0`} onClick={() => setLang(lang === 'ar' ? 'en' : 'ar', false)}>{c('language')}</button>
-        {businesses?.length > 0 && <select id={surface === 'desktop' ? 'active-business' : 'active-business-mobile'} aria-label={c('chooseBusiness')} value={selected} onChange={e=>setSelected(e.target.value)} className="min-h-11 min-w-0 max-w-full truncate sm:max-w-64 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer" dir={lang==='ar'?'rtl':'ltr'}>{businesses.map(b=><option key={b.id} value={b.id}>{b.id === selected && headerShop?.businessId === selected && headerShop.name ? headerShop.name : b.name}</option>)}</select>}
+        <button type="button" dir="ltr" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar', false)}>
+          <Globe aria-hidden="true" className="h-5 w-5" />{c('language')}
+        </button>
+        {businesses?.length > 0 && <label className="relative inline-flex min-h-12 min-w-0 max-w-full items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-800 hover:bg-emerald-100 focus-within:ring-2 focus-within:ring-emerald-500">
+          <span aria-hidden="true" className="flex min-w-0 max-w-48 flex-col items-start" dir="ltr">
+            <span lang={lang} dir="auto" className="text-[11px] leading-4">{storeCaption}</span>
+            <bdi className="max-w-full truncate text-base font-semibold leading-5">{activeName}</bdi>
+          </span>
+          <Store aria-hidden="true" className="h-6 w-6 shrink-0" />
+          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <select id={surface === 'desktop' ? 'active-business' : 'active-business-mobile'} aria-label={c('chooseBusiness')} value={selected} onChange={e=>setSelected(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+            {businesses.map(b => <option key={b.id} value={b.id}>{b.id === selected ? activeName : b.name}</option>)}
+          </select>
+        </label>}
         {businesses?.length===0&&<Link className={buttonClass} to="/business-v2?tab=security">{c('security')}</Link>}
   </>;
   return <div className={`flex min-h-dvh flex-col text-slate-900 ${params.get('tab')==='billing'?'bg-white':'bg-slate-50'} ${hasBusiness ? 'lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden print:!block print:!h-auto print:!overflow-visible' : ''}`}>
