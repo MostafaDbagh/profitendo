@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, useEffect } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 
 export const DraftScope = createContext(null);
 const prefix = 'profitendo:entry:v1:';
@@ -8,7 +8,7 @@ const prefix = 'profitendo:entry:v1:';
 export function useLocalDraft(name, values, restore) {
   const scope = useContext(DraftScope);
   const key = scope?.membershipId ? prefix + JSON.stringify([scope.business.id, scope.membershipId, scope.permissions, name]) : null;
-  const serialized = JSON.stringify(values);
+  const serialized = useMemo(() => JSON.stringify(values), [values]);
   const latest = useRef({values, restore});
   latest.current = {values, restore};
   const state = useRef(null);

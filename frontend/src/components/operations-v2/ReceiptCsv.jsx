@@ -1,4 +1,4 @@
-import {Fragment,useRef,useState} from 'react';
+import {Fragment,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,Copy,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
@@ -77,7 +77,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const [importKey,setImportKey]=useState(()=>crypto.randomUUID());
  const [completed,setCompleted]=useState(null);
  const [hasHeaders,setHasHeaders]=useState(true);
- const draft=useLocalDraft('receipt-import-review',{sheets,sheet,mapping,rows:verifiedRows,hasHeaders,mode,importKey},saved=>{if(saved.importKey)setImportKey(saved.importKey);setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
+ const draftValues=useMemo(()=>({sheets,sheet,mapping,rows:verifiedRows,hasHeaders,mode,importKey}),[sheets,sheet,mapping,verifiedRows,hasHeaders,mode,importKey]);
+ const draft=useLocalDraft('receipt-import-review',draftValues,saved=>{if(saved.importKey)setImportKey(saved.importKey);setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
  const text=key=>(messages[key]||messages.LOOKUP)[ar?0:1];
  const fields=importFields.filter(key=>cost||!['unitCost','sellingPrice'].includes(key));
  const reviewFields=fields.filter(key=>!['invoice','supplier'].includes(key));
@@ -92,17 +93,28 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
   const selected=event.target.files?.[0];event.target.value='';if(!selected)return;
   await run(async()=>{
    if(selected.size > maxImportBytes)throw Error('FILE_SIZE');
-   const incoming=/\.xlsx$/i.test(selected.name||'')?await readReceiptWorkbook(await selected.arrayBuffer()):[{name:ar?'CSV':'CSV',grid:readCsvGrid(await selected.text())}];
-   setHasHeaders(incoming[0].grid.length>1 && detectMapping(incoming[0].grid[0]).some(Boolean));setSheets(incoming);setSheet(0);setMapping(detectMapping(incoming[0].grid[0]).map(key=>fields.includes(key)?key:''));setRows([]);setActive(null);setCreating(false);
+   let incoming;
+   if(/\.xlsx$/i.test(selected.name||'')){
+    incoming=await readReceiptWorkbook(await selected.arrayBuffer());
+   }else{
+    const grid=selected.size>=1024*1024&&typeof Worker!=='undefined'
+     ?await (await import('./receiptCsvClient')).parseCsvFile(selected)
+     :readCsvGrid(await selected.text());
+    incoming=[{name:'CSV',grid}];
+   }
+   const detected=detectMapping(incoming[0].grid[0]);
+   setHasHeaders(incoming[0].grid.length>1&&detected.some(Boolean));setSheets(incoming);setSheet(0);setMapping(detected.map(key=>fields.includes(key)?key:''));setRows([]);setActive(null);setCreating(false);
   });
  }
  async function review(){
   await run(async()=>{
    const total=sheets[sheet].grid.length-(hasHeaders?1:0);
-   setPreview({checked:0,total});
    try{
-    // Give the pending state a paint before mapping a large file.
-    if(total>100)await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    // For very large sheets, paint the busy state before mapping every row.
+    if(total>2000){
+     setPreview({checked:0,total});
+     await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    }
     const next=mappedRows(sheets[sheet].grid,mapping,cost,hasHeaders);
     setPreview({checked:0,total,rows:next});
     let lastUpdate=0;

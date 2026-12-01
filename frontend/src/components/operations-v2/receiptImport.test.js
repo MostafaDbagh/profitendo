@@ -10,6 +10,15 @@ test.each([',',';','\t'])('reads delimiter %j and quoted values',sep=>{
  const grid=readCsvGrid(`SKU${sep}Product name${sep}Qty\n001${sep}"Milk, fresh"${sep}1.25`);
  expect(mappedRows(grid,detectMapping(grid[0]),false)[0]).toMatchObject({name:'Milk, fresh',quantity:'1.25',sku:'001'});
 });
+test('preserves multi-line fields, escaped quotes, trailing empties and leading zeros',()=>{
+ const source='\uFEFFsku;name;qty;cost\r\n0007;"Tea; ""mint""\r\ncold";2;\r\n;;;\r\n0008;"";1;';
+ expect(readCsvGrid(source)).toEqual([
+  ['sku','name','qty','cost'],['0007','Tea; "mint"\r\ncold','2',''],['0008','','1','']
+ ]);
+});
+test.each(['a,b\n12"3,4','a,b\n"12"x,4','a,b\n"12,4'])('rejects malformed quoting in %s',source=>{
+ expect(()=>readCsvGrid(source)).toThrow('CSV');
+});
 test('requires quantity and identity mappings, rejects duplicate destinations',()=>{
  expect(()=>mappedRows([['a','b'],['1','2']],['sku','sku'],true)).toThrow('MAPPING');
  expect(()=>mappedRows([['a'],['1']],['quantity'],true)).toThrow('MAPPING');
@@ -69,4 +78,25 @@ test('a failed batch stays retryable and never becomes a missing or ready produc
  const checked=await inspectRows(rows,api,'/b',[],true);
  expect(checked.slice(0,100).every(r=>r.status==='LOOKUP')).toBe(true);
  expect(checked[100].status).toBe('READY');expect(canApply(checked)).toBe(false);
+});
+
+test('limits simultaneous lookups and keeps duplicate ownership in CSV order when batches finish out of order',async()=>{
+ const rows=Array.from({length:501},(_,i)=>({sku:'SKU-'+i,quantity:'1'}));
+ const pending=[];
+ const api=jest.fn((path,{body:{keys}})=>new Promise(resolve=>{
+  pending.push(()=>resolve({matches:keys.map(({value})=>({product:{...product,id:value==='SKU-200'?'SKU-0':value}}))}));
+ }));
+ const partial=jest.fn();
+ const review=inspectRows(rows,api,'/b',[],true,undefined,partial);
+ expect(pending).toHaveLength(4);
+ pending[2]();await Promise.resolve();
+ expect(pending).toHaveLength(5);expect(partial).not.toHaveBeenCalled();
+ pending[0]();await Promise.resolve();
+ expect(partial.mock.calls[0][0]).toHaveLength(100);
+ expect(pending).toHaveLength(6);
+ for(const i of [5,4,3,1])pending[i]();
+ const matched=await review;
+ expect(matched[0].status).toBe('READY');
+ expect(matched[200].status).toBe('DUPLICATE');
+ expect(matched.filter(row=>row.status==='READY')).toHaveLength(500);
 });

@@ -2,24 +2,41 @@ export const importFields=['sku','barcode','name','unit','quantity','unitCost','
 export const fieldLabels={ar:['رمز الصنف','الباركود','اسم المنتج','الوحدة الأساسية','الكمية','تكلفة الوحدة','سعر البيع','رقم الفاتورة','المورد'],en:['SKU','Barcode','Product name','Base unit','Quantity','Unit cost','Selling price','Invoice number','Supplier']};
 const normalize=value=>String(value??'').normalize('NFKC').replace(/[\u200e\u200f\u061c\ufeff\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').trim().toLowerCase().replace(/[\s_\-/]+/g,'');
 const aliases={invoice:['invoice','invoice number','invoice no','رقم الفاتورة','رقم فاتورة المورد'],supplier:['supplier','supplier name','vendor','المورد','اسم المورد'],sku:['sku','code','item code','product code','رمز الصنف','رمز المنتج','كود الصنف'],barcode:['barcode','باركود','الباركود'],name:['name','product','product name','item name','اسم المنتج','اسم الصنف','الصنف'],unit:['unit','uom','base unit','الوحدة','الوحدة الأساسية','وحدة القياس'],quantity:['quantity','qty','الكمية','كمية'],unitCost:['unit_cost','unit cost','cost','purchase price','تكلفة الوحدة','تكلفة الشراء','سعر الشراء','التكلفة'],sellingPrice:['selling price','sale price','سعر البيع']};
-export const detectMapping=headers=>headers.map(header=>importFields.find(key=>aliases[key].some(alias=>normalize(alias)===normalize(header)))||'');
+const headerFields=new Map(importFields.flatMap(key=>aliases[key].map(alias=>[normalize(alias),key])));
+export const detectMapping=headers=>headers.map(header=>headerFields.get(normalize(header))||'');
 export function readCsvGrid(text){
  const source=text.replace(/^\uFEFF/,'');
  const endOfLine=source.search(/[\r\n]/);
  const first=endOfLine===-1?source:source.slice(0,endOfLine);let quoted=false;const counts={',':0,';':0,'\t':0};
  for(let i=0;i<first.length;i++){if(first[i]==='"')quoted=!quoted;else if(!quoted&&first[i] in counts)counts[first[i]]++;}
  const delimiter=Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0];
- const rows=[];let row=[],cell='',closed=false;quoted=false;
- for(let i=0;i<source.length;i++){
-  const ch=source[i];
-  if(quoted){if(ch==='"'){if(source[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=ch;continue;}
-  if(ch==='"'&&!cell&&!closed){quoted=true;continue;}
-  if(ch===delimiter||ch==='\n'||ch==='\r'){
-   row.push(cell);cell='';closed=false;
-   if(ch!==delimiter){if(row.some(v=>v.trim()))rows.push(row);row=[];if(ch==='\r'&&source[i+1]==='\n')i++;}
-  }else{if(closed||ch==='"')throw Error('CSV');cell+=ch;}
+ const boundary=new RegExp('["\r\n'+delimiter+']','g');
+ const rows=[];let row=[],start=0;
+ while(start<=source.length){
+  let end,cell;
+  if(source[start]==='"'){
+   let quote=source.indexOf('"',start+1),escaped=false;
+   while(quote!==-1&&source[quote+1]==='"'){
+    escaped=true;quote=source.indexOf('"',quote+2);
+   }
+   if(quote===-1)throw Error('CSV');
+   cell=source.slice(start+1,quote);
+   if(escaped)cell=cell.replace(/""/g,'"');
+   end=quote+1;
+   if(end<source.length&&source[end]!==delimiter&&source[end]!=='\r'&&source[end]!=='\n')throw Error('CSV');
+  }else{
+   boundary.lastIndex=start;
+   end=boundary.test(source)?boundary.lastIndex-1:source.length;
+   if(source[end]==='"')throw Error('CSV');
+   cell=source.slice(start,end);
+  }
+  row.push(cell);
+  if(source[end]!==delimiter){
+   if(row.some(value=>value.trim()))rows.push(row);
+   row=[];
+  }
+  start=end+(source[end]==='\r'&&source[end+1]==='\n'?2:1);
  }
- if(quoted)throw Error('CSV');row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
  if(!rows.length)throw Error('CSV');
  // Include columns first encountered in a later, wider row in the mapping UI.
  const width=rows.reduce((max,row)=>Math.max(max,row.length),0);
@@ -124,21 +141,27 @@ export async function inspectRows(rows,api,root,existing,cost,onProgress,onParti
    if(entry.key.value.length>160)resolve(entry,{error:true});
    else valid.push(entry);
   }
-  let prefix=0,lastPaint=-Infinity;
-  for(let start=0;start<valid.length;start+=100){
-   const batch=valid.slice(start,start+100);
-   let matches;
-   try{
-    const response=await api(`${root}/products/import-matches`,{method:'POST',body:{keys:batch.map(entry=>entry.key)}});
-    if(Array.isArray(response.matches)&&response.matches.length===batch.length)matches=response.matches;
-   }catch{/* Mark this batch retryable while retaining the rest of the preview. */}
-   batch.forEach((entry,i)=>resolve(entry,matches?.[i]||{error:true}));
-   if(onPartial&&start+100<valid.length&&performance.now()-lastPaint>=150){
-    while(prefix<rows.length&&result[prefix])prefix++;
-    onPartial(classifyMatches(result.slice(0,prefix),existing,cost),checked);
-    lastPaint=performance.now();
+  const batchSize=100,maxInFlight=4;
+  let next=0,prefix=0,lastPaint=-Infinity;
+  async function matchBatches(){
+   while(next<valid.length){
+    const batch=valid.slice(next,next+batchSize);
+    next+=batch.length;
+    let matches;
+    try{
+     const response=await api(`${root}/products/import-matches`,{method:'POST',body:{keys:batch.map(entry=>entry.key)}});
+     if(Array.isArray(response.matches)&&response.matches.length===batch.length)matches=response.matches;
+    }catch{/* Only this batch needs a retry. */}
+    batch.forEach((entry,i)=>resolve(entry,matches?.[i]||{error:true}));
+    // Only publish a contiguous prefix. Earlier CSV rows own duplicate matches.
+    if(onPartial&&checked<rows.length&&result[prefix]&&performance.now()-lastPaint>=150){
+     while(prefix<rows.length&&result[prefix])prefix++;
+     onPartial(classifyMatches(result.slice(0,prefix),existing,cost),checked);
+     lastPaint=performance.now();
+    }
    }
   }
+  await Promise.all(Array.from({length:Math.min(maxInFlight,Math.ceil(valid.length/batchSize))},matchBatches));
  }
  return classifyMatches(result,existing,cost);
 }
