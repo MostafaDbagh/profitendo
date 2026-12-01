@@ -1,5 +1,5 @@
 import {Fragment,useRef,useState} from 'react';
-import {CheckCircle2,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
+import {CheckCircle2,Copy,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
@@ -54,19 +54,24 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const rows=preview?.rows??verifiedRows;
  const [selectedGroup,setSelectedGroup]=useState(null);
  const [reviewPage,setReviewPage]=useState(1),[editing,setEditing]=useState(null);
- const groups={issues:[],ready:[]};
- rows.forEach((row,index)=>{
+ const classifiedRows=preview ? preview.matches??[] : verifiedRows;
+ const groups={issues:[],duplicates:[],ready:[]};
+ const allIssues=[];
+ classifiedRows.forEach((row,index)=>{
   if(row.skip)return;
-  const key=['READY','EXISTS'].includes(row.status)?'ready':'issues';
+  const key=['READY','EXISTS'].includes(row.status)?'ready':row.status==='DUPLICATE'?'duplicates':'issues';
   groups[key].push(index);
+  if(key!=='ready')allIssues.push(index);
  });
- const excluded=rows.filter(row=>row.skip);
- const missing=groups.issues.filter(index=>rows[index].status==='MISSING');
+ const excluded=classifiedRows.filter(row=>row.skip);
+ const missing=groups.issues.filter(index=>classifiedRows[index].status==='MISSING');
  const group=groups[selectedGroup]?.length?selectedGroup:Object.keys(groups).find(key=>groups[key].length);
  const pageSize=50,groupRows=groups[group]||[];
- const pageCount=Math.max(1,Math.ceil(groupRows.length/pageSize)),page=Math.min(reviewPage,pageCount);
- const visibleRows=groupRows.slice((page-1)*pageSize,page*pageSize);
- const labels=ar?{issues:'تحتاج إلى مراجعة',ready:'جاهزة'}:{issues:'Needs review',ready:'Ready'};
+ const rowCount=preview?rows.length:groupRows.length;
+ const pageCount=Math.max(1,Math.ceil(rowCount/pageSize)),page=Math.min(reviewPage,pageCount);
+ const start=(page-1)*pageSize;
+ const visibleRows=preview?Array.from({length:Math.min(pageSize,rowCount-start)},(_,i)=>start+i):groupRows.slice(start,start+pageSize);
+ const labels=ar?{issues:'تحتاج إلى مراجعة',ready:'جاهزة',duplicates:'مكررة'}:{issues:'Needs review',ready:'Ready',duplicates:'Duplicates'};
  const [mode,setMode]=useState('skip');
  const canUpdate=Boolean(context?.permissions['catalogue.edit']);
  const [importKey,setImportKey]=useState(()=>crypto.randomUUID());
@@ -99,12 +104,14 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
     // Give the pending state a paint before mapping a large file.
     if(total>100)await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
     const next=mappedRows(sheets[sheet].grid,mapping,cost,hasHeaders);
+    setPreview({checked:0,total,rows:next});
     let lastUpdate=0;
     const report=checked=>{
      const now=performance.now();
      if(now-lastUpdate>=200){setPreview(previous=>({...previous,checked,total}));lastUpdate=now;}
     };
-    setRows(await inspectRows(next,api,root,lines,cost,report,(partial,checked)=>setPreview({checked,total,rows:partial})));
+    const showMatches=(matches,checked)=>setPreview({checked,total,rows:next,matches});
+    setRows(await inspectRows(next,api,root,lines,cost,report,showMatches));
    }finally{setPreview(null);}
   });
  }
@@ -270,18 +277,17 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
      <progress aria-label={ar?'تقدّم المعاينة':'Preview progress'} className="purchase-preview-progress" value={preview.checked} max={preview.total||1} />
     </div>}
    {!!rows.length&&<>
-    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 sm:px-4 sm:py-3">
-     <h3 className="flex items-center gap-1 text-xs font-semibold text-slate-900 sm:gap-2 sm:text-base">
-      <span>{ar?'مراجعة الأصناف':'Review items'}</span>
-      <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs tabular-nums">{(preview?.total??rows.length).toLocaleString(lang)}</span>
-     </h3>
-     <p role="status" className="flex items-center gap-1 text-center text-xs font-semibold tabular-nums sm:gap-2 sm:text-sm">
-      <span className="rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800">{ar?`جاهزة: ${groups.ready.length.toLocaleString(lang)}`:`${groups.ready.length.toLocaleString(lang)} ready`}</span>
-      <span className="sr-only">{ar?'، ':', '}</span>
-      <span className={`rounded-lg px-2 py-1 ${groups.issues.length?'bg-red-50 text-red-700':'bg-slate-100 text-slate-600'}`}>{ar?`تحتاج إلى مراجعة: ${groups.issues.length.toLocaleString(lang)}`:`${groups.issues.length.toLocaleString(lang)} need review`}</span><span className="sr-only">.</span>
-     </p>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+     <h3 className="text-sm font-semibold text-slate-900">{ar?'مراجعة الأصناف':'Review items'} ({rows.length.toLocaleString(lang)})</h3>
+     <div role="group" aria-label={ar?'تصفية أصناف الملف':'Filter import rows'} aria-live={preview?'off':'polite'} aria-atomic="true" className="flex flex-wrap items-center gap-2">
+      {['ready','duplicates','issues'].map(key=>{
+       const tone={ready:'bg-emerald-50 text-emerald-800',duplicates:'bg-amber-50 text-amber-800',issues:'bg-red-50 text-red-800'}[key];
+       return <button key={key} type="button" aria-pressed={!preview&&key===group} disabled={Boolean(preview)||!groups[key].length}
+        className={`rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-current focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 ${tone}`}
+        onClick={()=>{setSelectedGroup(key);setReviewPage(1);setEditing(null);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>;
+      })}
+     </div>
     </div>
-    <div className="flex flex-wrap gap-2">{Object.keys(groups).map(key=><button type="button" key={key} aria-pressed={key===group} disabled={!groups[key].length} className={key===group?primaryClass:buttonClass} onClick={()=>{setSelectedGroup(key);setReviewPage(1);setEditing(null);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>)}</div>
     {excluded.length>0&&<section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white text-sm">
      <div className="flex items-center justify-between gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1 sm:px-3">
       <h4 role="status" className="whitespace-nowrap text-xs font-semibold text-slate-800 sm:text-sm">{ar?'الأصناف المستبعدة':'Excluded items'} <span className="text-slate-600 tabular-nums">({excluded.length.toLocaleString(lang)})</span></h4>
@@ -294,30 +300,35 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       </li>)}
      </ul>
     </section>}
-    {group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{for(const index of missing)autoAdd(index);}}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
-    {group==='issues'&&groups.issues.length>1&&<button type="button" className={buttonClass} disabled={disabled||busy||adding.size>0}
-     onClick={()=>excludeRows(groups.issues)}>{ar?'استبعاد جميع الأصناف التي تحتاج إلى مراجعة':'Exclude all rows needing review'} ({groups.issues.length.toLocaleString(lang)})</button>}
+    {!preview&&group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{for(const index of missing)autoAdd(index);}}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
+    {!preview&&group!=='ready'&&allIssues.length>1&&<button type="button" className={buttonClass} disabled={disabled||busy||adding.size>0}
+     onClick={()=>excludeRows(allIssues)}>{ar?'استبعاد كل الصفوف غير الجاهزة':'Exclude all non-ready rows'} ({allIssues.length.toLocaleString(lang)})</button>}
     <ReceiptTableScroll ar={ar}><table className="w-full min-w-[800px] text-start text-sm">
      <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600"><tr>
       {[ar?'صف':'Row',label('invoice'),label('supplier'),ar?'المنتج / SKU':'Product / SKU',label('quantity'),ar?'الحالة':'Status',ar?'الإجراءات':'Actions'].map(title=><th key={title} scope="col" className="px-3 py-2 text-start font-semibold">{title}</th>)}
      </tr></thead>
      <tbody>{visibleRows.map(index=>{
-      const row=rows[index],rowBusy=busy||adding.has(index)||disabled;
-      const problem=!['READY','EXISTS'].includes(row.status),StatusIcon=problem?XCircle:CheckCircle2;
+      const row=preview?.matches?.[index]??rows[index],rowBusy=busy||adding.has(index)||disabled;
+      const pending=Boolean(preview&&!row.status);
+      const duplicate=row.status==='DUPLICATE';
+      const problem=!['READY','EXISTS'].includes(row.status);
+      const BadgeIcon=pending?Loader2:duplicate?Copy:problem?XCircle:CheckCircle2;
+      const badgeTone=pending?'border-slate-200 bg-slate-50 text-slate-600':duplicate?'border-amber-200 bg-amber-50 text-amber-800':
+       problem?'border-red-200 bg-red-50 text-red-700':'border-emerald-200 bg-emerald-50 text-emerald-800';
       const added=row.createdProductId&&row.createdProductId===row.product?.id&&!problem;
       const sourceSku=sheets[sheet]?.grid[row.sourceRow-1]?.[mapping.indexOf('sku')]&&row.sku;
       const title=row.name||row.product?.name||sourceSku||row.barcode||'—';
-      const status=added?(ar?'تمت اضافة المنتج بنجاح':'Product added successfully'):
+      const status=pending?(ar?'قيد المطابقة':'Matching'):added?(ar?'تمت اضافة المنتج بنجاح':'Product added successfully'):
        row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing');
       const pill=problem&&exclusionReasons[row.status]?exclusionReasons[row.status][ar?0:1]:status;
-      return <Fragment key={row.sourceRow}><tr aria-busy={adding.has(index)} data-import-row={row.sourceRow} className="border-t border-slate-200">
+      return <Fragment key={row.sourceRow}><tr aria-busy={pending||adding.has(index)} data-import-row={row.sourceRow} className="border-t border-slate-200">
        <td className="px-3 py-2"><label className="flex items-center gap-2 tabular-nums"><input type="checkbox" checked disabled={rowBusy} onChange={()=>excludeRows([index])} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
        <td className="px-3 py-2"><bdi>{row.invoice||'—'}</bdi></td><td className="px-3 py-2"><bdi>{row.supplier||'—'}</bdi></td>
        <td className="min-w-36 px-3 py-2 font-medium"><bdi>{title}</bdi>{sourceSku&&sourceSku!==title&&<bdi dir="ltr" className="block text-xs text-slate-500">{sourceSku}</bdi>}</td>
        <td className="px-3 py-2 tabular-nums"><bdi>{row.quantity||'—'}</bdi></td>
        <td className="px-3 py-2"><div className="flex items-center gap-2 whitespace-nowrap">
-        <span title={status} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${problem?'border-red-200 bg-red-50 text-red-700':'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-         <StatusIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/>{pill}</span>
+        <span title={status} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${badgeTone}`}>
+         <BadgeIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/>{pill}</span>
         <button type="button" disabled={rowBusy} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50" aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>excludeRows([index])}>{ar?'استبعاد':'Exclude'}</button>
        </div></td>
        <td className="px-3 py-2"><div className="flex items-center gap-3 whitespace-nowrap text-xs font-semibold text-emerald-800">
@@ -346,7 +357,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    <div className="flex items-center gap-2">
     {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
     {!preview&&canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{postStock?(ar?'تأكيد الاستيراد وإضافة المخزون':'Confirm import and receive stock'):(ar?'تأكيد الاستيراد':'Confirm import')}</button>}
-    {!preview&&groups.issues.length>0&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
+    {!preview&&allIssues.length>0&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
     <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
    </div>
    </div>}

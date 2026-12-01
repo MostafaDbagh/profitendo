@@ -32,7 +32,7 @@ test('100 columns ignore extras; recognized fields can be previewed',async()=>{
 });
 test('edits invalidate review and duplicate rows can be excluded',async()=>{
  render();await upload('sku,quantity\n001,1\n001,2');await click('Preview items');
- expect(host.querySelectorAll('.bg-red-50').length).toBeGreaterThan(0);
+ expect(host.querySelector('[data-import-row="3"] .bg-amber-50').textContent).toBe('Duplicate product in file');
  act(()=>host.querySelector('button[aria-label="Exclude row 3"]').click());expect(button('Recheck rows')).toBeUndefined();expect(button('Confirm import')).toBeDefined();expect(button('Undo exclusions')).toBeDefined();
  expect(host.querySelector('ul[aria-label="Excluded items"] li').textContent).toContain('Milk · Row 3 · Duplicate product in file');
  await click('Undo exclusions');expect(host.querySelector('ul[aria-label="Excluded items"]')).toBeNull();
@@ -136,7 +136,13 @@ test.each(['ar','en'])('shows preview activity while a lookup is pending (%s)',a
  render({lang,api:()=>new Promise(resolve=>{finish=resolve;})});
  await upload('sku,quantity\n001,2');
  await click(lang==='ar'?'معاينة الأصناف':'Preview items');
- expect(host.querySelector('button[aria-busy=true] svg')).toBeTruthy();
+ const pending=host.querySelector('[data-import-row="2"]');
+ expect(pending.cells[3].textContent).toBe('001');
+ expect(pending.cells[4].textContent).toBe('2');
+ expect(pending.querySelector('span[title]').textContent).toBe(lang==='ar'?'قيد المطابقة':'Matching');
+ expect(pending.querySelector('button').disabled).toBe(true);
+ expect(host.querySelectorAll('[aria-pressed=true]')).toHaveLength(0);
+ expect(button(lang==='ar'?'تأكيد الاستيراد':'Confirm import')).toBeUndefined();
  expect(host.querySelector('progress').max).toBe(1);
  expect(host.querySelector('progress').parentElement.querySelector('[role=status]').textContent)
   .toContain(lang==='ar'?'جارٍ التحقق':'Checking items');
@@ -197,13 +203,16 @@ test('scattered issues open together and ignoring ready rows preserves the issue
  await click('Preview items');
  const visible=()=>Array.from(host.querySelectorAll('[data-import-row]'),row=>row.dataset.importRow);
  expect(visible()).toEqual(['2','4','6']);
- expect(host.textContent).toContain('2 ready, 3 need review.');
+ expect(button('Ready (2)')).toBeDefined();
+ expect(button('Needs review (3)').getAttribute('aria-pressed')).toBe('true');
+ expect(button('Duplicates (0)').disabled).toBe(true);
  await click('Ready (2)');
  expect(visible()).toEqual(['3','5']);
  expect(button('Ignore all ready items')).toBeUndefined();
  for(const row of ['3','5'])act(()=>host.querySelector(`input[aria-label="Include row ${row}"]`).click());
  expect(visible()).toEqual(['2','4','6']);
- expect(host.textContent).toContain('0 ready, 3 need review.');
+ expect(button('Ready (0)').disabled).toBe(true);
+ expect(button('Needs review (3)').getAttribute('aria-pressed')).toBe('true');
  expect(host.textContent).toContain('Excluded items (2)');
  expect(host.querySelector('ul[aria-label="Excluded items"]').textContent).toContain('Manually excluded');
 });
@@ -238,7 +247,8 @@ test('bulk adding repeated names shows duplicate rows before confirmation',async
  render({api,context:{permissions:{'catalogue.create':true,'catalogue.cost':true}}});
  await upload('name,quantity,unit_cost\nMilk,3,2\nMilk,5,3');await click('Preview items');
  await click('Auto-add all missing products (2)');
- expect(host.textContent).toContain('1 ready, 1 need review');
+ expect(button('Ready (1)')).toBeDefined();
+ expect(button('Duplicates (1)').getAttribute('aria-pressed')).toBe('true');
  expect(host.querySelector('[data-import-row]').dataset.importRow).toBe('3');
  expect(host.textContent).toContain('Duplicate product in file');
  expect(button('Confirm import')).toBeUndefined();
@@ -250,10 +260,17 @@ test('bulk exclusion immediately enables stock confirmation with only the includ
  render({api,postStock});
  await upload('sku,qty,invoice number,supplier\n001,2,INV-29,North shop\n001,3,INV-30,South shop\n001,0,INV-31,South shop');
  await click('Preview items');
+ expect(host.querySelectorAll('[data-import-row]')).toHaveLength(1);
+ expect(host.querySelector('[data-import-row="4"]').textContent).toContain('Invalid quantity');
+ expect(button('Needs review (1)').getAttribute('aria-pressed')).toBe('true');
+ expect(button('Ready (1)')).toBeDefined();
+ await click('Duplicates (1)');
  const detail=host.querySelector('[data-import-row="3"]');
+ expect(button('Duplicates (1)').getAttribute('aria-pressed')).toBe('true');
+ expect(host.querySelectorAll('[data-import-row]')).toHaveLength(1);
  expect(detail.textContent).toContain('INV-30');expect(detail.textContent).toContain('South shop');
  const reads=api.mock.calls.length;
- await click('Exclude all rows needing review (2)');
+ await click('Exclude all non-ready rows (2)');
  expect(button('Recheck rows')).toBeUndefined();
  await click('Confirm import and receive stock');
  expect(postStock.mock.calls[0][0]).toEqual([{productId:product.id,quantity:'2',unitCost:'3'}]);
