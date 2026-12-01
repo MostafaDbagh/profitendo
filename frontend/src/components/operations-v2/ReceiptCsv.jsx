@@ -1,5 +1,5 @@
-import {Fragment,useMemo,useRef,useState} from 'react';
-import {CheckCircle2,Copy,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
+import {Fragment,useId,useMemo,useRef,useState} from 'react';
+import {CheckCircle2,ChevronDown,Copy,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
@@ -55,6 +55,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const rows=preview?.rows??verifiedRows;
  const [selectedGroup,setSelectedGroup]=useState(null);
  const [reviewPage,setReviewPage]=useState(1),[editing,setEditing]=useState(null);
+ const editorId=useId();
  const classifiedRows=preview ? preview.matches??[] : verifiedRows;
  const groups={issues:[],duplicates:[],ready:[]};
  const allIssues=[];
@@ -368,6 +369,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       const status=pending?(ar?'قيد المطابقة':'Matching'):added?(ar?'تمت اضافة المنتج بنجاح':'Product added successfully'):
        row.status?text(row.status):(ar?'أعد التحقق بعد التعديل':'Recheck after editing');
       const pill=problem&&exclusionReasons[row.status]?exclusionReasons[row.status][ar?0:1]:status;
+      const expanded=editing===index;
+      const editLabel=expanded?(ar?'إخفاء التفاصيل':'Hide details'):(ar?'تعديل الصنف':'Edit item');
       return <Fragment key={row.sourceRow}><tr aria-busy={pending||adding.has(index)} data-import-row={row.sourceRow} className="border-t border-slate-200">
        <td className="px-3 py-2"><label className="flex items-center gap-2 tabular-nums"><input type="checkbox" checked disabled={rowBusy} onChange={()=>excludeRows([index])} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
        <td className="px-3 py-2"><bdi>{row.invoice||'—'}</bdi></td><td className="px-3 py-2"><bdi>{row.supplier||'—'}</bdi></td>
@@ -379,14 +382,18 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
         <button type="button" disabled={rowBusy} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50" aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>excludeRows([index])}>{ar?'استبعاد':'Exclude'}</button>
        </div></td>
        <td className="px-3 py-2"><div className="flex items-center gap-3 whitespace-nowrap text-xs font-semibold text-emerald-800">
-        <button type="button" disabled={rowBusy} aria-expanded={editing===index} aria-label={`${ar?'تعديل السطر':'Edit row'} ${row.sourceRow}`} onClick={()=>setEditing(editing===index?null:index)}>{ar?'تعديل':'Edit'}</button>
+        <button type="button" disabled={rowBusy} aria-expanded={expanded} aria-controls={expanded?editorId:undefined}
+         aria-label={`${editLabel}${ar?'، السطر':', row'} ${row.sourceRow}`} onClick={()=>setEditing(expanded?null:index)}
+         className="inline-flex min-h-8 min-w-28 shrink-0 items-center justify-center gap-1.5 rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-emerald-800 hover:bg-emerald-50 aria-expanded:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1 disabled:opacity-50">
+         {editLabel}<ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${expanded?'rotate-180':''}`}/>
+        </button>
         {changesFor(row)&&<button type="button" disabled={rowBusy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
         {['MISSING','AMBIGUOUS'].includes(row.status)&&(canCreate&&row.status==='MISSING'?<>
          <button type="button" disabled={rowBusy} onClick={()=>autoAdd(index)}>{adding.has(index)&&<Loader2 aria-hidden="true" className="inline h-3 w-3 motion-safe:animate-spin"/>}{ar?'إضافة تلقائية':'Auto-add'}</button>
          <button type="button" disabled={rowBusy} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>
         </>:<button type="button" disabled={rowBusy} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>)}
        </div></td>
-      </tr>{editing===index&&<tr><td colSpan={7} className="bg-slate-50 p-3">
+      </tr>{expanded&&<tr id={editorId}><td colSpan={7} className="bg-slate-50 p-3">
        <div className="grid grid-cols-3 gap-2">{reviewFields.map(key=><label key={key} className="text-xs">{label(key)}
         <input aria-label={`${label(key)} ${row.sourceRow}`} className={inputClass} value={row[key]||''} disabled={rowBusy} maxLength={key==='name'?160:128}
          onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></label>)}</div>

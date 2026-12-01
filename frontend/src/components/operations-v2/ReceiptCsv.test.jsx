@@ -59,9 +59,28 @@ test('recheck detects catalogue changes and never imports an inactive match',asy
  let inactive=false;const api=jest.fn(async path=>({product:{...product,active:!inactive}}));const {onImport}=render({api});
  await upload('sku,quantity\n001,1');await click('Preview items');inactive=true;await click('Confirm import');expect(onImport).not.toHaveBeenCalled();expect(host.textContent).toContain('Product missing from the active catalogue');
 });
+test.each([
+ ['ar','معاينة الأصناف','تعديل الصنف','إخفاء التفاصيل'],
+ ['en','Preview items','Edit item','Hide details']
+])('row edit button names the next action when toggled (%s)',async(lang,preview,editLabel,hideLabel)=>{
+ render({lang});await upload('sku,quantity\n001,1');await click(preview);
+ const toggle=host.querySelector('[data-import-row="2"] button[aria-expanded]');
+ expect(toggle.textContent).toBe(editLabel);
+ expect(toggle.getAttribute('aria-expanded')).toBe('false');
+ act(()=>toggle.click());
+ expect(toggle.textContent).toBe(hideLabel);
+ expect(toggle.getAttribute('aria-label')).toContain(hideLabel);
+ expect(toggle.getAttribute('aria-expanded')).toBe('true');
+ const panel=document.getElementById(toggle.getAttribute('aria-controls'));
+ expect(panel.querySelector('input')).toBeTruthy();
+ act(()=>toggle.click());
+ expect(toggle.textContent).toBe(editLabel);
+ expect(toggle.getAttribute('aria-expanded')).toBe('false');
+ expect(panel.isConnected).toBe(false);
+});
 test('invalid quantity can be corrected in the review table',async()=>{
  render();await upload('sku,quantity\n001,wrong');await click('Preview items');
- act(()=>host.querySelector('[aria-label="Edit row 2"]').click());
+ act(()=>host.querySelector('[aria-label="Edit item, row 2"]').click());
  const input=host.querySelector('input[aria-label="Quantity 2"]');act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'4');input.dispatchEvent(new Event('input',{bubbles:true}));});
  expect(button('Add reviewed items to draft')).toBeUndefined();await click('Recheck rows');expect(host.querySelector('[data-import-row="2"] td:nth-child(5)').textContent).toBe('4');
 });
@@ -109,7 +128,7 @@ test('auto-add blocks double clicks and retains rows after a failed save',async(
  await upload('sku,name,quantity,unit_cost\nNEW,New milk,2,3\nOTHER,Other milk,1,2');await click('Preview items');
  await act(async()=>{button('Auto-add').click();button('Auto-add').click();});
  expect(button('Auto-add').disabled).toBe(true);expect(api.mock.calls.filter(([,o])=>o?.method==='POST')).toHaveLength(1);
- act(()=>host.querySelector('[aria-label="Edit row 3"]').click());
+ act(()=>host.querySelector('[aria-label="Edit item, row 3"]').click());
  const other=host.querySelector('input[aria-label="Product name 3"]');
  expect(other.disabled).toBe(false);
  act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(other,'Edited milk');other.dispatchEvent(new Event('input',{bubbles:true}));});
