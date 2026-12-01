@@ -4,6 +4,7 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Optional, List
 
+from list_page import document_page
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -58,8 +59,12 @@ def sale_public(doc: dict, caps: dict) -> dict:
 
 
 @router.get("")
-async def list_sales(user: dict = Depends(require_perm("sales.view"))):
+async def list_sales(user: dict = Depends(require_perm("sales.view")), page: Optional[int] = None):
     caps = caps_of(user)
+    if page is not None:
+        result = await document_page(db.sales, user["business_id"], page, "created_at")
+        result["items"] = [sale_public(d, caps) for d in result["items"]]
+        return result
     docs = await db.sales.find({"business_id": user["business_id"]}, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return [sale_public(d, caps) for d in docs]
 

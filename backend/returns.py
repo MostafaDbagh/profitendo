@@ -3,6 +3,7 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from typing import Optional, List
 
+from list_page import document_page
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
@@ -53,8 +54,12 @@ def return_public(doc: dict, include_financials: bool) -> dict:
 
 
 @router.get("")
-async def list_returns(user: dict = Depends(require_perm("returns.view"))):
+async def list_returns(user: dict = Depends(require_perm("returns.view")), page: Optional[int] = None):
     fin = can_finance(user)
+    if page is not None:
+        result = await document_page(db.returns, user["business_id"], page, "created_at")
+        result["items"] = [return_public(d, fin) for d in result["items"]]
+        return result
     docs = await db.returns.find({"business_id": user["business_id"]}, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return [return_public(d, fin) for d in docs]
 

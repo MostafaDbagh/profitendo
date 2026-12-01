@@ -3,6 +3,7 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from typing import Optional, List
 
+from list_page import document_page
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
@@ -44,7 +45,19 @@ class PurchaseUpdate(BaseModel):
 
 
 @router.get("")
-async def list_purchases(user: dict = Depends(require_perm("purchases.view"))):
+async def list_purchases(user: dict = Depends(require_perm("purchases.view")), page: Optional[int] = None):
+    if page is not None:
+        result = await document_page(db.purchases, user["business_id"], page, "created_at")
+        if (user.get("permissions") or {}).get("products.view"):
+            lines = [line for doc in result["items"] for line in doc.get("items", [])]
+            ids = list({line["product_id"] for line in lines if line.get("product_id")})
+            if ids:
+                query = {"business_id": user["business_id"], "product_id": {"$in": ids}, "archived": {"$ne": True}}
+                units = {p["product_id"]: p.get("spec_unit") async for p in
+                         db.products.find(query, {"product_id": 1, "spec_unit": 1})}
+                for line in lines:
+                    line["spec_unit"] = units.get(line.get("product_id"))
+        return result
     docs = await db.purchases.find({"business_id": user["business_id"]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return docs
 

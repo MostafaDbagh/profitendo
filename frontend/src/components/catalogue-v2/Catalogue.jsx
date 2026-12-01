@@ -12,7 +12,7 @@ import {downloadCsv} from '../completion-v2/Shared';
 import { unitLabel } from '../catalogue-v2/units';
 import ProductAssets from './ProductAssets';
 import References from './References';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Pager, Select,  buttonClass, panelClass } from '../business-v2/UI';
 import ProductForm from './ProductForm';
@@ -23,7 +23,8 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   const [page,setPage]=useState(1),[state,setState]=useState('active'),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[scan,setScan]=useState(''),[found,setFound]=useState(null),[scanError,setScanError]=useState(''),[scanning,setScanning]=useState(false),[edit,setEdit]=useState(() => ['new','setup'].includes(initialAction) && create && cost ? {product:null} : null),[importing,setImporting]=useState(false),[notice,setNotice]=useState('');
   const [filter,setFilter]=useState('all'),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
   const stock=context.permissions['inventory.view']&&context.permissions['locations.view'],sales=context.permissions['sales.view']&&context.permissions['locations.view'];
-  const quantity=value=>new Intl.NumberFormat(lang==='ar'?'ar-u-nu-latn':'en',{maximumFractionDigits:4}).format(Number(value??0));
+  const numberFormat=useMemo(()=>new Intl.NumberFormat(lang==='ar'?'ar-u-nu-latn':'en',{maximumFractionDigits:4}),[lang]);
+  const quantity=value=>numberFormat.format(Number(value??0));
   const insightsPath=`${path}/insights?page=${page}&state=${state}&search=${encodeURIComponent(query)}&filter=${filter}`;
   useLiveSearch(search,query,setQuery,setPage);
   async function exportRows(){setExporting(true);setExportError('');try{downloadCsv(await api(`${insightsPath}&export=true&lang=${lang==='ar'?'ar':'en'}`));}catch(e){setExportError(e.message);}finally{setExporting(false);}}
@@ -118,7 +119,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
         disabled={exporting||!data} onClick={exportRows}/>}
     />
     </>}>
-    <Feedback error={error||exportError} notice={notice} c={c} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
+    <Feedback error={error||exportError} notice={notice} c={c} retry={error ? reload : exportRows}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
     {data&&<div>
       <CustomizableTable tableName="catalogue" extraFields={extraFields} actionKey="addProduct" {...{context,api,lang}} reload={refreshContext} compact numericHeaders={['productUnitsSold','productAvailableTotal','sellingPrice','purchasePrice','productSaleCount']} tools={false} tableClassName="min-w-[1100px] [&_td]:align-middle [&_td]:whitespace-nowrap" headers={['productName','category',...(sales?['productUnitsSold']:[]),...(stock?['productAvailableTotal']:[]),'sku','barcodeColumn','unit','sellingPrice',...(cost?['purchasePrice']:[]),...(sales?['productSaleCount']:[]),'status',...(manage?['actions']:[])]} empty={!data.items.length} c={c}>{data.items.map(p=><tr key={p.id}><td className="px-5 py-3 font-semibold min-w-48">{p.name}</td><td className="px-5 py-3">{p.category?.trim() || '-'}</td>{sales&&<td className="px-5 py-3 font-semibold tabular text-end"><bdi>{quantity(p.unitsSold)}</bdi></td>}{stock&&<td className="px-5 py-3">
       <div className="flex items-center justify-end gap-1 text-sm text-slate-700">

@@ -1,7 +1,8 @@
 import {panelClass} from '../components/page-layout/tokens';
-import {EmptyState, LoadingState} from '../components/page-layout/PageResults';
+import {useLegacyDocumentPage} from '../hooks/useLegacyList';
+import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, ShoppingCart, XCircle, Pencil, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -39,24 +40,14 @@ export default function Sales() {
   const { can, user } = useAuth();
   const navigate = useNavigate();
   const fin = can("products.costs") && can("finance.profit") && can("finance.margin");
-  const [sales, setSales] = useState(null);
+  const {data: history, error, reload: load, setPage} = useLegacyDocumentPage("/sales");
+  const sales = history?.items;
   const [toCancel, setToCancel] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
 
   const editMode = user?.business?.pin_enabled ? "pin" : user?.has_password ? "password" : "setup";
   const startEdit = (s) => setEditTarget(s);
-
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.get("/sales");
-      setSales(data);
-    } catch {
-      toast.error(t("somethingWrong"));
-    }
-  }, [t]);
-
-  useEffect(() => { load(); }, [load]);
 
   const cancelSale = async () => {
     try {
@@ -71,7 +62,8 @@ export default function Sales() {
   };
 
   return (
-    <PageLayout as="div" className="fade-up" data-testid="sales-page">
+    <PageLayout as="div" className="fade-up" data-testid="sales-page"
+      pagination={history && history.total > history.pageSize && <Pager data={history} setPage={setPage} c={t}/>}>
       <PageHeader title={t("salesTitle")} heading="h1" accessory={<><a href={`${process.env.REACT_APP_BACKEND_URL}/api/sales/export.xlsx`} download data-testid="export-sales-btn"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700 font-semibold text-sm transition-colors bg-white">
             <Download className="w-4 h-4" /> {t("exportSales")}
@@ -87,7 +79,9 @@ export default function Sales() {
             </Link>
           )}</>}/>
 
-      {!sales ? (
+      {error ? (
+        <Feedback error={error} c={t} retry={load} />
+      ) : !sales ? (
         <LoadingState>{t("loading")}</LoadingState>
       ) : sales.length === 0 ? (
         <EmptyState icon={ShoppingCart} className={panelClass} data-testid="sales-empty">{t("noSales")}</EmptyState>

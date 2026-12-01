@@ -11,6 +11,13 @@ afterEach(async()=>{await act(async()=>{toast.dismiss();jest.runOnlyPendingTimer
 async function render(lang='en',businessId='b'){await act(async()=>root.render(<StrictMode><Toaster position="top-center" richColors/><RequestStatus {...{api,lang,businessId}}/></StrictMode>));await tick(40);}
 async function tick(ms){await act(async()=>jest.advanceTimersByTime(ms));}
 async function save(reference='S1'){await act(async()=>api.feedback.saved({scope:'b',key:'saleSaved',reference}));await tick(40);}
+test('mobile confirmations leave the workspace navigation accessible at the top',async()=>{
+ await render('ar');
+ await save();
+ const confirmation=host.querySelector('[role=status]').closest('[data-sonner-toast]');
+ expect(confirmation.classList).toContain('mt-16');
+ expect(confirmation.classList).toContain('lg:mt-0');
+});
 for(const lang of ['en','ar'])test(`real Sonner shows localized content without stealing focus and expires (${lang})`,async()=>{await render(lang);const input=document.createElement('input');host.append(input);input.focus();await save();expect(document.activeElement).toBe(input);expect(host.textContent).toContain(feedbackCopy[lang].saleSaved);expect(host.querySelector('[role=status]').getAttribute('dir')).toBe(lang==='ar'?'rtl':'ltr');expect(host.querySelector('button').getAttribute('aria-label')).toBe(feedbackCopy[lang].dismiss);await tick(7100);await tick(500);expect(api.feedback.getSnapshot().success).toBeNull();expect(host.textContent).not.toContain('S1');});
 test('pre-existing success survives StrictMode setup/cleanup replay',async()=>{api.feedback.saved({scope:'b',key:'saleSaved',reference:'PREEXISTING'});await render();await tick(500);expect(host.textContent).toContain('PREEXISTING');});
 test('switching language keeps the active confirmation translated',async()=>{await render();await save();await render('ar');await tick(500);expect(host.textContent).toContain(feedbackCopy.ar.saleSaved);expect(host.textContent).not.toContain(feedbackCopy.en.saleSaved);});

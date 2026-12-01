@@ -32,10 +32,7 @@ function Summary({context, api, c, lang, pinLocked}) {
   const format = data && currencyFormatter(lang,{style:'currency',currency:data.currency});
 
   return <section className="space-y-4" aria-label={ar ? 'ملخص نشاطك' : 'Your business at a glance'}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold text-slate-900">{ar ? 'كيف يسير عملك؟' : 'How is business going?'}</h3>
-      <bdi className="text-xs text-slate-500">{timezone}</bdi>
-    </div>
+    <h3 className="font-semibold text-slate-900">{ar ? 'كيف يسير عملك؟' : 'How is business going?'}</h3>
     <div className="flex gap-2" role="group" aria-label={ar?'الفترة':'Period'}>{['today','month'].map(value=><button key={value} type="button" aria-pressed={period===value} className={period===value?primaryClass:buttonClass} onClick={()=>setPeriod(value)}>{value==='today'?(ar?'اليوم':'Today'):(ar?'هذا الشهر':'This month')}</button>)}</div>
     <Feedback error={error} c={c} retry={reload} />
     {!data && !error && <LoadingState>{c('loading')}</LoadingState>}

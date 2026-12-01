@@ -10,6 +10,7 @@ import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { postStock } from '../operations/inventory.js';
 import { fixed, scaled } from '../operations/decimal.js';
+import { exactProductCode } from '../catalogue/contracts.js';
 import { convertPack } from '../catalogue/packs.js';
 import { checked, exactMoney, lineGross, currencyDigits } from './money.js';
 import type { SaleInput, SalePatch, Checkout } from './contracts.js';
@@ -67,7 +68,7 @@ export class SalesService{
  async products(ctx:AuthContext,bid:string,q:{locationId:string;page:number;search:string;barcode?:string}){
   return this.auth.transaction(async tx=>{
    await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.create');
-   const where={businessId:bid,active:true,...(q.barcode?{barcodes:{some:{value:q.barcode}}}:q.search?{OR:[{name:{contains:q.search,mode:'insensitive' as const}},{sku:{contains:q.search,mode:'insensitive' as const}},{barcodes:{some:{value:q.search}}}]}:{})};
+   const where={businessId:bid,active:true,...(q.barcode?exactProductCode(q.barcode):q.search?{OR:[{name:{contains:q.search,mode:'insensitive' as const}},{sku:{contains:q.search,mode:'insensitive' as const}},{barcodes:{some:{value:q.search}}}]}:{})};
    const products=await tx.product.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{name:'asc'},{id:'asc'}],select:{id:true,name:true,sku:true,unit:true,sellingPrice:true,barcodes:{select:{value:true}},packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}},balances:{where:{locationId:q.locationId},select:{onHand:true,reserved:true}}}});
    return {page:q.page,pageSize:25,total:await tx.product.count({where}),items:products.map(({balances,...p})=>({...p,available:fixed(balances.reduce((sum,b)=>sum+scaled(b.onHand.toFixed(4))-scaled(b.reserved.toFixed(4)),0n))}))};
   });

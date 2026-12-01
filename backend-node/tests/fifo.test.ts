@@ -201,3 +201,21 @@ it('preserves historical non-FIFO supplier returns without inventing a valuation
  const done=await req(`/workflows/adjustments/${made.body.id}/status`,{revision:0,action:'confirm',confirm:true});expect(done.status).toBe(200);expect(done.body.lines[0].costAmount).toBeNull();
  const day=new Date().toISOString().slice(0,10),report=await req(`/workflows/reports?view=summary&from=${day}&to=${day}`);expect(report.status).toBe(200);expect(report.body.supplierReturnAdjustment).toBe('0.0000');expect(report.body.estimatedProfit).toBe('0.0000');
 });
+
+it('fully depletes the actual remaining FIFO value after precision changes between withdrawals',async()=>{
+ const item=await db.product.create({data:{businessId:business,sku:'FRACTIONAL-FIFO',name:'Precision test',unit:'PIECE',purchasePrice:'0.60',sellingPrice:'2'}});
+ const key={businessId:business,locationId:source,productId:item.id};
+ const currency=(await db.business.findUniqueOrThrow({where:{id:business}})).baseCurrency;
+ const post=(delta:string)=>auth.transaction(tx=>postStock(tx,{...key,delta,unitCost:'0.60',type:'TEST_PRECISION',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'precision test',actorId:owner.user.id,notes:''}));
+ try{
+  await db.business.update({where:{id:business},data:{baseCurrency:'USD'}});
+  await post('5');
+  const first=await post('-1');
+  await db.business.update({where:{id:business},data:{baseCurrency:'JPY'}});
+  const second=await post('-2'),last=await post('-2');
+  expect([first,second,last].map(m=>m.costAmount?.toFixed(4))).toEqual(['0.6000','1.4000','1.0000']);
+  const layer=await db.fifoLayer.findFirstOrThrow({where:key});
+  expect(layer.remaining.toFixed(4)).toBe('0.0000');
+  expect(layer.remainingCost.toFixed(4)).toBe('0.0000');
+ }finally{await db.business.update({where:{id:business},data:{baseCurrency:currency}});}
+});

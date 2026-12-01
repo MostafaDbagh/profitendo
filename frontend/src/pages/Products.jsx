@@ -1,11 +1,12 @@
 import {buttonClass, panelClass, primaryClass} from '../components/page-layout/tokens';
-import {EmptyState, LoadingState} from '../components/page-layout/PageResults';
+import {useLegacyList, useLocalTablePage} from '../hooks/useLegacyList';
+import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import PageToolbar from '../components/page-layout/PageToolbar';
 import {inputClass} from '../components/auth-v2/Fields';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Plus, Search, Pencil, Trash2, Package, Upload, Download } from "lucide-react";
 import { toast } from "sonner";
@@ -67,8 +68,7 @@ export default function Products() {
     }
   };
   const navigate = useNavigate();
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const {data: products, error, reload: load} = useLegacyList("/products");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState(fin ? "profit_desc" : "name");
@@ -80,23 +80,8 @@ export default function Products() {
     if (searchParams.get("import") === "1") setImportOpen(true);
   }, [searchParams]);
 
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.get("/products");
-      setProducts(data);
-    } catch {
-      toast.error(t("somethingWrong"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
   const filtered = useMemo(() => {
-    let list = [...products];
+    let list = [...(products || [])];
     const q = search.trim().toLowerCase();
     if (q) list = list.filter((p) => p.name.toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q));
     if (filter === "profitable" && fin) list = list.filter((p) => p.net_profit > 0);
@@ -117,13 +102,15 @@ export default function Products() {
     try {
       await api.delete(`/products/${toDelete.product_id}`);
       toast.success(t("productDeleted"));
-      setProducts((ps) => ps.filter((p) => p.product_id !== toDelete.product_id));
+      load();
     } catch {
       toast.error(t("somethingWrong"));
     } finally {
       setToDelete(null);
     }
   };
+
+  const tablePage = useLocalTablePage(products ? filtered : null, JSON.stringify([search, filter, sort]));
 
   return (
     <PageLayout as="div" className="fade-up" data-testid="products-page">
@@ -178,10 +165,12 @@ export default function Products() {
         </select>
       </div>} filtersActive={filter!=='all'||sort!==(fin?'profit_desc':'name')}/>
 
-      {loading ? (
+      {error ? (
+        <Feedback error={error} c={t} retry={load} />
+      ) : !products ? (
         <LoadingState data-testid="products-loading">{t("loading")}</LoadingState>
       ) : filtered.length === 0 ? (
-        <EmptyState icon={Package} className={panelClass} data-testid="products-empty" actions={<>{products.length === 0 && (
+        <EmptyState icon={Package} className={panelClass} data-testid="products-empty" actions={<>{canCreate && products.length === 0 && (
             <Link
               to="/products/new"
               data-testid="products-empty-add-btn"
@@ -191,6 +180,7 @@ export default function Products() {
             </Link>
           )}</>}>{products.length === 0 ? t("emptyTitle") : t("noResults")}</EmptyState>
       ) : (
+        <>
         <TableRegion data-testid="products-table">
           {selected.size > 0 && canDelete && (
             <div className="flex items-center justify-between gap-3 px-5 py-3 bg-emerald-50/60 border-b border-emerald-100" data-testid="bulk-actions-bar">
@@ -223,7 +213,7 @@ export default function Products() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((p) => (
+              {tablePage.items.map((p) => (
                 <tr
                   key={p.product_id}
                   data-testid={`product-row-${p.product_id}`}
@@ -301,6 +291,8 @@ export default function Products() {
             </tbody>
           </table>
         </TableRegion>
+        {tablePage.total > tablePage.pageSize && <Pager data={tablePage} setPage={tablePage.setPage} c={t}/>}
+        </>
       )}
 
       <AlertDialog open={!!toDelete} onOpenChange={(open) => !open && setToDelete(null)}>

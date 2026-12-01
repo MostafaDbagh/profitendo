@@ -16,7 +16,7 @@ export function salesRouter(auth:AuthService){
  const page=z.coerce.number().int().min(1).max(10000).default(1);
  router.use('/loyalty',loyaltyRouter(auth));
  router.get('/my-day',async(req,res)=>{if(Object.keys(req.query).length)throw new ApiError(422,'VALIDATION_ERROR','No filters are accepted');res.json(await mySalesDay(auth,ctx(res),bid(req)));});
- router.get('/products',async(req,res)=>{const q=z.object({locationId:z.uuid(),page,search:z.string().trim().max(100).default(''),barcode:z.string().min(1).max(100).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid search');res.json(await service.products(ctx(res),bid(req),q.data));});
+ router.get('/products',async(req,res)=>{const q=z.object({locationId:z.uuid(),page,search:z.string().trim().max(128).default(''),barcode:z.string().min(1).max(128).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid search');res.json(await service.products(ctx(res),bid(req),q.data));});
  router.get('/',async(req,res)=>{const q=z.object({page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED']).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');res.json(await service.list(ctx(res),bid(req),q.data));});
  router.get('/:id',async(req,res)=>res.json(await service.read(ctx(res),bid(req),id(req))));
  router.post('/',validateBody(saleSchema),async(req,res)=>res.status(201).json(await service.create(ctx(res),bid(req),req.body)));

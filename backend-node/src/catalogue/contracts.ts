@@ -2,6 +2,9 @@ import { z } from 'zod';
 // Decimal strings prevent binary floating-point rounding and preserve scanner zeros.
 export const decimal = z.string().regex(/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/);
 export const barcode = z.string().regex(/^[!-~]{1,128}$/);
+export function exactProductCode(value:string) {
+  return {OR:[{barcodes:{some:{value}}},{sku:value.toUpperCase()}]};
+}
 const fields = {
   name:z.string().trim().min(2).max(160), category:z.string().trim().max(80),
   subcategory:z.string().trim().max(80), brand:z.string().trim().max(80),

@@ -1,7 +1,8 @@
 import {panelClass} from '../components/page-layout/tokens';
-import {EmptyState, LoadingState} from '../components/page-layout/PageResults';
+import {useLegacyDocumentPage} from '../hooks/useLegacyList';
+import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Undo2, XCircle, Pencil } from "lucide-react";
 import { toast } from "sonner";
@@ -28,23 +29,13 @@ export default function Returns() {
   const { t, lang } = useLanguage();
   const { can, user } = useAuth();
   const navigate = useNavigate();
-  const [returns, setReturns] = useState(null);
+  const {data: history, error, reload: load, setPage} = useLegacyDocumentPage("/returns");
+  const returns = history?.items;
   const [toCancel, setToCancel] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
 
   const editMode = user?.business?.pin_enabled ? "pin" : user?.has_password ? "password" : "setup";
   const startEdit = (r) => setEditTarget(r);
-
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.get("/returns");
-      setReturns(data);
-    } catch {
-      toast.error(t("somethingWrong"));
-    }
-  }, [t]);
-
-  useEffect(() => { load(); }, [load]);
 
   const cancelReturn = async () => {
     try {
@@ -59,7 +50,8 @@ export default function Returns() {
   };
 
   return (
-    <PageLayout as="div" className="fade-up" data-testid="returns-page">
+    <PageLayout as="div" className="fade-up" data-testid="returns-page"
+      pagination={history && history.total > history.pageSize && <Pager data={history} setPage={setPage} c={t}/>}>
       <PageHeader title={t("returnsTitle")} heading="h1" accessory={can("returns.create") && (
           <Link to="/returns/new" data-testid="new-return-btn"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm transition-colors">
@@ -67,7 +59,9 @@ export default function Returns() {
           </Link>
         )}/>
 
-      {!returns ? (
+      {error ? (
+        <Feedback error={error} c={t} retry={load} />
+      ) : !returns ? (
         <LoadingState>{t("loading")}</LoadingState>
       ) : returns.length === 0 ? (
         <EmptyState icon={Undo2} className={panelClass} data-testid="returns-empty">{t("noReturns")}</EmptyState>

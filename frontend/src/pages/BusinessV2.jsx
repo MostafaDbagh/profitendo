@@ -1,14 +1,13 @@
+import {deferredScreen} from '../components/DeferredScreen';
 import Brand from "../components/Brand";
 import Customers from '../components/loyalty/Customers';
 import {PageContainer, PageLayout} from '../components/page-layout/PageLayout';
 import WorkspaceLoader from '../components/business-v2/WorkspaceLoader';
 import RequestStatus from '../components/business-v2/RequestStatus';
 import WorkspaceErrorBoundary from '../components/business-v2/WorkspaceErrorBoundary';
-import ContactSupport from '../components/business-v2/ContactSupport';
+
 import { OwnerPinUnlock } from '../components/business-v2/OwnerPin';
-import ChartAccounts from '../components/business-v2/ChartAccounts';
-import Partners from '../components/business-v2/Partners';
-import GettingStarted from '../components/business-v2/GettingStarted';
+
 import { cashierTabs } from '../components/business-v2/cashierTabs';
 import * as Dialog from '@radix-ui/react-dialog';
 import { DraftScope } from '../lib/localDraft';
@@ -16,13 +15,12 @@ import { UpgradeContext } from '../components/business-v2/UI';
 import SubscriptionNotice from '../components/business-v2/SubscriptionNotice';
 import {useTabScroll} from '../hooks/useTabScroll';
 import TabPreferences from '../components/business-v2/TabPreferences';
-import Dashboard from '../components/business-v2/Dashboard';
-import Security from '../components/business-v2/Security';
+
 import Adjustments from '../components/completion-v2/Adjustments';
 import Payments from '../components/completion-v2/Payments';
-import Reports from '../components/completion-v2/Reports';
+
 import Sales from '../components/sales-v2/Sales';
-import Transfers from '../components/transfers-v2/Transfers';
+
 import Inventory from '../components/operations-v2/Inventory';
 import Suppliers from '../components/operations-v2/Suppliers';
 import Purchases from '../components/operations-v2/Purchases';
@@ -35,11 +33,22 @@ import { businessCopy } from '../components/business-v2/copy';
 import { useBusinessApi, useResource } from '../components/business-v2/useBusinessApi';
 import { Feedback, buttonClass } from '../components/business-v2/UI';
 import Subscription from '../components/billing-v2/Subscription';
-import Settings from '../components/business-v2/Settings';
+
 import Locations from '../components/business-v2/Locations';
 import Catalogue from '../components/catalogue-v2/Catalogue';
-import Team from '../components/business-v2/Team';
+
 import { Audit, Roles } from '../components/business-v2/Records';
+const Security = deferredScreen(() => import('../components/business-v2/Security'));
+const GettingStarted = deferredScreen(() => import('../components/business-v2/GettingStarted'));
+const ContactSupport = deferredScreen(() => import('../components/business-v2/ContactSupport'));
+const Transfers = deferredScreen(() => import('../components/transfers-v2/Transfers'));
+const Settings = deferredScreen(() => import('../components/business-v2/Settings'));
+const Partners = deferredScreen(() => import('../components/business-v2/Partners'));
+const ChartAccounts = deferredScreen(() => import('../components/business-v2/ChartAccounts'));
+const Reports = deferredScreen(() => import('../components/completion-v2/Reports'));
+const Team = deferredScreen(() => import('../components/business-v2/Team'));
+const Dashboard = deferredScreen(() => import('../components/business-v2/Dashboard'));
+
 const sections = [ ['dashboard',null,BarChart3], ['guidance',null,BookOpen], ['reports','reports.view',BarChart3], ['catalogue','catalogue.view',Package], ['sales','sales.view',ShoppingCart], ['customers','customers.view',Users], ['purchases','purchasing.view',ShoppingBag], ['inventory','inventory.view',Boxes], ['returns','returns.view',RotateCcw], ['expenses','payments.view',Receipt], ['payments','payments.view',Wallet], ['counts','counts.view',ClipboardCheck], ['damage','damage.view',Package], ['transfers','transfers.view',ArrowLeftRight], ['suppliers','suppliers.view',Users], ['partners','business.edit',Handshake], ['accounts','business.edit',BookOpen], ['locations','locations.view',Building2], ['billing','billing.manage',ShieldCheck], ['team','team.view',Users], ['roles','roles.view',ShieldCheck], ['audit','audit.view',History], ['contactSupport',null,Headset], ['security',null,ShieldCheck], ['settings','business.view',SettingsIcon] ];
 function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, businessControls }) {
   const { data: loadedContext, error, reload } = useResource(api, `/businesses/${businessId}`);
@@ -73,7 +82,13 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, busin
     return () => desktop.removeEventListener('change', closeOnDesktop);
   }, []);
   const [savedPreferences,setSavedPreferences]=useState(null);
-  const section=params.get('tab')||'dashboard',setSection=(tab, action)=>{setMenuOpen(false);setParams(action ? {tab, action} : {tab});requestScroll();};
+  const section=params.get('tab')||'dashboard';
+  function setSection(tab,action){
+    api.feedback?.dismiss();
+    setMenuOpen(false);
+    setParams(action ? {tab, action} : {tab});
+    requestScroll();
+  }
   const {contentRef,requestScroll}=useTabScroll(section);
   const businessName = loadedContext?.business.name;
   useEffect(() => { if (businessName) onName(businessName); }, [businessName, onName]);
@@ -123,7 +138,10 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, busin
 
   return <DraftScope.Provider value={{...context,lang}}><UpgradeContext.Provider value={{canUpgrade:!!context.permissions['billing.manage'],onUpgrade:()=>setSection('billing'),lang}}>
     <div dir={direction} className="min-w-0 lg:flex lg:min-h-0 lg:flex-1">
-      <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
+      <Dialog.Root open={menuOpen} onOpenChange={open=>{
+        if(open)api.feedback?.dismiss();
+        setMenuOpen(open);
+      }}>
         <header className="sticky top-0 z-30 grid grid-cols-[44px_minmax(0,1fr)_44px] items-center border-b border-slate-200 bg-white px-3 py-1.5 lg:hidden">
           <Dialog.Trigger asChild>
             <button type="button" className={iconButton} aria-label={menuLabel}><Menu className="h-5 w-5" aria-hidden="true" /></button>

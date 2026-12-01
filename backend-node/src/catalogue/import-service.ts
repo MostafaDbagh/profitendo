@@ -16,6 +16,9 @@ async function access(auth:AuthService,tx:Tx,ctx:AuthContext,businessId:string){
   if(!result.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Purchase-cost permission is required');
   return result;
 }
+async function requireSubscription(tx:Tx,businessId:string){
+  if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required');
+}
 async function conflicts(tx:Tx,businessId:string,rows:Parsed[]):Promise<Issue[]>{
   const issues:Issue[]=[],skus=new Set<string>(),barcodes=new Set<string>();
   const products=await tx.product.findMany({where:{businessId,sku:{in:rows.map(r=>r.product.sku)}},select:{sku:true}});
@@ -35,7 +38,10 @@ export class ProductImportService {
     return {ok:true};
   }
   async preview(ctx:AuthContext,businessId:string,base64:string,format:'xlsx'|'csv'='xlsx',duplicateMode:'review'|'skip'|'keep'='review'){
-    await this.authorize(ctx,businessId);
+    await this.auth.transaction(async tx=>{
+      await access(this.auth,tx,ctx,businessId);
+      await requireSubscription(tx,businessId);
+    });
     const buffer=Buffer.from(base64,'base64');
     const source=format==='csv'?parseCsv(buffer):await parseWorkbook(buffer);
     const headerMap=source[0] && importHeaderMap(source[0].values);
@@ -60,7 +66,7 @@ export class ProductImportService {
     if(source.length<2)throw new ApiError(422,'IMPORT_EMPTY','The workbook has no product rows');
     return this.auth.transaction(async tx=>{
       const {business}=await access(this.auth,tx,ctx,businessId);
-      if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required');
+      await requireSubscription(tx,businessId);
       const identifierIssues:Issue[]=[];
       const duplicates:{row:number;name:string;sku:string;fields:string[];action:string}[]=[];
       const normalizeName=(name:string)=>name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
@@ -114,7 +120,7 @@ export class ProductImportService {
       if(batch.status==='COMPLETED')return {id,count:batch.rowCount,completedAt:batch.completedAt};
       if(batch.status!=='PREVIEW'||batch.expiresAt<=new Date())throw new ApiError(409,'IMPORT_EXPIRED','Upload the workbook again');
       if(batch.currency!==business.baseCurrency)throw new ApiError(409,'IMPORT_CURRENCY_CHANGED','Business currency changed; preview again');
-      if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required');
+      await requireSubscription(tx,businessId);
       const rows=z.array(z.object({row:z.number().int(),product:productSchema})).min(1).max(500).parse(JSON.parse(decrypt(this.auth.settings.key,batch.payload,`product-import:${id}`)));
       if((await conflicts(tx,businessId,rows)).length)throw new ApiError(409,'IMPORT_CONFLICT','Catalogue changed; preview the workbook again');
       const products=rows.map(({product:{barcodes,...product}})=>({id:randomUUID(),businessId,...product,barcodes}));

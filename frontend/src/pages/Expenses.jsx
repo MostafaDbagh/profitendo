@@ -1,8 +1,9 @@
 import {panelClass} from '../components/page-layout/tokens';
-import {EmptyState, LoadingState} from '../components/page-layout/PageResults';
+import {useLegacyDocumentPage} from '../hooks/useLegacyList';
+import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
 import RequiredMark from '../components/RequiredMark';
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Plus, Receipt, Pencil, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -29,7 +30,8 @@ export default function Expenses() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const online = useOnlineStatus();
-  const [expenses, setExpenses] = useState(null);
+  const {data: history, error, reload: load, setPage} = useLegacyDocumentPage("/expenses");
+  const expenses = history?.items;
   const [dialogOpen, setDialogOpen] = useState(params.get("new") === "1");
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -40,17 +42,6 @@ export default function Expenses() {
   const canEdit = can("expenses.edit");
   const canDelete = can("expenses.delete");
   const manage = canCreate || canEdit || canDelete;
-
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.get("/expenses");
-      setExpenses(data);
-    } catch {
-      toast.error(t("somethingWrong"));
-    }
-  }, [t]);
-
-  useEffect(() => { load(); }, [load]);
 
   const openCreate = () => {
     submissionRef.current = null;
@@ -116,10 +107,11 @@ export default function Expenses() {
     } catch { return iso; }
   };
 
-  const total = (expenses || []).reduce((s, e) => s + e.amount, 0);
+  const total = history?.amount ?? 0;
 
   return (
-    <PageLayout as="div" className="fade-up" data-testid="expenses-page">
+    <PageLayout as="div" className="fade-up" data-testid="expenses-page"
+      pagination={history && history.total > history.pageSize && <Pager data={history} setPage={setPage} c={t}/>}>
       <PageHeader title={t("expensesTitle")} heading="h1" accessory={<>{expenses && <p className="text-slate-500 text-sm mt-1 tabular">{t("grandTotal")}: {fmtMoney(total)}</p>}{canCreate && (
           <button onClick={openCreate} data-testid="new-expense-btn"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm transition-colors">
@@ -127,7 +119,9 @@ export default function Expenses() {
           </button>
         )}</>}/>
 
-      {!expenses ? (
+      {error ? (
+        <Feedback error={error} c={t} retry={load} />
+      ) : !expenses ? (
         <LoadingState>{t("loading")}</LoadingState>
       ) : expenses.length === 0 ? (
         <EmptyState icon={Receipt} className={panelClass} data-testid="expenses-empty">{t("noExpenses")}</EmptyState>

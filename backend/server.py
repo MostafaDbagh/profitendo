@@ -1005,6 +1005,9 @@ async def startup():
     await db.invoice_drafts.create_index([("business_id", 1), ("user_id", 1), ("kind", 1)], unique=True)
     await db.returns.create_index("business_id")
     await db.expenses.create_index("business_id")
+    for collection, date_field in [(db.sales, "created_at"), (db.purchases, "created_at"),
+                                   (db.returns, "created_at"), (db.expenses, "date")]:
+        await collection.create_index([("business_id", 1), (date_field, -1), ("_id", -1)])
     await db.withdrawals.create_index("business_id")
     await db.partners.create_index("business_id")
     await db.reset_requests.create_index("email")

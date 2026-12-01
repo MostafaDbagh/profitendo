@@ -444,3 +444,16 @@ it('validates milestone configuration and keeps an out-of-stock gift claimable o
   const final=await getCard();expect(final).toMatchObject({progress:1,count:1,cycle:1});expect(final.rewards).toHaveLength(1);
  }finally{vi.useRealTimers();await db.authSession.updateMany({where:{userId:owner.user.id},data:{lastSeenAt:new Date(),expiresAt:new Date(Date.now()+86400000)}});}
 });
+
+it('finds an exact SKU or full length barcode for POS and exposes ambiguous codes for manual selection',async()=>{
+ const item=await db.product.findUniqueOrThrow({where:{id:product}});
+ const scan=(code:string)=>get(`/products?locationId=${source}&barcode=${encodeURIComponent(code)}`,cashier);
+ const bySku=await scan(item.sku.toLowerCase());
+ expect(bySku.status).toBe(200);
+ expect(bySku.body.items.map((row:{id:string})=>row.id)).toEqual([product]);
+ const otherItem=await funded('1'),longBarcode='0'.repeat(127)+'1';
+ await db.productBarcode.createMany({data:[item.sku,longBarcode].map(value=>({businessId:business,productId:otherItem,value}))});
+ expect((await scan(longBarcode)).body.items.map((row:{id:string})=>row.id)).toEqual([otherItem]);
+ expect((await scan(item.sku)).body.items.map((row:{id:string})=>row.id).sort()).toEqual([product,otherItem].sort());
+ expect((await scan(longBarcode.slice(0,100))).body.items).toEqual([]);
+});

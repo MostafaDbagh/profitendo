@@ -6,6 +6,7 @@ from datetime import date as calendar_date
 from decimal import Decimal
 from typing import Optional
 
+from list_page import document_page
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
@@ -59,7 +60,11 @@ def expense_public(doc: dict) -> dict:
 
 
 @router.get("")
-async def list_expenses(user: dict = Depends(require_perm("expenses.view"))):
+async def list_expenses(user: dict = Depends(require_perm("expenses.view")), page: Optional[int] = None):
+    if page is not None:
+        result = await document_page(db.expenses, user["business_id"], page, "date", expense_total=True)
+        result["items"] = [expense_public(d) for d in result["items"]]
+        return result
     docs = await db.expenses.find({"business_id": user["business_id"]}, {"_id": 0}).sort("date", -1).to_list(2000)
     return [expense_public(d) for d in docs]
 

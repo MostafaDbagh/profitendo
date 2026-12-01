@@ -1,11 +1,12 @@
 import {panelClass} from '../components/page-layout/tokens';
-import {EmptyState, LoadingState} from '../components/page-layout/PageResults';
+import {useLegacyList, useLocalTablePage} from '../hooks/useLegacyList';
+import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
 import {selectInputOnFocus} from '../lib/selectInputOnFocus';
 import RequiredMark from '../components/RequiredMark';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Boxes, AlertTriangle, SlidersHorizontal, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,26 +31,11 @@ export default function Inventory() {
   const { t, lang } = useLanguage();
   const { can } = useAuth();
   const fin = can("products.costs");
-  const [rows, setRows] = useState(null);
-  const [movements, setMovements] = useState([]);
+  const {data: rows, error, reload: load} = useLegacyList("/inventory");
+  const {data: movements, error: movementError, reload: reloadMovements} = useLegacyList("/inventory/movements?limit=30");
   const [adjustFor, setAdjustFor] = useState(null);
   const [adjForm, setAdjForm] = useState(initialAdjustment);
   const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const [{ data: inv }, { data: movs }] = await Promise.all([
-        api.get("/inventory"),
-        api.get("/inventory/movements?limit=30"),
-      ]);
-      setRows(inv);
-      setMovements(movs);
-    } catch {
-      toast.error(t("somethingWrong"));
-    }
-  }, [t]);
-
-  useEffect(() => { load(); }, [load]);
 
   const submitAdjust = async (e) => {
     e.preventDefault();
@@ -68,6 +54,7 @@ export default function Inventory() {
       setAdjustFor(null);
       setAdjForm(initialAdjustment);
       load();
+      reloadMovements();
     } catch (err) {
       toast.error(formatApiError(err, t("somethingWrong")));
     } finally {
@@ -78,6 +65,8 @@ export default function Inventory() {
   const lowRows = (rows || []).filter((r) => r.status !== "ok");
   const lowCount = lowRows.length;
   const invValue = (rows || []).reduce((s, r) => s + (r.stock_value || 0), 0);
+  const tablePage = useLocalTablePage(rows);
+  const lowPage = useLocalTablePage(lowRows);
   const [lowOpen, setLowOpen] = useState(false);
 
   return (
@@ -100,11 +89,14 @@ export default function Inventory() {
         </button>
       )}
 
-      {!rows ? (
+      {error ? (
+        <Feedback error={error} c={t} retry={load} />
+      ) : !rows ? (
         <LoadingState>{t("loading")}</LoadingState>
       ) : rows.length === 0 ? (
         <EmptyState icon={Boxes} className={panelClass} data-testid="inventory-empty">{t("emptyTitle")}</EmptyState>
       ) : (
+        <>
         <TableRegion data-testid="inventory-table">
           <table className="w-full text-sm min-w-[680px]">
             <thead>
@@ -118,7 +110,7 @@ export default function Inventory() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {tablePage.items.map((r) => (
                 <tr key={r.product_id} className="border-b border-slate-50" data-testid={`inventory-row-${r.product_id}`}>
                   <td className="px-5 py-3.5">
                     <Link to={`/products/${r.product_id}`} className="font-semibold text-slate-800 hover:text-emerald-700 transition-colors">
@@ -147,11 +139,17 @@ export default function Inventory() {
             </tbody>
           </table>
         </TableRegion>
+        {tablePage.total > tablePage.pageSize && <Pager data={tablePage} setPage={tablePage.setPage} c={t}/>}
+        </>
       )}
 
       <TableRegion data-testid="movements-table">
         <h3 className="font-bold text-slate-900 px-5 pt-5 pb-3">{t("recentMovements")}</h3>
-        {movements.length === 0 ? (
+        {movementError ? (
+          <Feedback error={movementError} c={t} retry={reloadMovements} />
+        ) : !movements ? (
+          <LoadingState>{t("loading")}</LoadingState>
+        ) : movements.length === 0 ? (
           <p className="text-sm text-slate-400 px-5 pb-5">{t("noResults")}</p>
         ) : (
           <table className="w-full text-sm min-w-[680px]">
@@ -206,7 +204,7 @@ export default function Inventory() {
                   </tr>
                 </thead>
                 <tbody>
-                  {lowRows.map((r) => {
+                  {lowPage.items.map((r) => {
                     const shortage = Math.max(0, (r.minimum_stock_level || 0) - (r.stock_qty || 0));
                     return (
                       <tr key={r.product_id} className="border-b border-slate-50" data-testid={`low-stock-row-${r.product_id}`}>
@@ -227,6 +225,7 @@ export default function Inventory() {
               </table>
             </div>
           )}
+          {lowPage.total > lowPage.pageSize && <Pager data={lowPage} setPage={lowPage.setPage} c={t}/>}
         </DialogContent>
       </Dialog>
 

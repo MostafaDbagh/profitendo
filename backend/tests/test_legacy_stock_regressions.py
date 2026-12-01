@@ -24,6 +24,39 @@ class StockRegressionTests(unittest.TestCase):
         })
 
 
+async def check_history_pages(db):
+    from expenses import list_expenses
+    from purchases import list_purchases
+    from returns import list_returns
+    from sales import list_sales
+
+    user = {"business_id": "history", "permissions": {}}
+    await db.products.insert_one({"business_id": "history", "product_id": "unit-test", "spec_unit": "kg"})
+    for collection, listing in [(db.sales, list_sales), (db.purchases, list_purchases),
+                                (db.returns, list_returns), (db.expenses, list_expenses)]:
+        await collection.insert_many([
+            {"business_id": "foreign" if i == 27 else "history", "sequence": i,
+             "date": "2026-01-01", "created_at": "2026-01-01", "amount": 2,
+             "profit": 9, "cogs_reversed": 3, "items": [{"product_id": "unit-test", "unit_cost": 3}]}
+            for i in range(28)
+        ])
+        first = await listing(user, page=1)
+        last = await listing(user, page=2)
+        assert first["total"] == last["total"] == 27
+        assert len(first["items"]) == 25 and len(last["items"]) == 2
+        assert [r["sequence"] for r in first["items"] + last["items"]] == list(reversed(range(27)))
+        assert await listing(user, page=99) == last
+        assert len(await listing(user)) == 27
+        if listing == list_expenses:
+            assert first["amount"] == last["amount"] == 54
+        if listing in (list_sales, list_returns):
+            assert "unit_cost" not in first["items"][0]["items"][0]
+        if listing == list_purchases:
+            assert "spec_unit" not in first["items"][0]["items"][0]
+            allowed = await listing({**user, "permissions": {"products.view": True}}, page=1)
+            assert allowed["items"][0]["items"][0]["spec_unit"] == "kg"
+
+
 async def exercise():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from fastapi import HTTPException
@@ -55,6 +88,7 @@ async def exercise():
         raise AssertionError(f"Expected {status} from {func.__name__}")
 
     try:
+        await check_history_pages(db)
         await product("duplicate")
         receipt = await receive([("duplicate", 3, 20), ("duplicate", 3, 20)])
         await adjust("duplicate", -2)

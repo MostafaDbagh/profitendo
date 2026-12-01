@@ -1,8 +1,9 @@
 import {panelClass} from '../components/page-layout/tokens';
-import {EmptyState, LoadingState} from '../components/page-layout/PageResults';
+import {useLegacyDocumentPage} from '../hooks/useLegacyList';
+import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
 import { formatQuantity } from '@/lib/quantity';
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Plus, ShoppingBag, XCircle, Pencil, Undo2, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -23,8 +24,8 @@ export default function Purchases() {
   const { t, lang } = useLanguage();
   const { can, user } = useAuth();
   const navigate = useNavigate();
-  const [purchases, setPurchases] = useState(null);
-  const [productUnits, setProductUnits] = useState({});
+  const {data: history, error, reload: load, setPage} = useLegacyDocumentPage("/purchases");
+  const purchases = history?.items;
   const [toCancel, setToCancel] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
   const [returnOpen, setReturnOpen] = useState(false);
@@ -38,22 +39,6 @@ export default function Purchases() {
 
   const editMode = user?.business?.pin_enabled ? "pin" : user?.has_password ? "password" : "setup";
   const startEdit = (p) => setEditTarget(p);
-
-  const load = useCallback(async () => {
-    try {
-      const { data } = await api.get("/purchases");
-      setPurchases(data);
-    } catch {
-      toast.error(t("somethingWrong"));
-    }
-    api.get("/products").then(({ data }) => {
-      const map = {};
-      data.forEach((p) => { if (p.spec_unit) map[p.product_id] = p.spec_unit; });
-      setProductUnits(map);
-    }).catch(() => {});
-  }, [t]);
-
-  useEffect(() => { load(); }, [load]);
 
   const cancelPurchase = async () => {
     try {
@@ -75,7 +60,8 @@ export default function Purchases() {
   };
 
   return (
-    <PageLayout as="div" className="fade-up" data-testid="purchases-page">
+    <PageLayout as="div" className="fade-up" data-testid="purchases-page"
+      pagination={history && history.total > history.pageSize && <Pager data={history} setPage={setPage} c={t}/>}>
       <PageHeader title={t("purchasesTitle")} heading="h1" accessory={<><a href={`${process.env.REACT_APP_BACKEND_URL}/api/purchases/export.xlsx`} download data-testid="export-purchases-btn"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700 font-semibold text-sm transition-colors bg-white">
             <Download className="w-4 h-4" /> {t("exportPurchases")}
@@ -91,7 +77,9 @@ export default function Purchases() {
             </Link>
           )}</>}/>
 
-      {!purchases ? (
+      {error ? (
+        <Feedback error={error} c={t} retry={load} />
+      ) : !purchases ? (
         <LoadingState>{t("loading")}</LoadingState>
       ) : purchases.length === 0 ? (
         <EmptyState icon={ShoppingBag} className={panelClass} data-testid="purchases-empty">{t("noPurchases")}</EmptyState>
@@ -120,7 +108,7 @@ export default function Purchases() {
                   <td className="px-5 py-3.5 text-slate-600 max-w-xs" data-testid={`purchase-items-${p.purchase_id}`}>
                     <div className="space-y-1">
                       {p.items.map((it, j) => {
-                        const unit = specUnitLabel(productUnits[it.product_id], t);
+                        const unit = specUnitLabel(it.spec_unit, t);
                         return (
                           <div key={j} className="flex items-baseline gap-1.5 text-xs leading-5">
                             <span className="font-medium text-slate-700 truncate">{it.name}</span>

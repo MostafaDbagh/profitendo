@@ -19,13 +19,19 @@ export async function productInsights(auth:AuthService,ctx:AuthContext,businessI
  if(products.length>10000)throw new ApiError(422,'REPORT_TOO_LARGE','Narrow the product search');
  const ids=products.map(p=>p.id);
  const balances=stock?await tx.stockBalance.findMany({where:{businessId,productId:{in:ids},locationId:{in:active.map(l=>l.id)}}}):[];
- const sold=sales?await tx.saleLine.groupBy({by:['productId','saleId'],where:{businessId,productId:{in:ids},sale:{businessId,status:'COMPLETED',locationId:{in:locationIds}}},_sum:{baseQuantity:true},orderBy:[{productId:'asc'},{saleId:'asc'}],take:100001}):[];
- if(sold.length>100000)throw new ApiError(422,'REPORT_TOO_LARGE','Sales history exceeds report limit');
- const counts=new Map<string,{count:number;units:bigint}>();for(const row of sold){const old=counts.get(row.productId)??{count:0,units:0n};old.count++;old.units+=scaled(row._sum.baseQuantity?.toFixed(4)??'0');counts.set(row.productId,old);}
+ // Aggregate in PostgreSQL so a popular product still returns one row regardless of its invoice history.
+ const sold=sales&&ids.length&&locationIds.length?await tx.$queryRaw<{product_id:string;count:bigint;units:string}[]>`
+   SELECT line.product_id, COUNT(DISTINCT line.sale_id) AS count, SUM(line.base_quantity)::text AS units
+   FROM sale_lines AS line
+   JOIN sales AS sale ON sale.business_id=line.business_id AND sale.id=line.sale_id
+   WHERE line.business_id=${businessId}::uuid AND line.product_id=ANY(${ids}::uuid[])
+     AND sale.status='COMPLETED' AND sale.location_id=ANY(${locationIds}::uuid[])
+   GROUP BY line.product_id`:[];
+ const counts=new Map(sold.map(row=>[row.product_id,row]));
  const balanceMap=new Map(balances.map(b=>[`${b.productId}:${b.locationId}`,b]));
  let rows=products.map(p=>{const {purchasePrice,sellingPrice,minimumStock,barcodes,...rest}=p;let available=0n,onHand=0n;const stockByLocation: {id:string;name:string;available:string;lowStock:boolean}[]=[];const lowLocations: {id:string;name:string;available:string}[]=[];
   if(stock)for(const location of active){const b=balanceMap.get(`${p.id}:${location.id}`),qty=b?scaled(b.onHand.toFixed(4))-scaled(b.reserved.toFixed(4)):0n;available+=qty;onHand+=b?scaled(b.onHand.toFixed(4)):0n;const entry={id:location.id,name:location.name,available:fixed(qty)};const lowStock=p.active&&qty<=scaled(minimumStock.toFixed(4));stockByLocation.push({...entry,lowStock});if(lowStock)lowLocations.push(entry);}
-  return {...rest,barcodes:barcodes.map(b=>b.value),sellingPrice:sellingPrice.toFixed(4),minimumStock:minimumStock.toFixed(4),...(a.permissions['catalogue.cost']?{purchasePrice:purchasePrice.toFixed(4)}:{}),...(stock?{onHand:fixed(onHand),available:fixed(available),lowStock:lowLocations.length>0,lowLocations,stockByLocation}:{}),...(sales?{saleCount:counts.get(p.id)?.count??0,unitsSold:fixed(counts.get(p.id)?.units??0n)}:{})};});
+  return {...rest,barcodes:barcodes.map(b=>b.value),sellingPrice:sellingPrice.toFixed(4),minimumStock:minimumStock.toFixed(4),...(a.permissions['catalogue.cost']?{purchasePrice:purchasePrice.toFixed(4)}:{}),...(stock?{onHand:fixed(onHand),available:fixed(available),lowStock:lowLocations.length>0,lowLocations,stockByLocation}:{}),...(sales?{saleCount:Number(counts.get(p.id)?.count??0),unitsSold:counts.get(p.id)?.units??'0.0000'}:{})};});
  if(q.filter==='low')rows=rows.filter(p=>p.lowStock);
  if(q.filter==='top')rows=rows.filter(p=>(p.saleCount??0)>0).sort((a,b)=>(b.saleCount??0)-(a.saleCount??0)||a.sku.localeCompare(b.sku)).slice(0,10);
  if(q.export){const headers=['name','sku','unit','category','subcategory','brand','description','barcodes','active','minimumStock','sellingPrice',...(a.permissions['catalogue.cost']?['purchasePrice']:[]),...(sales?['saleCount','unitsSold']:[]),...(stock?['onHand','available','lowStock']:[])];return {filename:'products.csv',csv:productExportCsv(headers,rows,q.lang)};}

@@ -1,3 +1,4 @@
+import {exactProductCode} from './contracts.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ReceiptMatchIndex, importCandidates } from './receipt-matches.js';
 import { validateReferences } from './references.js';
@@ -47,7 +48,7 @@ export class CatalogueService {
   async get(ctx:AuthContext,businessId:string,selector:{id:string}|{barcode:string}){
     return this.auth.transaction(async tx=>{
       const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
-      const matches=await tx.product.findMany({where:{businessId,...('id' in selector?{id:selector.id}:{OR:[{barcodes:{some:{value:selector.barcode}}},{sku:selector.barcode.toUpperCase()}]})},include:{barcodes:true},take:2});
+      const matches=await tx.product.findMany({where:{businessId,...('id' in selector?{id:selector.id}:exactProductCode(selector.barcode))},include:{barcodes:true},take:2});
       if(matches.length>1)throw new ApiError(409,'PRODUCT_CODE_AMBIGUOUS','This code matches multiple products. Select the product from the list.');
       const row=matches[0];
       if(!row)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');

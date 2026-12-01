@@ -45,6 +45,7 @@ async function render(lang, canCreate = true, settings = {}) {
   const api = async (path, options) => {
     const url = new URL(path, 'https://app.example.test');
     paths.push(url);
+    if (url.searchParams.get('export') === 'true' && settings.onExport) return settings.onExport();
     if (url.searchParams.get('export') === 'true') return { filename: 'products.csv', csv: 'SKU,Name\r\n001-MILK,Milk' };
     if (url.pathname.endsWith('/product-imports/template')) return { filename: 'product-import-template.' + url.searchParams.get('format'), fileBase64: btoa('template') };
     if (options?.method === 'PATCH') return settings.onPatch(options.body);
@@ -221,4 +222,13 @@ test.each([false,true])('uses the standard export and import templates with cust
     if (original) URL.createObjectURL = original;
     else delete URL.createObjectURL;
   }
+});
+
+test('retry after a failed export requests the CSV again', async () => {
+  const onExport = jest.fn().mockRejectedValue(new Error('SERVER_UNAVAILABLE'));
+  await render('en', true, {onExport});
+  const exportButton = host.querySelector('button[aria-label="Export all results CSV"]');
+  await act(async () => exportButton.click());
+  await act(async () => host.querySelector('[role="alert"] button').click());
+  expect(onExport).toHaveBeenCalledTimes(2);
 });

@@ -58,3 +58,17 @@ test('decreasing the cart quantity from two to one replaces minus with an enable
  expect(host.querySelector('#sale-quantity-0')).toBeNull();
  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='reviewSale').disabled).toBe(true);
 });
+
+test('retains a failed or ambiguous scan for selection without adding a basket line',async()=>{
+ await render('en');
+ const input=host.querySelector('#pos-barcode');
+ expect(input.maxLength).toBe(128);
+ const code='0'.repeat(128);
+ for(const result of ['NETWORK_ERROR','ambiguous']){
+  if(result==='ambiguous')api.mockResolvedValueOnce({items:[product,{...product,id:'other'}]});
+  else api.mockRejectedValueOnce(new Error(result));
+  await act(async()=>{fill(input,code);input.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  expect(input.value).toBe(code);
+  expect(host.querySelector('#sale-quantity-0')).toBeNull();
+ }
+});

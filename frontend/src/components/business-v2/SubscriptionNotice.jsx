@@ -1,5 +1,5 @@
 import {X} from 'lucide-react';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {primaryClass} from './UI';
 
 function TrialStartedNotice({storageKey, ar, endsAt, timezone}) {
@@ -35,22 +35,29 @@ function TrialStartedNotice({storageKey, ar, endsAt, timezone}) {
 export default function SubscriptionNotice({context, api, lang, section, onSection}) {
   const [access, setAccess] = useState(context.subscriptionAccess);
   const [now, setNow] = useState(Date.now());
+  const billing = section === 'billing';
+  const wasInBilling = useRef(false);
   useEffect(() => {
     setAccess(context.subscriptionAccess);
   }, [context.subscriptionAccess]);
   useEffect(() => {
     const controller = new AbortController();
+    let pending = false;
     async function refresh() {
+      if (pending) return;
+      pending = true;
       try {
         const updated = await api(`/businesses/${context.business.id}`, {signal:controller.signal});
         if (!controller.signal.aborted) { setAccess(updated.subscriptionAccess); setNow(Date.now()); }
       } catch { /* Preserve the last known state; page requests expose connection errors. */ }
+      finally { pending = false; }
     }
-    refresh();
+    if (billing || wasInBilling.current) refresh();
+    wasInBilling.current = billing;
     const interval = setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
     return () => {controller.abort(); clearInterval(interval); window.removeEventListener('focus', refresh);};
-  }, [api, context.business.id, section]);
+  }, [api, context.business.id, billing]);
   useEffect(() => {
     if (!access?.active || !access.endsAt || new Date(access.endsAt).getTime() <= now) return;
     const remaining = new Date(access.endsAt).getTime() - Date.now();

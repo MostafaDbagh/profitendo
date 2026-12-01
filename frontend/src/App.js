@@ -1,3 +1,4 @@
+import {deferredScreen} from '@/components/DeferredScreen';
 import ContactV2 from '@/pages/ContactV2';
 import "@/App.css";
 import { useEffect, useState } from "react";
@@ -11,8 +12,7 @@ import Layout from "@/components/Layout";
 import Auth from "@/pages/Auth";import ForgotPassword from "@/pages/ForgotPassword";import ResetPassword from "@/pages/ResetPassword";
 import AuthV2 from "@/pages/AuthV2";
 import BusinessV2 from "@/pages/BusinessV2";
-import BillingV2 from "@/pages/BillingV2";
-import PlatformV2 from "@/pages/PlatformV2";
+
 import AuthCallback from "@/pages/AuthCallback";
 import Setup from "@/pages/Setup";
 import Onboarding from "@/pages/Onboarding";
@@ -21,10 +21,8 @@ import FeaturesPage from "@/pages/FeaturesPage";
 import PricingPage from "@/pages/PricingPage";
 import AboutPage from "@/pages/AboutPage";
 import NotFound from "@/pages/NotFound";
-import Dashboard from "@/pages/Dashboard";
 import Products from "@/pages/Products";
 import ProductForm from "@/pages/ProductForm";
-import ProductDetails from "@/pages/ProductDetails";
 import Sales from "@/pages/Sales";
 import SaleNew from "@/pages/SaleNew";
 import Purchases from "@/pages/Purchases";
@@ -33,13 +31,19 @@ import Returns from "@/pages/Returns";
 import ReturnNew from "@/pages/ReturnNew";
 import Expenses from "@/pages/Expenses";
 import Inventory from "@/pages/Inventory";
-import Cash from "@/pages/Cash";
-import Employees from "@/pages/Employees";
-import Partners from "@/pages/Partners";
-import Reports from "@/pages/Reports";
+
 import Accounts from "@/pages/Accounts";import Ledger from "@/pages/Ledger";import Audit from "@/pages/Audit";
-import Settings from "@/pages/Settings";
-import Subscription from "@/pages/Subscription";
+
+const Settings = deferredScreen(() => import('@/pages/Settings'));
+const Subscription = deferredScreen(() => import('@/pages/Subscription'));
+const Reports = deferredScreen(() => import('@/pages/Reports'));
+const Partners = deferredScreen(() => import('@/pages/Partners'));
+const Employees = deferredScreen(() => import('@/pages/Employees'));
+const Cash = deferredScreen(() => import('@/pages/Cash'));
+const BillingV2 = deferredScreen(() => import('@/pages/BillingV2'));
+const Dashboard = deferredScreen(() => import('@/pages/Dashboard'));
+const ProductDetails = deferredScreen(() => import('@/pages/ProductDetails'));
+const PlatformV2 = deferredScreen(() => import('@/pages/PlatformV2'));
 
 function RequirePerm({ perm, anyOf, children }) {
   const { user } = useAuth();

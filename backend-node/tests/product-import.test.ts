@@ -14,6 +14,7 @@ if(!url||!new URL(url).pathname.endsWith('_test'))throw new Error('Dedicated TES
 const db=createDatabase(url),settings=readAuthSettings({AUTH_ENCRYPTION_KEY:randomBytes(32).toString('hex'),APP_ORIGIN:'http://localhost:3000'}),auth=new AuthService(db,settings);
 const app=createApp({CORS_ORIGINS:[settings.appOrigin]},pino({level:'silent'}),async()=>{},auth);
 const ids:string[]=[],bids:string[]=[];
+let unsubscribedBusiness:string;
 let owner:AuthContext,staff:AuthContext,manager:AuthContext,admin:AuthContext,foreign:AuthContext,business:string,other:string,planId:string,hash:string,batchId:string;
 async function actor(role:'OWNER'|'CASHIER'|'OPERATIONS_MANAGER'|'SUPER_ADMIN',tenant=business){
  const id=randomUUID();ids.push(id);const user=await db.authUser.create({data:{id,name:'Catalogue tester',email:`${id}@example.test`,passwordHash:hash,emailVerifiedAt:new Date(),platformRole:role==='SUPER_ADMIN'?'SUPER_ADMIN':'USER',mfaSecret:encrypt(settings.key,'JBSWY3DPEHPK3PXP',`mfa:${id}`)}});
@@ -27,6 +28,10 @@ beforeAll(async()=>{
  hash=await passwordHash('Catalogue test password 412!');business=(await db.business.create({data:{name:'Catalogue tenant'}})).id;other=(await db.business.create({data:{name:'Other tenant'}})).id;bids.push(business,other);
  owner=await actor('OWNER');staff=await actor('CASHIER');manager=await actor('OPERATIONS_MANAGER');admin=await actor('SUPER_ADMIN');foreign=await actor('OWNER',other);
  planId=(await db.billingPlan.create({data:{code:`catalogue-${randomUUID()}`,name:'Catalogue test',nameAr:'اختبار',trialDays:14,maxMembers:10,maxWarehouses:1,maxShops:1}})).id;
+ await db.businessSubscription.createMany({data:bids.map(businessId=>({businessId,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}))});
+ unsubscribedBusiness=(await db.business.create({data:{name:'Unsubscribed import tenant'}})).id;
+ bids.push(unsubscribedBusiness);
+ await db.membership.create({data:{businessId:unsubscribedBusiness,userId:owner.user.id,role:'OWNER'}});
 });
 afterAll(async()=>{await db.productImport.deleteMany({where:{businessId:{in:bids}}});await db.productBarcode.deleteMany({where:{businessId:{in:bids}}});await db.product.deleteMany({where:{businessId:{in:bids}}});await db.authAudit.deleteMany({where:{businessId:{in:bids}}});await db.business.deleteMany({where:{id:{in:bids}}});await db.authUser.deleteMany({where:{id:{in:ids}}});await db.billingPlan.delete({where:{id:planId}});await db.$disconnect();});
 
@@ -38,8 +43,8 @@ it('requires owner/manager cost permission and CSRF before processing uploads',a
  const upload=await file([productRow()]);
  expect((await write('/preview',upload,staff)).status).toBe(403);expect((await write('/preview',upload,admin)).status).toBe(403);expect((await write('/preview',upload,foreign)).status).toBe(403);
  expect((await request(app).post(`/api/businesses/${business}/product-imports/preview`).set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).send(upload)).status).toBe(403);
- expect((await write('/preview',upload)).body.error.code).toBe('SUBSCRIPTION_REQUIRED');
- await db.businessSubscription.createMany({data:bids.map(businessId=>({businessId,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}))});
+ // An unsubscribed tenant is rejected even before parsing its workbook.
+ expect((await write('/preview',{...upload,fileBase64:Buffer.from('invalid workbook').toString('base64')},owner,'post',unsubscribedBusiness)).body.error.code).toBe('SUBSCRIPTION_REQUIRED');
 });
 it('returns row errors without writing products, including formula and numeric barcode rejection',async()=>{
  const numeric=productRow('NUM');numeric[10]=12345 as unknown as string;

@@ -20,7 +20,7 @@ export default function RequestStatus({api,lang,businessId}){
    <span className="rounded-full bg-emerald-50 p-2 text-emerald-700"><CheckCircle2 aria-hidden="true" className="h-5 w-5"/></span>
    <div className="min-w-0 flex-1 py-1"><p className="font-semibold leading-relaxed">{t[success.key]}</p>{success.reference&&<bdi className="mt-1 block break-all text-xs text-slate-500">{success.reference}</bdi>}</div>
    <button type="button" aria-label={t.dismiss} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={clear}><X aria-hidden="true" className="h-4 w-4"/></button>
-  </div>,{...(active.current?{id:active.current.id}:{}),duration:7000,onAutoClose:clear,onDismiss:clear});
+  </div>,{...(active.current?{id:active.current.id}:{}),className:'mt-16 lg:mt-0',duration:7000,onAutoClose:clear,onDismiss:clear});
   active.current={id,success,scope:businessId,lang};
  },[success,lang,t,api,businessId]);
  const pending=status.pending.length>0,write=status.pending.some(r=>r.write);
