@@ -7,7 +7,7 @@ import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
 import SupplierForm from './SupplierForm';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import { ArrowRight, History, Plus, ShoppingBag, ShoppingBasket, Trash2 } from 'lucide-react';
+import { ArrowRight, History, Plus, ShoppingBag, ShoppingBasket, Trash2, X } from 'lucide-react';
 import ProductEntryHelp from './ProductEntryHelp';
 import ProductSearch from './ProductSearch';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
@@ -97,27 +97,32 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  };
  const validNumber='(0|[1-9][0-9]{0,13})([.][0-9]{1,4})?';
  const addingPurchase=kind==='RECEIPT'&&!doc&&!seed;
+ const navigationBusy=busy||scanning||importing;
+ const outlinedButtonClass=`${buttonClass} !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`;
  const historyClass=addingPurchase
-  ? `${buttonClass} !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50 aria-disabled:opacity-50`
+  ? `${outlinedButtonClass} aria-disabled:opacity-50`
   : 'text-sm font-semibold text-emerald-700 underline underline-offset-4 hover:text-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 aria-disabled:opacity-50';
- const navigationAction=embedded?<a href={busy||scanning||importing?undefined:'?tab=purchases'} aria-disabled={Boolean(busy||scanning||importing)} className={historyClass} onClick={event=>{
+ const navigationAction=embedded?<a href={navigationBusy?undefined:'?tab=purchases'} aria-disabled={navigationBusy} className={historyClass} onClick={event=>{
      if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-     event.preventDefault();if(!(busy||scanning||importing))close();
-   }}>{addingPurchase&&<History aria-hidden="true"/>}{lang==='ar'?'عرض سجل المشتريات':'Show purchase history'}</a>:<button type="button" className={buttonClass} disabled={busy||scanning||importing} onClick={close}>
+     event.preventDefault();if(!navigationBusy)close();
+   }}>{addingPurchase&&<History aria-hidden="true"/>}{lang==='ar'?'عرض سجل المشتريات':'Show purchase history'}</a>:<button type="button" className={buttonClass} disabled={navigationBusy} onClick={close}>
    <ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`}/>
    {c('back')}
   </button>;
  function renderPurchaseToolbar(importButton){
-  return <header dir={lang==='ar'?'rtl':'ltr'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
-   <h2 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
+  return <header dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+   <h2 className="col-start-1 row-start-1 flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
     <span aria-hidden="true" className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
      <ShoppingBag className="h-6 w-6"/><Plus className="absolute bottom-1.5 right-1.5 h-3.5 w-3.5 rounded-full bg-emerald-700 p-0.5 text-white ring-2 ring-emerald-50" strokeWidth={3}/>
     </span>
     {lang==='ar'?'إضافة شراء':'Add purchase'}
    </h2>
-   <div className="flex flex-wrap gap-2 [&>*]:flex-auto md:[&>*]:flex-none">
-    {importButton}{navigationAction}
+   <div className="col-span-full row-start-2 flex flex-wrap gap-2 [&>*]:flex-auto md:col-span-1 md:col-start-2 md:row-start-1 md:[&>*]:flex-none">
+    {importButton}{embedded&&navigationAction}
    </div>
+   <button type="button" className={`${outlinedButtonClass} col-start-2 row-start-1 md:col-start-3`} disabled={navigationBusy} onClick={close}>
+    <X aria-hidden="true"/>{c('close')}
+   </button>
   </header>;
  }
  return <PageLayout className="mx-auto w-full max-w-screen-2xl">

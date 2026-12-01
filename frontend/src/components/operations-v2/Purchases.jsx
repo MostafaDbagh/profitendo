@@ -11,17 +11,22 @@ import RecordPicker from './RecordPicker';
 import DocumentEditor from './DocumentEditor';
 import PlannedOrderEditor from './PlannedOrderEditor';
 import DocumentDetail from './DocumentDetail';
-export default function Purchases({context,api,c,lang,initialSupplier,initialAction}){
+export default function Purchases({context,api,c,lang,initialSupplier,initialAction,onSection}){
  const [kind,setKind]=useState('ALL'),[page,setPage]=useState(1),[supplier,setSupplier]=useState(initialSupplier||null),[picker,setPicker]=useState(false),[screen,setScreen]=useState(() => initialAction === 'new' && context.permissions['receiving.create'] ? {type:'edit',kind:'RECEIPT'} : null),[status,setStatus]=useState(''),trigger=useRef(null);
  const [addingSupplier,setAddingSupplier]=useState(false),[editorBusy,setEditorBusy]=useState(false);
  const path=`/businesses/${context.business.id}/operations`;
  const {data,error,reload}=useResource(api,`${path}/purchases?kind=${kind}&page=${page}${supplier?`&supplierId=${supplier.id}`:''}${status?`&status=${status}`:''}`);
- function close(){setScreen(null);reload();}
+ function close(){
+  setScreen(null);
+  if(initialAction==='new'&&onSection)onSection('purchases');
+  else reload();
+ }
  const editor=screen?.type==='edit'?(screen.kind==='ORDER'&&!screen.doc?.locationId
   ? <PlannedOrderEditor embedded onBusyChange={setEditorBusy} {...{context,api,c,lang,close,initialSupplier}} document={screen.doc}
    done={doc=>{setKind('ORDER');setStatus('');setPage(1);setScreen({type:'detail',id:doc.id,notice:'documentSaved'});}}/>
   : <DocumentEditor embedded onBusyChange={setEditorBusy} {...{context,api,c,lang,close}} kind={screen.kind} document={screen.doc} seed={screen.seed} done={doc=>setScreen({type:'detail',id:doc.id,notice:'documentSaved'})}/>):null;
  if(screen?.type==='detail')return <DocumentDetail {...{context,api,c,lang,close}} id={screen.id} notice={screen.notice} edit={doc=>setScreen({type:'edit',kind:doc.kind,doc})} receive={seed=>setScreen({type:'edit',kind:'RECEIPT',seed})}/>;
+ if(editor&&screen.kind==='RECEIPT'&&!screen.doc&&!screen.seed)return editor;
  const actions=[
   {id:'order',icon:ShoppingCart,label:lang==='ar'?'طلب من المورد':'Order from supplier',
    visible:!!context.permissions['purchasing.manage'],pressed:screen?.kind==='ORDER',disabled:editorBusy,

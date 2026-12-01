@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client';
 import DocumentEditor from './DocumentEditor';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {operationsCopy} from './copy';
+import {businessCopy} from '../business-v2/copy';
 jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
 jest.mock('@/lib/utils',()=>jest.requireActual('../../lib/utils'),{virtual:true});
 jest.mock('@/components/CopyableCode',()=>({__esModule:true,default:({children})=><span>{children}</span>}),{virtual:true});
@@ -18,6 +19,28 @@ afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function render(lang='en',permissions={},editorProps={}){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><DocumentEditor context={{business:{id:'business',baseCurrency:'USD'},permissions:{'catalogue.cost':true,'receiving.confirm':true,...permissions}}} api={api} c={key=>operationsCopy[lang][key]||key} lang={lang} kind="RECEIPT" document={doc} close={()=>{}} done={done} {...editorProps}/></LanguageProvider>));}
 function fill(input,value){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}
 const button=label=>[...host.querySelectorAll('button')].find(el=>el.textContent===label);
+test.each(['ar','en'])('the add-purchase toolbar can close without submitting and locks navigation during a scan (%s)',async lang=>{
+ const close=jest.fn();let finishScan;
+ api.mockImplementation(path=>path.includes('/products/barcode?')
+  ? new Promise(resolve=>{finishScan=()=>resolve({product});})
+  : Promise.resolve({items:[],page:1,pageSize:25,total:0}));
+ await render(lang,{}, {document:null,embedded:true,close,c:key=>operationsCopy[lang][key]||businessCopy[lang][key]||key});
+ const closeButton=button(businessCopy[lang].close),toolbar=closeButton.closest('header');
+ expect(closeButton.type).toBe('button');
+ expect(toolbar.contains(button(lang==='ar'?'استيراد Excel / CSV':'Import Excel / CSV'))).toBe(true);
+ const history=toolbar.querySelector('a');expect(history.getAttribute('href')).toBe('?tab=purchases');
+ const scanner=host.querySelector('#receipt-scan');
+ act(()=>fill(scanner,'MILK'));
+ await act(async()=>scanner.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(closeButton.disabled).toBe(true);
+ expect(history.getAttribute('aria-disabled')).toBe('true');
+ act(()=>closeButton.click());expect(close).not.toHaveBeenCalled();
+ await act(async()=>finishScan());
+ expect(closeButton.disabled).toBe(false);
+ act(()=>closeButton.click());expect(close).toHaveBeenCalledTimes(1);
+ expect(api.mock.calls.some(([,options])=>options?.method)).toBe(false);
+ expect(done).not.toHaveBeenCalled();
+});
 for(const lang of ['en','ar'])test(`review saves a draft without barcode input or stock transition (${lang})`,async()=>{
  await render(lang);const scanner=host.querySelector('#receipt-scan'),saveForm=button(operationsCopy[lang].reviewReceipt).closest('form');
  const documentDate=host.querySelector('#document-date');

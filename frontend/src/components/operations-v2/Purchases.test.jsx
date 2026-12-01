@@ -6,7 +6,7 @@ import {useResource} from '../business-v2/useBusinessApi';
 jest.mock('../business-v2/useBusinessApi',()=>({useResource:jest.fn()}));
 jest.mock('./SupplierForm',()=>()=>null);
 jest.mock('./RecordPicker',()=>()=>null);
-jest.mock('./DocumentEditor',()=>()=> <div>Receipt editor</div>);
+jest.mock('./DocumentEditor',()=>({close})=> <div>Receipt editor<button onClick={close}>إغلاق</button></div>);
 jest.mock('./PlannedOrderEditor',()=>()=> <div>Order editor</div>);
 jest.mock('./DocumentDetail',()=>()=>null);
 jest.mock('../ui/tooltip',()=>{const Wrapper=({children})=><>{children}</>;return {Tooltip:Wrapper,TooltipProvider:Wrapper,TooltipTrigger:Wrapper,TooltipContent:Wrapper};});
@@ -25,8 +25,41 @@ test('operation filter defaults to all, uses requested Arabic labels and resets 
  expect(host.querySelector('#document-state').value).toBe('');expect(useResource.mock.calls.at(-1)[1]).toBe('/businesses/b/operations/purchases?kind=ORDER&page=1');
 });
 
-test.each([['طلب من المورد','Order editor'],['استلام مخزون','Receipt editor']])('header action %s opens its workflow', (label,editor)=>{
- act(()=>root.render(<Purchases context={{business:{id:'b'},permissions:{'receiving.create':true,'purchasing.manage':true}}} api={()=>{}} c={k=>operationsCopy.ar[k]||k} lang="ar"/>));
- const button=[...host.querySelectorAll('button')].find(b=>b.textContent.startsWith(label));
- expect(button.querySelector('svg')).not.toBeNull();act(()=>button.click());expect(host.textContent).toContain(editor);expect(host.querySelector('h2').textContent).toBe(operationsCopy.ar.purchases);expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(2);expect(host.querySelector('button[aria-pressed=true]').textContent).toContain(label);expect(host.querySelector('#document-kind')).toBeNull();
+function renderPurchases(props={}){
+ act(()=>root.render(<Purchases context={{business:{id:'b'},permissions:{'receiving.create':true,'purchasing.manage':true}}} api={()=>{}} c={k=>operationsCopy.ar[k]||k} lang="ar" {...props}/>));
+}
+const button=label=>[...host.querySelectorAll('button')].find(el=>el.textContent===label);
+
+test('supplier orders keep the purchase workflow switcher',()=>{
+ renderPurchases();
+ act(()=>button('طلب من المورد').click());
+ expect(host.textContent).toContain('Order editor');
+ expect(host.querySelector('h2').textContent).toBe(operationsCopy.ar.purchases);
+ expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(2);
+ expect(button('طلب من المورد').getAttribute('aria-pressed')).toBe('true');
+ expect(host.querySelector('#document-kind')).toBeNull();
+});
+
+test('adding a purchase hides the list header and closing returns to the filtered list',()=>{
+ renderPurchases();
+ const kind=host.querySelector('#document-kind');
+ act(()=>{kind.value='ORDER';kind.dispatchEvent(new Event('change',{bubbles:true}));});
+ act(()=>button('استلام مخزون').click());
+ expect(host.textContent).toContain('Receipt editor');
+ expect(host.textContent).not.toContain(operationsCopy.ar.purchases);
+ expect(button('طلب من المورد')).toBeUndefined();
+ expect(button('استلام مخزون')).toBeUndefined();
+ act(()=>button('إغلاق').click());
+ expect(host.querySelector('#document-kind').value).toBe('ORDER');
+ expect(button('طلب من المورد')).toBeDefined();
+ expect(button('استلام مخزون')).toBeDefined();
+});
+
+test('closing a direct new-purchase entry navigates to the purchases route',()=>{
+ const onSection=jest.fn();
+ renderPurchases({initialAction:'new',onSection});
+ expect(button('استلام مخزون')).toBeUndefined();
+ act(()=>button('إغلاق').click());
+ expect(onSection).toHaveBeenCalledWith('purchases');
+ expect(host.querySelector('#document-kind')).not.toBeNull();
 });
