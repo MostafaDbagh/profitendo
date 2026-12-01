@@ -327,7 +327,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    {!!rows.length&&<>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
      <h3 className="text-sm font-semibold text-slate-900">{ar?'مراجعة الأصناف':'Review items'} ({rows.length.toLocaleString(lang)})</h3>
-     <div role="group" aria-label={ar?'تصفية أصناف الملف':'Filter import rows'} aria-live={preview?'off':'polite'} aria-atomic="true" className="flex flex-wrap items-center gap-2">
+     <div role="group" aria-label={ar?'تصفية أصناف الملف':'Filter import rows'} aria-live={preview?'off':'polite'} aria-atomic="true" className="order-last flex basis-full flex-wrap items-center gap-2 sm:order-none sm:basis-auto">
       {['ready','duplicates','issues'].map(key=>{
        const tone={ready:'bg-emerald-50 text-emerald-800',duplicates:'bg-amber-50 text-amber-800',issues:'bg-red-50 text-red-800'}[key];
        return <button key={key} type="button" aria-pressed={!preview&&key===group} disabled={Boolean(preview)||!groups[key].length}
@@ -335,6 +335,9 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
         onClick={()=>{setSelectedGroup(key);setReviewPage(1);setEditing(null);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>;
       })}
      </div>
+     {!preview&&group!=='ready'&&allIssues.length>1&&<button type="button" disabled={disabled||busy||adding.size>0}
+      className="ms-auto inline-flex min-h-8 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold text-red-700 underline decoration-red-300 underline-offset-4 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50"
+      onClick={()=>excludeRows(allIssues)}>{ar?'استبعاد غير الجاهزة':'Exclude non-ready'} ({allIssues.length.toLocaleString(lang)})</button>}
     </div>
     {excluded.length>0&&<section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white text-sm">
      <div className="flex items-center justify-between gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1 sm:px-3">
@@ -349,8 +352,6 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
      </ul>
     </section>}
     {!preview&&group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={addAllMissing}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
-    {!preview&&group!=='ready'&&allIssues.length>1&&<button type="button" className={buttonClass} disabled={disabled||busy||adding.size>0}
-     onClick={()=>excludeRows(allIssues)}>{ar?'استبعاد كل الصفوف غير الجاهزة':'Exclude all non-ready rows'} ({allIssues.length.toLocaleString(lang)})</button>}
     <ReceiptTableScroll ar={ar}><table className="w-full min-w-[800px] text-start text-sm">
      <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600"><tr>
       {[ar?'صف':'Row',label('invoice'),label('supplier'),ar?'المنتج / SKU':'Product / SKU',label('quantity'),ar?'الحالة':'Status',ar?'الإجراءات':'Actions'].map(title=><th key={title} scope="col" className="px-3 py-2 text-start font-semibold">{title}</th>)}

@@ -289,7 +289,7 @@ test('bulk exclusion immediately enables stock confirmation with only the includ
  expect(host.querySelectorAll('[data-import-row]')).toHaveLength(1);
  expect(detail.textContent).toContain('INV-30');expect(detail.textContent).toContain('South shop');
  const reads=api.mock.calls.length;
- await click('Exclude all non-ready rows (2)');
+ await click('Exclude non-ready (2)');
  expect(button('Recheck rows')).toBeUndefined();
  await click('Confirm import and receive stock');
  expect(postStock.mock.calls[0][0]).toEqual([{productId:product.id,quantity:'2',unitCost:'3'}]);
