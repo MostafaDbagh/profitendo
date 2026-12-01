@@ -337,3 +337,29 @@ it('all operation types includes both orders and receipts without crossing tenan
  expect(all.body.items.every((row:any)=>row.businessId===business)).toBe(true);
  const receipts=await get('/purchases?kind=RECEIPT');expect(receipts.body.items.every((row:any)=>row.kind==='RECEIPT')).toBe(true);
 });
+
+it('posts bulk FIFO receipts exactly once and rolls back every line on balance overflow',async()=>{
+ const makeProduct=(sku:string)=>db.product.create({data:{businessId:business,sku,name:sku,unit:'PIECE',purchasePrice:'0',sellingPrice:'0'}});
+ const [a,b]=await Promise.all([makeProduct('BULK-FIFO-A'),makeProduct('BULK-FIFO-B')]);
+ const old=await db.business.findUniqueOrThrow({where:{id:business}});
+ await db.business.update({where:{id:business},data:{fifoStartedAt:new Date()}});
+ const receive=(doc:any)=>write('/purchases/'+doc.id+'/status',{revision:doc.revision,action:'receive',confirm:true});
+ try{
+  const doc=await draft({lines:[{productId:a.id,quantity:'3',unitCost:'1.2345'},{productId:b.id,quantity:'2',unitCost:'0.50'}]});
+  expect((await receive(doc)).status).toBe(200);expect((await receive(doc)).status).toBe(200);
+  const layers=await db.fifoLayer.findMany({where:{businessId:business,productId:{in:[a.id,b.id]}},orderBy:{totalCost:'desc'}});
+  expect(layers.map(l=>[l.remaining.toString(),l.totalCost.toFixed(2)])).toEqual([['3','3.70'],['2','1.00']]);
+  const moves=await db.stockMovement.findMany({where:{businessId:business,sourceId:doc.id},orderBy:{costAmount:'desc'}});
+  expect(moves.map(m=>m.costAmount?.toFixed(2))).toEqual(['3.70','1.00']);
+  await db.stockBalance.update({where:{businessId_locationId_productId:{businessId:business,locationId:location,productId:a.id}},data:{reserved:'1'}});
+  const excess=await draft({lines:[{productId:b.id,quantity:'5'},{productId:a.id,quantity:'99999999999999'}]});
+  const rejected=await receive(excess);expect(rejected.body.error.code).toBe('QUANTITY_OVERFLOW');
+  const stocks=await db.stockBalance.findMany({where:{businessId:business,productId:{in:[a.id,b.id]}},orderBy:{onHand:'desc'}});
+  expect(stocks.map(s=>[s.onHand.toString(),s.reserved.toString()])).toEqual([['3','1'],['2','0']]);
+  expect(await db.stockMovement.count({where:{sourceId:excess.id}})).toBe(0);
+  expect(await db.fifoLayer.count({where:{businessId:business,productId:{in:[a.id,b.id]}}})).toBe(2);
+ }finally{
+  await db.fifoLayer.deleteMany({where:{businessId:business,productId:{in:[a.id,b.id]}}});
+  await db.business.update({where:{id:business},data:{fifoStartedAt:old.fifoStartedAt}});
+ }
+});

@@ -58,7 +58,8 @@ export function createApp(config: Pick<Config, 'CORS_ORIGINS'> & Partial<Pick<Co
     });
   }
 
-  // The larger upload allowance is authenticated and scoped to product imports.
+  // These routers authenticate before parsing larger operational payloads.
+  if(auth)app.use('/api/businesses/:businessId/operations',operationsRouter(auth));
   if(auth)app.use('/api/businesses/:businessId/product-imports',productImportRouter(auth));
   if(auth)app.use('/api/businesses/:businessId/products/:productId/image',imageRouter(auth));
   // Bound public contact attempts before JSON parsing or database work.
@@ -75,7 +76,6 @@ export function createApp(config: Pick<Config, 'CORS_ORIGINS'> & Partial<Pick<Co
     app.use('/api/auth', authRouter(auth));
     app.use('/api/businesses/:businessId/products', catalogueRouter(auth));
     app.use('/api/businesses/:businessId/locations', locationRouter(auth));
-    app.use('/api/businesses/:businessId/operations', operationsRouter(auth));
     app.use('/api/businesses/:businessId/workflows', completionRouter(auth));
     app.use('/api/businesses/:businessId/sales', salesRouter(auth));
     app.use('/api/businesses/:businessId/transfers', transferRouter(auth));

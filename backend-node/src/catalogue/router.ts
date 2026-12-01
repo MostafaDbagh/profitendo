@@ -1,3 +1,4 @@
+import {addReceiptProducts,receiptProductsSchema} from './receipt-products.js';
 import {productInsights} from './insights.js';
 import { ReferenceService, referenceSchema } from './references.js';
 import { PackService, packSchema, conversionSchema } from './packs.js';
@@ -32,6 +33,9 @@ export function catalogueRouter(auth:AuthService){
   });
   router.post('/import-matches',validateBody(importMatchSchema),async(req,res)=>{
     res.json(await service.importMatches(ctx(res),bid(req),req.body.keys));
+  });
+  router.post('/receipt-items',validateBody(receiptProductsSchema),async(req,res)=>{
+    res.json(await addReceiptProducts(auth,ctx(res),bid(req),req.body.items));
   });
   const references=new ReferenceService(auth);
   router.get('/references',async(req,res)=>res.json(await references.list(ctx(res),bid(req))));

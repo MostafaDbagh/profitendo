@@ -238,11 +238,11 @@ test.each(['en','ar'])('horizontal review slider stays synchronized in %s',async
  }finally{global.ResizeObserver=original;}
 });
 test('bulk adding repeated names shows duplicate rows before confirmation',async()=>{
- let created=false;
  const api=jest.fn(async(path,options)=>{
-  if(options?.method==='POST'){created=true;return product;}
-  if(path.includes('search='))return {items:created?[product]:[],total:created?1:0,pageSize:25};
-  return {product};
+  if(path.endsWith('/products/receipt-items')&&options.method==='POST'){
+   return {results:[{product,created:true},{product,created:false}]};
+  }
+  return {items:[],total:0,pageSize:25};
  });
  render({api,context:{permissions:{'catalogue.create':true,'catalogue.cost':true}}});
  await upload('name,quantity,unit_cost\nMilk,3,2\nMilk,5,3');await click('Preview items');
@@ -284,16 +284,16 @@ test('shows the first batch in the table while later matches are pending',async(
  const api=jest.fn().mockImplementationOnce(async(path,{body})=>result(body.keys))
   .mockImplementationOnce((path,{body})=>new Promise(resolve=>{finish=()=>resolve(result(body.keys));started();}));
  render({api,postStock:jest.fn()});
- const file='sku,qty\n'+Array.from({length:101},(_,i)=>'SKU-'+i+',1').join('\n');
+ const file='sku,qty\n'+Array.from({length:401},(_,i)=>'SKU-'+i+',1').join('\n');
  await upload(file);await click('Preview items');await act(async()=>{await secondBatch;});
  expect(host.querySelectorAll('[data-import-row]')).toHaveLength(50);
- expect(host.querySelector('progress').value).toBe(100);
+ expect(host.querySelector('progress').value).toBe(400);
  expect(button('Confirm import and receive stock')).toBeUndefined();
  expect(host.querySelector('[aria-label="Exclude row 2"]').disabled).toBe(true);
  await act(async()=>finish());
  expect(button('Confirm import and receive stock').disabled).toBe(false);
- await click('Next');await click('Next');
- expect(host.querySelector('[data-import-row]').dataset.importRow).toBe('102');
+ for(let i=0;i<8;i++)await click('Next');
+ expect(host.querySelector('[data-import-row]').dataset.importRow).toBe('402');
 });
 
 test('excluding the first occurrence promotes the next duplicate and undo restores file order',async()=>{

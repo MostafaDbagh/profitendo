@@ -224,3 +224,25 @@ it('batch matches only active tenant products, preserves barcode zeros and redac
  await write('/'+first.body.id,{revision:0,active:false},owner,'patch');
  expect((await write('/import-matches',{keys})).body.matches.slice(1)).toEqual(keys.slice(1).map(()=>({product:null})));
 });
+
+it('adds missing receipt products once, returns per-row issues and enforces catalogue access',async()=>{
+ const item={name:'Receipt batch item',unit:'PIECE',purchasePrice:'1.25',sellingPrice:'0'};
+ const otherItem={...item,name:'Another receipt item',sku:'RCPT-NEW',barcode:'012307'};
+ const payload={items:[item,item,otherItem,{...item,unit:'UNKNOWN',name:'Unknown receipt unit'},{...item,name:''}]};
+ expect((await write('/receipt-items',payload,staff)).status).toBe(403);
+ expect((await write('/receipt-items',payload,foreign)).status).toBe(403);
+ const [a,b]=await Promise.all([write('/receipt-items',payload),write('/receipt-items',payload)]);
+ expect([a.status,b.status]).toEqual([200,200]);
+ for(const result of [a,b]){
+  const [first,duplicate,second,badUnit,badName]=result.body.results;
+  expect(first.product.id).toBe(duplicate.product.id);expect(duplicate.created).toBe(false);
+  expect(second.product.barcodes).toEqual(['012307']);expect(badUnit.error).toBe('UNIT');expect(badName.error).toBe('CREATE_DETAILS');
+ }
+ expect(a.body.results[0].product.id).toBe(b.body.results[0].product.id);
+ expect(await db.product.count({where:{businessId:business,name:item.name}})).toBe(1);
+ expect(await db.stockMovement.count({where:{businessId:business,productId:a.body.results[0].product.id}})).toBe(0);
+ const conflict=await write('/receipt-items',{items:[{...otherItem,sku:'OTHER-CODE'}]});
+ expect(conflict.body.results).toEqual([{error:'AMBIGUOUS'}]);
+ const collision=await write('/receipt-items',{items:[{...item,sku:'012307'}]});
+ expect(collision.body.results).toEqual([{error:'AMBIGUOUS'}]);
+});

@@ -21,8 +21,12 @@ export function sliceCosts(layers:CostSlice[],offset:bigint,amount:bigint,digits
  if(left||amount<0n||offset<0n)fail();return result;
 }
 export function sliceCostAmount(layers:CostSlice[],offset:bigint,amount:bigint,digits:number){return costOf(sliceCosts(layers,offset,amount,digits),digits);}
+export function fifoLayerData(key:{businessId:string;locationId:string;productId:string},l:CostSlice,digits:number){
+ const totalCost=costOf([l],digits);
+ return {...key,quantity:l.quantity,remaining:l.quantity,totalCost,remainingCost:totalCost,unitCost:l.unitCost,acquiredAt:new Date(l.acquiredAt),originId:l.originId,...(l.originOrder?{originOrder:BigInt(l.originOrder)}:{})};
+}
 export async function addLayers(tx:Tx,key:{businessId:string;locationId:string;productId:string},layers:CostSlice[],digits:number){
- for(const l of layers){const totalCost=costOf([l],digits);await tx.fifoLayer.create({data:{...key,quantity:l.quantity,remaining:l.quantity,totalCost,remainingCost:totalCost,unitCost:l.unitCost,acquiredAt:new Date(l.acquiredAt),originId:l.originId,...(l.originOrder?{originOrder:BigInt(l.originOrder)}:{})}});}
+ for(const l of layers)await tx.fifoLayer.create({data:fifoLayerData(key,l,digits)});
 }
 export async function takeLayers(tx:Tx,key:{businessId:string;locationId:string;productId:string},amount:bigint,digits:number){
  const layers=await tx.fifoLayer.findMany({where:{...key,remaining:{gt:0}},orderBy:[{acquiredAt:'asc'},{originOrder:'asc'},{id:'asc'}]});let left=amount;const slices:CostSlice[]=[];

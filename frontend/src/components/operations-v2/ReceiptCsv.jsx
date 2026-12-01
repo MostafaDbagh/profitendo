@@ -8,7 +8,7 @@ import ReceiptTableScroll from './ReceiptTableScroll';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
-import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,inspectRows,classifyMatches,canApply,readyLines,unitCode,decimal} from './receiptImport';
+import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,receiptBatches,inspectRows,classifyMatches,canApply,readyLines,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
 const messages={
  IMPORT_LOCATION:['اختر متجر الاستلام قبل تأكيد الاستيراد.','Select a receiving location before confirming the import.'],
@@ -16,6 +16,7 @@ const messages={
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
  CREATE_DETAILS:['أدخل اسم المنتج وتكلفة الوحدة أولاً، أو استخدم إضافة المنتج.','Enter the product name and unit cost first, or use Add product.'],
  CREATE_FAILED:['تعذرت إضافة المنتج. راجع بيانات السطر وأعد المحاولة.','Could not add the product. Check the row and retry.'],
+ PRODUCT_INACTIVE:['المنتج المطابق غير نشط.','The matching product is inactive.'],
  MISSING:['هذا المنتج غير موجود في قائمة منتجاتك النشطة. أضفه أولاً.','This item is not in your active product list. Add it first.'],
  AMBIGUOUS:['يوجد أكثر من تطابق. اختر المنتج الصحيح.','Multiple matches. Select the correct product.'],
  QUANTITY:['أدخل كمية موجبة حتى ٤ منازل عشرية.','Enter a positive quantity with up to 4 decimal places.'],
@@ -244,6 +245,40 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    setAdding(new Set(pendingAdds.current));
   }
  }
+ async function addAllMissing(){
+  if(!canCreate||pendingAdds.current.size||!missing.length)return;
+  await run(async()=>{
+   const total=missing.length;
+   try{
+    const entries=[],invalid=new Set();
+    for(const index of missing){
+     const {name='',sku,barcode,unit,unitCost,sellingPrice}=rows[index];
+     const item={name,...(sku?{sku}:{}),...(barcode?{barcode}:{}),unit:unitCode(unit),purchasePrice:decimal(unitCost),sellingPrice:decimal(sellingPrice)||'0'};
+     if(name.length>160||sku?.length>60||barcode?.length>128||item.unit.length>32)invalid.add(index);
+     else entries.push({index,item});
+    }
+    if(invalid.size)setRows(previous=>previous.map((row,index)=>invalid.has(index)?{...row,status:'CREATE_DETAILS'}:row));
+    let checked=invalid.size;
+    for(const batch of receiptBatches(entries,100,entry=>entry.item)){
+     setProgress({adding:true,checked,total});
+     const items=batch.map(entry=>entry.item),indices=batch.map(entry=>entry.index);
+     const {results}=await api(`${root}/products/receipt-items`,{method:'POST',body:{items}});
+     if(!Array.isArray(results)||results.length!==items.length)throw Error('CREATE_FAILED');
+     checked+=batch.length;
+     const byIndex=new Map(indices.map((index,i)=>[index,results[i]]));
+     setRows(previous=>classifyMatches(previous.map((row,index)=>{
+      const match=byIndex.get(index);
+      if(!match)return row;
+      const product=match.product;
+      if(!product)return {...row,status:match.error||'CREATE_FAILED'};
+      return {...row,product,sku:product.sku,name:product.name,...(match.created?{createdProductId:product.id}:{}),
+       status:row.unit&&unitCode(row.unit)!==product.unit?'UNIT':'MATCHED'};
+     }),lines,cost));
+    }
+   }catch(e){setError(messages[e.message]?text(e.message):(c?.(e.message)&&c(e.message)!==e.message?c(e.message):text('CREATE_FAILED')));}
+   finally{setProgress(null);}
+  });
+ }
  function match(product){if(product.active===false)return;setRows(previous=>previous.map((row,i)=>i===active?{...row,product,sku:product.sku,name:product.name,status:null}:row));setActive(null);}
  const current=active==null?null:rows[active];
  const feedback=<> {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}</>;
@@ -259,10 +294,10 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
   {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={progress&&(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى تكتمل العملية.':'Keep this window open until this step finishes.')}>
    {progress?<div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
     <p role="status" className="flex items-center gap-2 font-semibold"><Loader2 aria-hidden="true" className="h-5 w-5 motion-safe:animate-spin"/>
-     {progress.posting?(ar?'جارٍ تحديث كميات المخزون…':'Updating inventory quantities…'):(ar?'جارٍ التحقق من الأصناف…':'Verifying items…')}
+     {progress.posting?(ar?'جارٍ تحديث كميات المخزون…':'Updating inventory quantities…'):progress.adding?(ar?'جارٍ إضافة المنتجات المفقودة…':'Adding missing products…'):(ar?'جارٍ التحقق من الأصناف…':'Verifying items…')}
     </p>
-    {!progress.posting&&<><p className="text-sm tabular-nums">{ar?`تم التحقق من ${progress.checked.toLocaleString(lang)} من أصل ${rows.length.toLocaleString(lang)}`:`${progress.checked.toLocaleString(lang)} of ${rows.length.toLocaleString(lang)} rows checked`}</p>
-     <progress className="purchase-preview-progress" aria-label={ar?'تقدّم التحقق':'Verification progress'} value={progress.checked} max={rows.length}/></>}
+    {!progress.posting&&<><p className="text-sm tabular-nums">{ar?`${progress.adding?'تمت معالجة':'تم التحقق من'} ${progress.checked.toLocaleString(lang)} من أصل ${(progress.total??rows.length).toLocaleString(lang)}`:`${progress.checked.toLocaleString(lang)} of ${(progress.total??rows.length).toLocaleString(lang)} rows ${progress.adding?'processed':'checked'}`}</p>
+     <progress className="purchase-preview-progress" aria-label={ar?'تقدّم المعالجة':'Processing progress'} value={progress.checked} max={progress.total??rows.length}/></>}
    </div>:
    <div className="min-w-0 space-y-4">
    <fieldset disabled={busy||disabled} className="space-y-2">
@@ -312,7 +347,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       </li>)}
      </ul>
     </section>}
-    {!preview&&group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={()=>{for(const index of missing)autoAdd(index);}}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
+    {!preview&&group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={addAllMissing}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
     {!preview&&group!=='ready'&&allIssues.length>1&&<button type="button" className={buttonClass} disabled={disabled||busy||adding.size>0}
      onClick={()=>excludeRows(allIssues)}>{ar?'استبعاد كل الصفوف غير الجاهزة':'Exclude all non-ready rows'} ({allIssues.length.toLocaleString(lang)})</button>}
     <ReceiptTableScroll ar={ar}><table className="w-full min-w-[800px] text-start text-sm">

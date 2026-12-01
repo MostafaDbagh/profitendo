@@ -8,7 +8,7 @@ import { ApiError } from '../errors.js';
 import { convertPack } from '../catalogue/packs.js';
 import type { DocumentInput, DocumentPatch, InventoryDocumentInput } from './contracts.js';
 import { fixed, scaled } from './decimal.js';
-import { postStock } from './inventory.js';
+import { postReceiptStock } from './inventory.js';
 const details={lines:true,plannedItems:{orderBy:{position:'asc' as const}}} as const;
 type Doc=Prisma.PurchaseDocumentGetPayload<{include:typeof details}>;
 type PlanInput=Extract<DocumentInput,{plannedItems:unknown}>;
@@ -50,16 +50,21 @@ export class PurchasingService{
   });
  }
  private async lines(tx:Tx,businessId:string,input:InventoryDocumentInput['lines'],cost:boolean,existing?:Doc){
+  const products=await tx.product.findMany({where:{businessId,id:{in:input.map(l=>l.productId)}},include:{barcodes:true}});
+  const packIds=input.flatMap(l=>l.packId?[l.packId]:[]);
+  const packs=packIds.length?await tx.productPack.findMany({where:{businessId,id:{in:packIds},retiredAt:null}}):[];
+  const productById=new Map(products.map(p=>[p.id,p])),packById=new Map(packs.map(p=>[p.id,p]));
+  const previous=new Map(existing?.lines.map(l=>[l.productId,l]));
   const output=[];
   for(const line of input){
-   const product=await tx.product.findFirst({where:{businessId,id:line.productId},include:{barcodes:true}});
+   const product=productById.get(line.productId);
    if(!product)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
    if(!product.active)throw new ApiError(409,'PRODUCT_INACTIVE','Product inactive');
    if(line.unitCost!==undefined&&!cost)throw new ApiError(403,'FORBIDDEN','Cost permission required');
-   const pack=line.packId?await tx.productPack.findFirst({where:{id:line.packId,businessId,productId:product.id,retiredAt:null}}):null;
-   if(line.packId&&!pack)throw new ApiError(404,'PACK_NOT_FOUND','Pack not found');
+   const pack=line.packId?packById.get(line.packId):null;
+   if(line.packId&&pack?.productId!==product.id)throw new ApiError(404,'PACK_NOT_FOUND','Pack not found');
    const factor=pack?.baseQuantity.toFixed(4)??'1.0000';
-   const old=existing?.lines.find(l=>l.productId===line.productId);
+   const old=previous.get(line.productId);
    output.push({businessId,plannedItemId:line.plannedItemId,productId:product.id,sku:product.sku,name:product.name,unit:product.unit,barcodes:product.barcodes.map(b=>b.value),
     packName:pack?.name??null,factor,quantity:line.quantity,baseQuantity:convertPack(line.quantity,factor),
     unitCost:line.unitCost??old?.unitCost.toFixed(4)??product.purchasePrice.toFixed(4)});
@@ -220,11 +225,11 @@ export class PurchasingService{
     else{
      if(doc.kind!=='RECEIPT'||doc.status!==(input.action==='receive'?'DRAFT':'PENDING')||!locationId)throw stateError();
      const order=await this.order(tx,businessId,doc.orderId,supplierId,locationId,doc.lines.map(l=>({productId:l.productId,plannedItemId:l.plannedItemId,baseQuantity:l.baseQuantity.toFixed(4)})),access);
-     // Consistent product ordering reduces lock contention between documents.
-     for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId))){
-      await postStock(tx,{businessId,locationId,productId:line.productId,delta:line.baseQuantity.toFixed(4),unitCost:line.unitCost.toFixed(4),type:'PURCHASE_RECEIPT',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes});
+     await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes},
+      doc.lines.map(line=>({productId:line.productId,sourceLineId:line.id,quantity:line.baseQuantity.toFixed(4),unitCost:line.unitCost.toFixed(4)})));
+     if(order)for(const line of doc.lines){
       if(line.plannedItemId)await tx.purchasePlanItem.update({where:{id:line.plannedItemId},data:{receivedQuantity:{increment:line.baseQuantity}}});
-      else if(order){const planned=order.lines.find(l=>l.productId===line.productId)!;await tx.purchaseLine.update({where:{id:planned.id},data:{receivedQuantity:{increment:line.baseQuantity}}});}
+      else{const planned=order.lines.find(l=>l.productId===line.productId)!;await tx.purchaseLine.update({where:{id:planned.id},data:{receivedQuantity:{increment:line.baseQuantity}}});}
      }
      if(order){
       const complete=order.locationId

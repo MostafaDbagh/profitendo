@@ -1,4 +1,4 @@
-import {addLayers,takeLayers,costOf,type CostSlice} from './fifo.js';
+import {addLayers,takeLayers,costOf,fifoLayerData,type CostSlice} from './fifo.js';
 import {currencyDigits} from '../sales/money.js';
 import { randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -38,6 +38,47 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
  }
  await tx.stockBalance.update({where:{id:balance.id},data:{onHand:quantity(next)}});
  return tx.stockMovement.create({data:{...data,quantity:delta,...(costLayers?{costLayers,costAmount}:{})}});
+}
+// Receipts have one positive line per product. Balances, movement history and
+// FIFO layers share the caller's serializable document-status transaction.
+export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:string;sourceId:string;reference:string;actorId:string;notes:string},
+ lines:{productId:string;sourceLineId:string;quantity:string;unitCost:string}[]){
+ const {businessId,locationId}=doc,type='PURCHASE_RECEIPT';
+ await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
+ const prior=await tx.stockMovement.findMany({where:{businessId,type,sourceLineId:{in:lines.map(l=>l.sourceLineId)}},
+  select:{sourceLineId:true,sourceId:true,locationId:true,productId:true,quantity:true}});
+ const posted=new Map(prior.map(m=>[m.sourceLineId,m]));
+ const pending=lines.filter(l=>{
+  if(scaled(l.quantity)<=0n)throw new ApiError(422,'INVALID_QUANTITY','Invalid receipt quantity');
+  const previous=posted.get(l.sourceLineId);
+  if(previous&&(previous.sourceId!==doc.sourceId||previous.locationId!==locationId||previous.productId!==l.productId||!previous.quantity.equals(l.quantity)))
+   throw new ApiError(409,'IDEMPOTENCY_CONFLICT','Posting key was used for different stock');
+  return !previous;
+ });
+ if(!pending.length)return;
+ const balances=pending.map(l=>({id:randomUUID(),product:l.productId,qty:l.quantity}));
+ const updated=await tx.$executeRaw`
+  INSERT INTO stock_balances (id,business_id,location_id,product_id,on_hand)
+  SELECT r.id,${businessId}::uuid,${locationId}::uuid,r.product,r.qty
+  FROM jsonb_to_recordset(${JSON.stringify(balances)}::jsonb) AS r(id uuid,product uuid,qty numeric)
+  ORDER BY r.product
+  ON CONFLICT (business_id,location_id,product_id) DO UPDATE
+  SET on_hand=stock_balances.on_hand+EXCLUDED.on_hand,updated_at=now()
+  WHERE stock_balances.on_hand+EXCLUDED.on_hand<=99999999999999.9999`;
+ if(updated!==balances.length)throw new ApiError(422,'QUANTITY_OVERFLOW','Quantity exceeds supported limit');
+ const business=await tx.business.findUniqueOrThrow({where:{id:businessId},select:{fifoStartedAt:true,baseCurrency:true}});
+ const acquiredAt=new Date().toISOString(),layers:ReturnType<typeof fifoLayerData>[]=[];
+ const digits=business.fifoStartedAt?currencyDigits(business.baseCurrency):undefined;
+ const moves=pending.map(({sourceLineId,productId,quantity,unitCost})=>{
+  const movement={...doc,type,sourceLineId,productId,quantity};
+  if(digits===undefined)return movement;
+  const slice={quantity,unitCost,originId:sourceLineId,acquiredAt};
+  const layer=fifoLayerData({businessId,locationId,productId},slice,digits);
+  layers.push(layer);
+  return {...movement,costLayers:[slice],costAmount:layer.totalCost};
+ });
+ if(layers.length)await tx.fifoLayer.createMany({data:layers});
+ await tx.stockMovement.createMany({data:moves});
 }
 export class InventoryService{
  constructor(readonly auth:AuthService){}

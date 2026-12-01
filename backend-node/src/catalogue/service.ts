@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { ReceiptMatchIndex, importCandidates } from './receipt-matches.js';
 import { validateReferences } from './references.js';
 import type { AuthService, AuthContext, Tx } from '../auth/service.js';
 import { requireBusiness } from '../businesses/access.js';
@@ -8,7 +9,7 @@ import type { ImportMatchKey, ProductInput, ProductPatch } from './contracts.js'
 import type { Prisma } from '../generated/prisma/client.js';
 type Row=Prisma.ProductGetPayload<{include:{barcodes:true}}>;
 const conflict=()=>new ApiError(409,'REVISION_CONFLICT','Reload before saving');
-function present(row:Row,cost:boolean){
+export function present(row:Row,cost:boolean){
   const {purchasePrice,sellingPrice,minimumStock,barcodes,...rest}=row;
   return {...rest,sellingPrice:sellingPrice.toFixed(4),minimumStock:minimumStock.toFixed(4),
     ...(cost?{purchasePrice:purchasePrice.toFixed(4)}:{}),barcodes:barcodes.map(b=>b.value).sort()};
@@ -31,22 +32,13 @@ export class CatalogueService {
   async importMatches(ctx:AuthContext,businessId:string,keys:ImportMatchKey[]){
     return this.auth.transaction(async tx=>{
       const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
-      const values=(kind:ImportMatchKey['kind'])=>keys.filter(key=>key.kind===kind).map(key=>key.value);
-      const codes=values('barcode');
-      const rows=await tx.product.findMany({where:{businessId,OR:[
-        {id:{in:values('id')}},
-        {sku:{in:[...values('sku'),...codes].map(code=>code.toUpperCase())}},
-        {active:true,name:{in:values('name'),mode:'insensitive'}},
-        {barcodes:{some:{value:{in:codes}}}},
-      ]},include:{barcodes:true}});
-      const matches=keys.map(({kind,value})=>{
-        const found=rows.filter(row=>{
-          if(kind==='id')return row.id===value;
-          if(kind==='name')return row.active&&row.name.toLowerCase()===value.toLowerCase();
-          return row.sku===value.toUpperCase()||(kind==='barcode'&&row.barcodes.some(b=>b.value===value));
-        });
-        if(found.length>1)return {ambiguous:true};
-        const row=found[0];
+      const rows=await importCandidates(tx,businessId,keys);
+      const byId=new Map(rows.map(row=>[row.id,row])),index=new ReceiptMatchIndex(rows);
+      const matches=keys.map(key=>{
+        const ids=index.find(key);
+        if(ids.size>1)return {ambiguous:true};
+        const [id]=ids;
+        const row=id?byId.get(id):undefined;
         return {product:row?.active?present(row,access.permissions['catalogue.cost']):null};
       });
       return {matches};

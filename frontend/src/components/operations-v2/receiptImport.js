@@ -108,6 +108,18 @@ export function classifyMatches(rows,existing,cost){
  });
 }
 
+// Leave room for the JSON envelope in the API's 100 KiB body limit.
+export function receiptBatches(entries,maxItems,payload){
+ const batches=[];let batch=[],bytes=0;
+ for(const entry of entries){
+  const size=JSON.stringify(payload(entry)).length*3+1;
+  if(batch.length&&(batch.length===maxItems||bytes+size>90000)){batches.push(batch);batch=[];bytes=0;}
+  batch.push(entry);bytes+=size;
+ }
+ if(batch.length)batches.push(batch);
+ return batches;
+}
+
 export async function inspectRows(rows,api,root,existing,cost,onProgress,onPartial){
  const result=new Array(rows.length),unique=new Map();
  let checked=0;
@@ -141,18 +153,26 @@ export async function inspectRows(rows,api,root,existing,cost,onProgress,onParti
    if(entry.key.value.length>160)resolve(entry,{error:true});
    else valid.push(entry);
   }
-  const batchSize=100,maxInFlight=4;
+  const batches=receiptBatches(valid,400,entry=>entry.key);
+  async function lookup(batch){
+   let matches;
+   try{
+    const response=await api(`${root}/products/import-matches`,{method:'POST',body:{keys:batch.map(entry=>entry.key)}});
+    if(Array.isArray(response.matches)&&response.matches.length===batch.length)matches=response.matches;
+   }catch(error){
+    // Older API instances accept up to 100 keys during a rolling deployment.
+    if(error.message==='VALIDATION_ERROR'&&batch.length>100){
+     for(let i=0;i<batch.length;i+=100)await lookup(batch.slice(i,i+100));
+     return;
+    }
+   }
+   batch.forEach((entry,i)=>resolve(entry,matches?.[i]||{error:true}));
+  }
   let next=0,prefix=0,lastPaint=-Infinity;
   async function matchBatches(){
-   while(next<valid.length){
-    const batch=valid.slice(next,next+batchSize);
-    next+=batch.length;
-    let matches;
-    try{
-     const response=await api(`${root}/products/import-matches`,{method:'POST',body:{keys:batch.map(entry=>entry.key)}});
-     if(Array.isArray(response.matches)&&response.matches.length===batch.length)matches=response.matches;
-    }catch{/* Only this batch needs a retry. */}
-    batch.forEach((entry,i)=>resolve(entry,matches?.[i]||{error:true}));
+   while(next<batches.length){
+    const batch=batches[next++];
+    await lookup(batch);
     // Only publish a contiguous prefix. Earlier CSV rows own duplicate matches.
     if(onPartial&&checked<rows.length&&result[prefix]&&performance.now()-lastPaint>=150){
      while(prefix<rows.length&&result[prefix])prefix++;
@@ -161,7 +181,7 @@ export async function inspectRows(rows,api,root,existing,cost,onProgress,onParti
     }
    }
   }
-  await Promise.all(Array.from({length:Math.min(maxInFlight,Math.ceil(valid.length/batchSize))},matchBatches));
+  await Promise.all(Array.from({length:Math.min(4,batches.length)},matchBatches));
  }
  return classifyMatches(result,existing,cost);
 }
