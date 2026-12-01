@@ -7,7 +7,7 @@ import type { AuthService } from '../auth/service.js';
 import { authHttp } from '../auth/http.js';
 import { ApiError, validateBody } from '../errors.js';
 import { CatalogueService } from './service.js';
-import { barcode, productSchema, patchSchema } from './contracts.js';
+import { barcode, productSchema, patchSchema, importMatchSchema } from './contracts.js';
 const createProductSchema=productSchema.extend({
   unit:productSchema.shape.unit.default('PIECE'),
   sku:productSchema.shape.sku.optional(),
@@ -29,6 +29,9 @@ export function catalogueRouter(auth:AuthService){
   router.get('/barcode',async(req,res)=>{
     const q=z.object({value:barcode}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid barcode');
     res.json(await service.get(ctx(res),bid(req),{barcode:q.data.value}));
+  });
+  router.post('/import-matches',validateBody(importMatchSchema),async(req,res)=>{
+    res.json(await service.importMatches(ctx(res),bid(req),req.body.keys));
   });
   const references=new ReferenceService(auth);
   router.get('/references',async(req,res)=>res.json(await references.list(ctx(res),bid(req))));

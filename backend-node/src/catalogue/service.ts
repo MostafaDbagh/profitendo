@@ -4,7 +4,7 @@ import type { AuthService, AuthContext, Tx } from '../auth/service.js';
 import { requireBusiness } from '../businesses/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
-import type { ProductInput, ProductPatch } from './contracts.js';
+import type { ImportMatchKey, ProductInput, ProductPatch } from './contracts.js';
 import type { Prisma } from '../generated/prisma/client.js';
 type Row=Prisma.ProductGetPayload<{include:{barcodes:true}}>;
 const conflict=()=>new ApiError(409,'REVISION_CONFLICT','Reload before saving');
@@ -26,6 +26,30 @@ export class CatalogueService {
         ...(query.search?{OR:[{name:{contains:query.search,mode:'insensitive'}},{sku:{contains:query.search,mode:'insensitive'}},{barcodes:{some:{value:query.search}}}]}:{})};
       const items=await tx.product.findMany({where,skip:(query.page-1)*25,take:25,orderBy:[{name:'asc'},{id:'asc'}],include:{barcodes:true}});
       return {page:query.page,pageSize:25,total:await tx.product.count({where}),currency:access.business.baseCurrency,items:items.map(row=>present(row,access.permissions['catalogue.cost']))};
+    });
+  }
+  async importMatches(ctx:AuthContext,businessId:string,keys:ImportMatchKey[]){
+    return this.auth.transaction(async tx=>{
+      const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
+      const values=(kind:ImportMatchKey['kind'])=>keys.filter(key=>key.kind===kind).map(key=>key.value);
+      const codes=values('barcode');
+      const rows=await tx.product.findMany({where:{businessId,OR:[
+        {id:{in:values('id')}},
+        {sku:{in:[...values('sku'),...codes].map(code=>code.toUpperCase())}},
+        {active:true,name:{in:values('name'),mode:'insensitive'}},
+        {barcodes:{some:{value:{in:codes}}}},
+      ]},include:{barcodes:true}});
+      const matches=keys.map(({kind,value})=>{
+        const found=rows.filter(row=>{
+          if(kind==='id')return row.id===value;
+          if(kind==='name')return row.active&&row.name.toLowerCase()===value.toLowerCase();
+          return row.sku===value.toUpperCase()||(kind==='barcode'&&row.barcodes.some(b=>b.value===value));
+        });
+        if(found.length>1)return {ambiguous:true};
+        const row=found[0];
+        return {product:row?.active?present(row,access.permissions['catalogue.cost']):null};
+      });
+      return {matches};
     });
   }
   async get(ctx:AuthContext,businessId:string,selector:{id:string}|{barcode:string}){

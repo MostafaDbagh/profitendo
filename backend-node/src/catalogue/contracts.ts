@@ -19,3 +19,8 @@ export const productSchema=z.object({...fields,
 export const patchSchema=z.object(fields).partial().extend({revision:z.number().int().nonnegative()}).strict().refine(value=>Object.keys(value).length>1);
 export type ProductInput=z.infer<typeof productSchema>;
 export type ProductPatch=z.infer<typeof patchSchema>;
+export const importMatchSchema=z.object({keys:z.array(z.discriminatedUnion('kind',[
+  z.object({kind:z.literal('id'),value:z.uuid()}),
+  z.object({kind:z.enum(['sku','barcode','name']),value:z.string().min(1).max(160)}),
+])).min(1).max(100)}).strict();
+export type ImportMatchKey=z.infer<typeof importMatchSchema>['keys'][number];

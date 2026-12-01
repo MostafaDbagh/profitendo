@@ -48,3 +48,25 @@ test('keeps the first item in a headerless file larger than 1 MB',()=>{
  const grid=readCsvGrid('001,2,'+'x'.repeat(1000001));
  expect(mappedRows(grid,['sku','quantity',''],false,false)).toEqual([{sku:'001',quantity:'2',sourceRow:1,skip:false}]);
 });
+
+test('a thousand CSV rows use ten catalogue requests and keep the first matching source row',async()=>{
+ const rows=Array.from({length:1000},(_,i)=>({name:'Item '+i,quantity:'2',sourceRow:i+2}));
+ rows[999].name=rows[0].name;
+ const api=jest.fn(async(path,{body:{keys}})=>{
+  expect(path).toBe('/b/products/import-matches');
+  expect(keys.length).toBeLessThanOrEqual(100);
+  return {matches:keys.map(({value})=>({product:{...product,id:value}}))};
+ });
+ const checked=await inspectRows(rows,api,'/b',[],true);
+ expect(api).toHaveBeenCalledTimes(10);
+ expect(checked.filter(r=>r.status==='READY')).toHaveLength(999);
+ expect(checked[999]).toMatchObject({sourceRow:1001,status:'DUPLICATE'});
+});
+
+test('a failed batch stays retryable and never becomes a missing or ready product',async()=>{
+ const rows=Array.from({length:101},(_,i)=>({name:'item '+i,quantity:'1'}));
+ const api=jest.fn().mockRejectedValueOnce(Error('NETWORK_ERROR')).mockResolvedValueOnce({matches:[{product}]});
+ const checked=await inspectRows(rows,api,'/b',[],true);
+ expect(checked.slice(0,100).every(r=>r.status==='LOOKUP')).toBe(true);
+ expect(checked[100].status).toBe('READY');expect(canApply(checked)).toBe(false);
+});

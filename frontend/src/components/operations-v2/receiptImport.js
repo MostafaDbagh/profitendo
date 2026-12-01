@@ -1,11 +1,12 @@
-export const importFields=['sku','barcode','name','unit','quantity','unitCost','sellingPrice'];
-export const fieldLabels={ar:['رمز الصنف','الباركود','اسم المنتج','الوحدة الأساسية','الكمية','تكلفة الوحدة','سعر البيع'],en:['SKU','Barcode','Product name','Base unit','Quantity','Unit cost','Selling price']};
+export const importFields=['sku','barcode','name','unit','quantity','unitCost','sellingPrice','invoice','supplier'];
+export const fieldLabels={ar:['رمز الصنف','الباركود','اسم المنتج','الوحدة الأساسية','الكمية','تكلفة الوحدة','سعر البيع','رقم الفاتورة','المورد'],en:['SKU','Barcode','Product name','Base unit','Quantity','Unit cost','Selling price','Invoice number','Supplier']};
 const normalize=value=>String(value??'').normalize('NFKC').replace(/[\u200e\u200f\u061c\ufeff\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').trim().toLowerCase().replace(/[\s_\-/]+/g,'');
-const aliases={sku:['sku','code','item code','product code','رمز الصنف','رمز المنتج','كود الصنف'],barcode:['barcode','باركود','الباركود'],name:['name','product','product name','item name','اسم المنتج','اسم الصنف','الصنف'],unit:['unit','uom','base unit','الوحدة','الوحدة الأساسية','وحدة القياس'],quantity:['quantity','qty','الكمية','كمية'],unitCost:['unit_cost','unit cost','cost','purchase price','تكلفة الوحدة','تكلفة الشراء','سعر الشراء','التكلفة'],sellingPrice:['selling price','sale price','سعر البيع']};
+const aliases={invoice:['invoice','invoice number','invoice no','رقم الفاتورة','رقم فاتورة المورد'],supplier:['supplier','supplier name','vendor','المورد','اسم المورد'],sku:['sku','code','item code','product code','رمز الصنف','رمز المنتج','كود الصنف'],barcode:['barcode','باركود','الباركود'],name:['name','product','product name','item name','اسم المنتج','اسم الصنف','الصنف'],unit:['unit','uom','base unit','الوحدة','الوحدة الأساسية','وحدة القياس'],quantity:['quantity','qty','الكمية','كمية'],unitCost:['unit_cost','unit cost','cost','purchase price','تكلفة الوحدة','تكلفة الشراء','سعر الشراء','التكلفة'],sellingPrice:['selling price','sale price','سعر البيع']};
 export const detectMapping=headers=>headers.map(header=>importFields.find(key=>aliases[key].some(alias=>normalize(alias)===normalize(header)))||'');
 export function readCsvGrid(text){
  const source=text.replace(/^\uFEFF/,'');
- const first=source.split(/\r?\n/)[0];let quoted=false;const counts={',':0,';':0,'\t':0};
+ const endOfLine=source.search(/[\r\n]/);
+ const first=endOfLine===-1?source:source.slice(0,endOfLine);let quoted=false;const counts={',':0,';':0,'\t':0};
  for(let i=0;i<first.length;i++){if(first[i]==='"')quoted=!quoted;else if(!quoted&&first[i] in counts)counts[first[i]]++;}
  const delimiter=Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0];
  const rows=[];let row=[],cell='',closed=false;quoted=false;
@@ -28,7 +29,12 @@ export function readCsvGrid(text){
 export function mappedRows(grid,mapping,cost,hasHeaders=true){
  const keys=mapping.filter(Boolean);
  if(new Set(keys).size!==keys.length||!keys.includes('quantity')||!keys.some(k=>['sku','barcode','name'].includes(k))||(!cost&&keys.some(k=>['unitCost','sellingPrice'].includes(k))))throw Error('MAPPING');
- return grid.slice(hasHeaders?1:0).map((values,index)=>({...Object.fromEntries(mapping.flatMap((key,i)=>key?[[key,String(values[i]??'').trim()]]:[])),sourceRow:index+(hasHeaders?2:1),skip:false}));
+ const columns=mapping.map((key,index)=>({key,index})).filter(column=>column.key);
+ return grid.slice(hasHeaders?1:0).map((values,index)=>{
+  const row={sourceRow:index+(hasHeaders?2:1),skip:false};
+  for(const column of columns)row[column.key]=String(values[column.index]??'').trim();
+  return row;
+ });
 }
 export function decimal(value){return String(value??'').trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<='٩'?0x660:0x6f0))).replace(/٫/g,'.');}
 export function rowIssue(row,cost){
@@ -59,24 +65,82 @@ export async function matchRow(row,api,root){
  }
  throw Error('AMBIGUOUS');
 }
-export async function inspectRows(rows,api,root,existing,cost,onProgress){
- const seen=new Set(),result=[];
- for(const row of rows){
-  onProgress?.(result.length);
-  if(row.skip){result.push({...row,status:'SKIPPED'});continue;}
-  const issue=rowIssue(row,cost);if(issue){result.push({...row,status:issue});continue;}
-  try{
-   const product=await matchRow(row,api,root);
-   if(!product||product.active===false){result.push({...row,status:'MISSING'});continue;}
-   if(row.unit&&unitCode(row.unit)!==product.unit){result.push({...row,product,status:'UNIT'});continue;}
-   if(seen.has(product.id)){result.push({...row,product,status:'DUPLICATE'});continue;}seen.add(product.id);
-   const prior=existing.find(line=>line.productId===product.id);
-   const quantity=decimal(row.quantity),unitCost=cost?decimal(row.unitCost||product.purchasePrice||''):'';
-   const status=prior?(same(prior.quantity,quantity)&&(!cost||same(prior.unitCost,unitCost))?'EXISTS':'CONFLICT'):(cost&&!unitCost?'COST':'READY');
-   result.push({...row,sku:row.sku||product.sku,name:row.name||product.name,unit:row.unit||product.unit,product,quantity,unitCost,status});
-  }catch(error){result.push({...row,status:error.message==='AMBIGUOUS'?'AMBIGUOUS':'LOOKUP'});}
- }
- return result;
+function lookupKey(row){
+ const id=row.product?.id||row.product?.product?.id;
+ if(id)return {kind:'id',value:id};
+ if(row.sku)return {kind:'sku',value:row.sku.toUpperCase()};
+ if(row.barcode)return {kind:'barcode',value:row.barcode};
+ return {kind:'name',value:row.name.trim().toLowerCase()};
 }
-export const readyLines=rows=>rows.filter(row=>row.status==='READY').map(row=>({productId:row.product.id,sku:row.product.sku,name:row.product.name,unit:row.product.unit,quantity:row.quantity,unitCost:row.unitCost}));
-export const canApply=rows=>rows.length>0&&rows.every(row=>['READY','SKIPPED','EXISTS'].includes(row.status));
+
+// Apply duplicate rules in file order, independently of network completion order.
+export function classifyMatches(rows,existing,cost){
+ const seen=new Set(),priorById=new Map(existing.map(line=>[line.productId,line]));
+ return rows.map(row=>{
+  if(row.skip||!row.product)return row;
+  const missingCost=row.status==='COST'&&!rowIssue(row,cost)&&(!row.unit||unitCode(row.unit)===row.product.unit);
+  if(!missingCost&&!['MATCHED','READY','EXISTS','CONFLICT','DUPLICATE'].includes(row.status))return row;
+  const product=row.product,quantity=decimal(row.quantity),unitCost=cost?decimal(row.unitCost||product.purchasePrice||''):'';
+  const prior=priorById.get(product.id);
+  let status;
+  if(seen.has(product.id))status='DUPLICATE';
+  else if(prior)status=same(prior.quantity,quantity)&&(!cost||same(prior.unitCost,unitCost))?'EXISTS':'CONFLICT';
+  else status=cost&&!unitCost?'COST':'READY';
+  seen.add(product.id);
+  return {...row,sku:row.sku||product.sku,name:row.name||product.name,unit:row.unit||product.unit,quantity,unitCost,status};
+ });
+}
+
+export async function inspectRows(rows,api,root,existing,cost,onProgress,onPartial){
+ const result=new Array(rows.length),unique=new Map();
+ let checked=0;
+ rows.forEach((row,index)=>{
+  const issue=row.skip?'SKIPPED':rowIssue(row,cost);
+  if(issue){result[index]={...row,status:issue};checked++;return;}
+  const key=lookupKey(row),token=JSON.stringify(key);
+  if(!unique.has(token))unique.set(token,{key,row,indices:[]});
+  unique.get(token).indices.push(index);
+ });
+ onProgress?.(checked);
+ function resolve(entry,match){
+  for(const index of entry.indices){
+   const row=rows[index],product=match.product;
+   const status=match.error?'LOOKUP':match.ambiguous?'AMBIGUOUS':!product||product.active===false?'MISSING':
+    row.unit&&unitCode(row.unit)!==product.unit?'UNIT':'MATCHED';
+   result[index]={...row,product:product||row.product||null,status};
+  }
+  checked+=entry.indices.length;
+  onProgress?.(checked);
+ }
+ const entries=[...unique.values()];
+ if(entries.length<=8){
+  await Promise.all(entries.map(async entry=>{
+   try{resolve(entry,{product:await matchRow(entry.row,api,root)});}
+   catch(e){resolve(entry,e.message==='AMBIGUOUS'?{ambiguous:true}:{error:true});}
+  }));
+ }else{
+  const valid=[];
+  for(const entry of entries){
+   if(entry.key.value.length>160)resolve(entry,{error:true});
+   else valid.push(entry);
+  }
+  let prefix=0,lastPaint=-Infinity;
+  for(let start=0;start<valid.length;start+=100){
+   const batch=valid.slice(start,start+100);
+   let matches;
+   try{
+    const response=await api(`${root}/products/import-matches`,{method:'POST',body:{keys:batch.map(entry=>entry.key)}});
+    if(Array.isArray(response.matches)&&response.matches.length===batch.length)matches=response.matches;
+   }catch{/* Mark this batch retryable while retaining the rest of the preview. */}
+   batch.forEach((entry,i)=>resolve(entry,matches?.[i]||{error:true}));
+   if(onPartial&&start+100<valid.length&&performance.now()-lastPaint>=150){
+    while(prefix<rows.length&&result[prefix])prefix++;
+    onPartial(classifyMatches(result.slice(0,prefix),existing,cost),checked);
+    lastPaint=performance.now();
+   }
+  }
+ }
+ return classifyMatches(result,existing,cost);
+}
+export const readyLines=rows=>rows.filter(row=>!row.skip&&row.status==='READY').map(row=>({productId:row.product.id,sku:row.product.sku,name:row.product.name,unit:row.product.unit,quantity:row.quantity,unitCost:row.unitCost}));
+export const canApply=rows=>rows.some(row=>!row.skip)&&rows.every(row=>row.skip||['READY','EXISTS'].includes(row.status));

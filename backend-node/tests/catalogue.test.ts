@@ -211,3 +211,16 @@ it('creates one product for simultaneous and later retries, preserving distinct 
  expect(independent.status).toBe(201);
  expect(independent.body.id).not.toBe(id);
 });
+
+it('batch matches only active tenant products, preserves barcode zeros and redacts costs',async()=>{
+ const first=await write('',{...input('BATCH-01',['000711']),name:'Batch lookup'});
+ await write('',{...input('BATCH-02',['000712']),name:'Batch lookup'});
+ const keys=[{kind:'name',value:'batch LOOKUP'},{kind:'sku',value:'batch-01'},{kind:'barcode',value:'000711'},{kind:'barcode',value:'711'},{kind:'id',value:first.body.id}];
+ const response=await write('/import-matches',{keys},staff);
+ expect(response.status).toBe(200);
+ expect(response.body.matches).toMatchObject([{ambiguous:true},{product:{id:first.body.id}},{product:{id:first.body.id}},{product:null},{product:{id:first.body.id}}]);
+ expect(response.text).not.toContain('purchasePrice');
+ expect((await write('/import-matches',{keys},foreign,'post',other)).body.matches).toEqual(keys.map(()=>({product:null})));
+ await write('/'+first.body.id,{revision:0,active:false},owner,'patch');
+ expect((await write('/import-matches',{keys})).body.matches.slice(1)).toEqual(keys.slice(1).map(()=>({product:null})));
+});
