@@ -84,7 +84,9 @@ for(const lang of ['en','ar'])test(`auto-add creates a product from the row with
  await click(lang==='ar'?'إضافة تلقائية':'Auto-add');
  expect(api.mock.calls.filter(([,o])=>o?.method==='POST')).toEqual([['/businesses/b/products',{method:'POST',body:{sku:'NEW',name:'New milk',unit:'LITRE',purchasePrice:'450',sellingPrice:'600',barcodes:['00123'],minimumStock:'0',active:true}}]]);
  expect(onImport).not.toHaveBeenCalled();
- expect(host.querySelector('[data-import-row] td:nth-child(6)').textContent).toBe(lang==='ar'?'تمت اضافة المنتج بنجاح':'Product added successfully');
+ const statusCell=host.querySelector('[data-import-row] td:nth-child(6)');
+ expect(statusCell.querySelector('span[title]').textContent).toBe(lang==='ar'?'تمت اضافة المنتج بنجاح':'Product added successfully');
+ expect(statusCell.querySelector('button').textContent).toBe(lang==='ar'?'استبعاد':'Exclude');
 });
 test('auto-add rechecks products and avoids creating a duplicate',async()=>{
  let exists=false;const api=jest.fn(async()=>{if(exists)return {product};throw Error('PRODUCT_NOT_FOUND');});

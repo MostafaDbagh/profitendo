@@ -315,16 +315,18 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
        <td className="px-3 py-2"><bdi>{row.invoice||'—'}</bdi></td><td className="px-3 py-2"><bdi>{row.supplier||'—'}</bdi></td>
        <td className="min-w-36 px-3 py-2 font-medium"><bdi>{title}</bdi>{sourceSku&&sourceSku!==title&&<bdi dir="ltr" className="block text-xs text-slate-500">{sourceSku}</bdi>}</td>
        <td className="px-3 py-2 tabular-nums"><bdi>{row.quantity||'—'}</bdi></td>
-       <td className="px-3 py-2"><span title={status} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${problem?'border-red-200 bg-red-50 text-red-700':'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-        <StatusIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/>{pill}</span></td>
-       <td className="px-3 py-2"><div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-emerald-800">
+       <td className="px-3 py-2"><div className="flex items-center gap-2 whitespace-nowrap">
+        <span title={status} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${problem?'border-red-200 bg-red-50 text-red-700':'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+         <StatusIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/>{pill}</span>
+        <button type="button" disabled={rowBusy} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50" aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>excludeRows([index])}>{ar?'استبعاد':'Exclude'}</button>
+       </div></td>
+       <td className="px-3 py-2"><div className="flex items-center gap-3 whitespace-nowrap text-xs font-semibold text-emerald-800">
         <button type="button" disabled={rowBusy} aria-expanded={editing===index} aria-label={`${ar?'تعديل السطر':'Edit row'} ${row.sourceRow}`} onClick={()=>setEditing(editing===index?null:index)}>{ar?'تعديل':'Edit'}</button>
         {changesFor(row)&&<button type="button" disabled={rowBusy} onClick={()=>updateRow(index)}>{ar?'تحديث المنتج':'Update product'}</button>}
         {['MISSING','AMBIGUOUS'].includes(row.status)&&(canCreate&&row.status==='MISSING'?<>
          <button type="button" disabled={rowBusy} onClick={()=>autoAdd(index)}>{adding.has(index)&&<Loader2 aria-hidden="true" className="inline h-3 w-3 motion-safe:animate-spin"/>}{ar?'إضافة تلقائية':'Auto-add'}</button>
          <button type="button" disabled={rowBusy} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>
         </>:<button type="button" disabled={rowBusy} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>)}
-        <button type="button" disabled={rowBusy} className="text-red-700" aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>excludeRows([index])}>{ar?'استبعاد':'Exclude'}</button>
        </div></td>
       </tr>{editing===index&&<tr><td colSpan={7} className="bg-slate-50 p-3">
        <div className="grid grid-cols-3 gap-2">{reviewFields.map(key=><label key={key} className="text-xs">{label(key)}
