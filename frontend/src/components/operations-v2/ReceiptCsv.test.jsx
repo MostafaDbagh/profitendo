@@ -11,6 +11,12 @@ Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 
 let host,root;
 const product={id:'p',sku:'001',name:'Milk',unit:'LITRE',purchasePrice:'3',active:true};
 const button=label=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
+// jsdom has no layout. Supply a viewport and row heights for the virtual table.
+beforeEach(()=>{
+ jest.spyOn(Element.prototype,'clientHeight','get').mockReturnValue(392);
+ jest.spyOn(HTMLElement.prototype,'offsetHeight','get').mockReturnValue(49);
+});
+afterEach(()=>jest.restoreAllMocks());
 beforeEach(()=>{jest.clearAllMocks();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 function render(props={}){const api=jest.fn(async path=>({product}));const onImport=jest.fn();act(()=>root.render(<ReceiptCsv api={api} onImport={onImport} onBusy={()=>{}} lang="en" c={key=>key} root="/businesses/b" cost lines={[]} {...props}/>));return {api,onImport};}
@@ -238,7 +244,7 @@ test('scattered issues open together and ignoring ready rows preserves the issue
 test.each(['en','ar'])('horizontal review slider stays synchronized in %s',async lang=>{
  let measure;
  const original=global.ResizeObserver;
- global.ResizeObserver=class {constructor(callback){measure=callback;}observe(){}disconnect(){}};
+ global.ResizeObserver=class {constructor(callback){this.callback=callback;}observe(el){if(el.tagName==='TABLE')measure=this.callback;}unobserve(){}disconnect(){}};
  try{
   render({lang});await upload('sku,quantity\n001,1');await click(lang==='ar'?'معاينة الأصناف':'Preview items');
   const viewport=host.querySelector('[role="region"]');
@@ -305,14 +311,19 @@ test('shows the first batch in the table while later matches are pending',async(
  render({api,postStock:jest.fn()});
  const file='sku,qty\n'+Array.from({length:401},(_,i)=>'SKU-'+i+',1').join('\n');
  await upload(file);await click('Preview items');await act(async()=>{await secondBatch;});
- expect(host.querySelectorAll('[data-import-row]')).toHaveLength(50);
+ expect(host.querySelectorAll('[data-import-row]').length).toBeLessThan(50);
  expect(host.querySelector('progress').value).toBe(400);
  expect(button('Confirm import and receive stock')).toBeUndefined();
  expect(host.querySelector('[aria-label="Exclude row 2"]').disabled).toBe(true);
  await act(async()=>finish());
  expect(button('Confirm import and receive stock').disabled).toBe(false);
- for(let i=0;i<8;i++)await click('Next');
- expect(host.querySelector('[data-import-row]').dataset.importRow).toBe('402');
+ expect(button('Next')).toBeUndefined();
+ const viewport=host.querySelector('[aria-label="Item review table"]');
+ act(()=>{viewport.scrollTop=401*49-392;viewport.dispatchEvent(new Event('scroll'));});
+ expect(host.querySelector('[data-import-row="402"]')).toBeTruthy();
+ expect(host.querySelectorAll('[data-import-row]').length).toBeLessThan(50);
+ act(()=>{viewport.scrollTop=0;viewport.dispatchEvent(new Event('scroll'));});
+ expect(host.querySelector('[data-import-row="2"]')).toBeTruthy();
 });
 
 test('excluding the first occurrence promotes the next duplicate and undo restores file order',async()=>{

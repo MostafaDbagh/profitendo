@@ -14,7 +14,7 @@ let host,root,api,done;
 const product={id:'product',productId:'product',name:'Milk',sku:'MILK',unit:'PIECE',baseQuantity:'1',quantity:'1',unitCost:'3',purchasePrice:'3'};
 const doc={id:'receipt',revision:0,locationId:'shop',locationName:'Shop',supplierId:'supplier',supplierName:'Supplier',documentDate:'2026-11-23',lines:[product]};
 beforeEach(()=>{Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 'test-uuid'}});host=document.createElement('div');document.body.append(host);root=createRoot(host);api=jest.fn(async()=>doc);done=jest.fn();});
-afterEach(()=>{act(()=>root.unmount());host.remove();});
+afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function render(lang='en',permissions={},editorProps={}){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><DocumentEditor context={{business:{id:'business',baseCurrency:'USD'},permissions:{'catalogue.cost':true,'receiving.confirm':true,...permissions}}} api={api} c={key=>operationsCopy[lang][key]||key} lang={lang} kind="RECEIPT" document={doc} close={()=>{}} done={done} {...editorProps}/></LanguageProvider>));}
 function fill(input,value){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}
 const button=label=>[...host.querySelectorAll('button')].find(el=>el.textContent===label);
@@ -114,6 +114,8 @@ test('receipt can be reviewed without a supplier and labels it optional',async()
  expect(api).toHaveBeenCalledTimes(1);expect(done).toHaveBeenCalled();
 });
 test.each(['en','ar'])('CSV recovery uses the real product form and preserves purchase rows (%s)',async lang=>{
+ jest.spyOn(Element.prototype,'clientHeight','get').mockReturnValue(392);
+ jest.spyOn(HTMLElement.prototype,'offsetHeight','get').mockReturnValue(49);
  let created=false;
  const added={id:'new-product',sku:'SAFI',name:'Safi milk',unit:'LITRE',purchasePrice:'100',active:true};
  api.mockImplementation(async(path,options)=>{

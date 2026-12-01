@@ -1,4 +1,4 @@
-import {Fragment,useId,useMemo,useRef,useState} from 'react';
+import {useId,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,ChevronDown,Copy,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
@@ -54,7 +54,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const [preview,setPreview]=useState(null);
  const rows=preview?.rows??verifiedRows;
  const [selectedGroup,setSelectedGroup]=useState(null);
- const [reviewPage,setReviewPage]=useState(1),[editing,setEditing]=useState(null);
+ const [editing,setEditing]=useState(null);
  const editorId=useId();
  const classifiedRows=preview ? preview.matches??[] : verifiedRows;
  const groups={issues:[],duplicates:[],ready:[]};
@@ -68,11 +68,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const excluded=classifiedRows.filter(row=>row.skip);
  const missing=groups.issues.filter(index=>classifiedRows[index].status==='MISSING');
  const group=groups[selectedGroup]?.length?selectedGroup:Object.keys(groups).find(key=>groups[key].length);
- const pageSize=50,groupRows=groups[group]||[];
- const rowCount=preview?rows.length:groupRows.length;
- const pageCount=Math.max(1,Math.ceil(rowCount/pageSize)),page=Math.min(reviewPage,pageCount);
- const start=(page-1)*pageSize;
- const visibleRows=preview?Array.from({length:Math.min(pageSize,rowCount-start)},(_,i)=>start+i):groupRows.slice(start,start+pageSize);
+ const previewIndices=useMemo(()=>Array.from({length:rows.length},(_,i)=>i),[rows.length]);
+ const reviewIndices=preview?previewIndices:(groups[group]||[]);
  const labels=ar?{issues:'تحتاج إلى مراجعة',ready:'جاهزة',duplicates:'مكررة'}:{issues:'Needs review',ready:'Ready',duplicates:'Duplicates'};
  const [mode,setMode]=useState('skip');
  const canUpdate=Boolean(context?.permissions['catalogue.edit']);
@@ -90,7 +87,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
   if(disabled||lock.current)return;lock.current=true;setBusy(true);onBusy(true);setError('');setNotice('');
   try{await action();}catch(e){setError(text(e.message));}finally{lock.current=false;setBusy(false);onBusy(false);}
  }
- function reset(){setEditing(null);setReviewPage(1);setSelectedGroup(null);setImportKey(crypto.randomUUID());setMode('skip');setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
+ function reset(){setEditing(null);setSelectedGroup(null);setImportKey(crypto.randomUUID());setMode('skip');setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
  async function upload(event){
   const selected=event.target.files?.[0];event.target.value='';if(!selected)return;
   await run(async()=>{
@@ -140,7 +137,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  function undoExclusions(){
   setRows(previous=>classifyMatches(previous.map(row=>row.skip?
    {...row,skip:false,excludedReason:null,status:row.beforeExclusion??null}:row),lines,cost));
-  setSelectedGroup('issues');setReviewPage(1);
+  setSelectedGroup('issues');
  }
  function edit(index,key,value){setSelectedGroup('issues');setRows(previous=>previous.map((row,i)=>i===index?{...row,[key]:value,status:null,...(['sku','barcode','name'].includes(key)?{product:null}:{})}:row));}
  async function verifyRows(){
@@ -332,7 +329,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
        const tone={ready:'bg-emerald-50 text-emerald-800',duplicates:'bg-amber-50 text-amber-800',issues:'bg-red-50 text-red-800'}[key];
        return <button key={key} type="button" aria-pressed={!preview&&key===group} disabled={Boolean(preview)||!groups[key].length}
         className={`rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-current focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 ${tone}`}
-        onClick={()=>{setSelectedGroup(key);setReviewPage(1);setEditing(null);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>;
+        onClick={()=>{setSelectedGroup(key);setEditing(null);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>;
       })}
      </div>
      {!preview&&group!=='ready'&&allIssues.length>1&&<button type="button" disabled={disabled||busy||adding.size>0}
@@ -352,11 +349,9 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
      </ul>
     </section>}
     {!preview&&group==='issues'&&canCreate&&missing.length>1&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={addAllMissing}>{ar?'إضافة كل المنتجات غير الموجودة':'Auto-add all missing products'} ({missing.length.toLocaleString(lang)})</button>}
-    <ReceiptTableScroll ar={ar}><table className="w-full min-w-[800px] text-start text-sm">
-     <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600"><tr>
-      {[ar?'صف':'Row',label('invoice'),label('supplier'),ar?'المنتج / SKU':'Product / SKU',label('quantity'),ar?'الحالة':'Status',ar?'الإجراءات':'Actions'].map(title=><th key={title} scope="col" className="px-3 py-2 text-start font-semibold">{title}</th>)}
-     </tr></thead>
-     <tbody>{visibleRows.map(index=>{
+    <ReceiptTableScroll ar={ar} indices={reviewIndices} filter={preview?'preview':group} editing={editing}
+     headings={[ar?'صف':'Row',label('invoice'),label('supplier'),ar?'المنتج / SKU':'Product / SKU',label('quantity'),ar?'الحالة':'Status',ar?'الإجراءات':'Actions']}>
+     {(index,rowNumber)=>{
       const row=preview?.matches?.[index]??rows[index],rowBusy=busy||adding.has(index)||disabled;
       const pending=Boolean(preview&&!row.status);
       const duplicate=row.status==='DUPLICATE';
@@ -372,7 +367,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       const pill=problem&&exclusionReasons[row.status]?exclusionReasons[row.status][ar?0:1]:status;
       const expanded=editing===index;
       const editLabel=expanded?(ar?'إخفاء التفاصيل':'Hide details'):(ar?'تعديل الصنف':'Edit item');
-      return <Fragment key={row.sourceRow}><tr aria-busy={pending||adding.has(index)} data-import-row={row.sourceRow} className="border-t border-slate-200">
+      return <><tr aria-rowindex={rowNumber} aria-busy={pending||adding.has(index)} data-import-row={row.sourceRow} className="border-t border-slate-200">
        <td className="px-3 py-2"><label className="flex items-center gap-2 tabular-nums"><input type="checkbox" checked disabled={rowBusy} onChange={()=>excludeRows([index])} aria-label={`${ar?'تضمين السطر':'Include row'} ${row.sourceRow}`}/>{row.sourceRow}</label></td>
        <td className="px-3 py-2"><bdi>{row.invoice||'—'}</bdi></td><td className="px-3 py-2"><bdi>{row.supplier||'—'}</bdi></td>
        <td className="min-w-36 px-3 py-2 font-medium"><bdi>{title}</bdi>{sourceSku&&sourceSku!==title&&<bdi dir="ltr" className="block text-xs text-slate-500">{sourceSku}</bdi>}</td>
@@ -394,18 +389,13 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
          <button type="button" disabled={rowBusy} onClick={()=>{setActive(index);setCreating(true);}}>{ar?'إضافة المنتج':'Add product'}</button>
         </>:<button type="button" disabled={rowBusy} onClick={()=>setActive(index)}>{ar?'اختيار منتج':'Choose product'}</button>)}
        </div></td>
-      </tr>{expanded&&<tr id={editorId}><td colSpan={7} className="bg-slate-50 p-3">
+      </tr>{expanded&&<tr aria-rowindex={rowNumber+1} id={editorId}><td colSpan={7} className="bg-slate-50 p-3">
        <div className="grid grid-cols-3 gap-2">{reviewFields.map(key=><label key={key} className="text-xs">{label(key)}
         <input aria-label={`${label(key)} ${row.sourceRow}`} className={inputClass} value={row[key]||''} disabled={rowBusy} maxLength={key==='name'?160:128}
          onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></label>)}</div>
        <p className="mt-2 text-xs text-slate-600">{status}</p>
-      </td></tr>}</Fragment>;
-     })}</tbody></table></ReceiptTableScroll>
-    {pageCount>1&&<nav aria-label={ar?'صفحات الأصناف':'Item pages'} className="flex items-center justify-between gap-2 text-sm">
-     <button type="button" className={buttonClass} disabled={page===1} onClick={()=>{setReviewPage(page-1);setActive(null);setEditing(null);}}>{ar?'السابق':'Previous'}</button>
-     <bdi>{page} / {pageCount}</bdi>
-     <button type="button" className={buttonClass} disabled={page===pageCount} onClick={()=>{setReviewPage(page+1);setActive(null);setEditing(null);}}>{ar?'التالي':'Next'}</button>
-    </nav>}
+      </td></tr>}</>;
+     }}</ReceiptTableScroll>
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
 
    </>}
