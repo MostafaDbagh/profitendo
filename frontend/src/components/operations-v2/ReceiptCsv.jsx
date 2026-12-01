@@ -44,6 +44,11 @@ const exclusionReasons={
  LOOKUP:['تعذّر التحقق من المنتج','Product lookup failed'],
  MANUAL:['استبعاد يدوي','Manually excluded']
 };
+const groupTones={
+ ready:'bg-emerald-50 text-emerald-800',
+ duplicates:'bg-amber-50 text-amber-800',
+ issues:'bg-red-50 text-red-800'
+};
 export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c,renderToolbar}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
@@ -58,18 +63,18 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const editorId=useId();
  const classifiedRows=preview ? preview.matches??[] : verifiedRows;
  const groups={issues:[],duplicates:[],ready:[]};
- const allIssues=[];
  classifiedRows.forEach((row,index)=>{
   if(row.skip)return;
   const key=['READY','EXISTS'].includes(row.status)?'ready':row.status==='DUPLICATE'?'duplicates':'issues';
   groups[key].push(index);
-  if(key!=='ready')allIssues.push(index);
  });
  const excluded=classifiedRows.filter(row=>row.skip);
  const missing=groups.issues.filter(index=>classifiedRows[index].status==='MISSING');
  const group=groups[selectedGroup]?.length?selectedGroup:Object.keys(groups).find(key=>groups[key].length);
  const previewIndices=useMemo(()=>Array.from({length:rows.length},(_,i)=>i),[rows.length]);
  const reviewIndices=preview?previewIndices:(groups[group]||[]);
+ const duplicateGroup=group==='duplicates';
+ const showBulkExclude=!preview&&(duplicateGroup||(group==='issues'&&reviewIndices.length>1));
  const labels=ar?{issues:'تحتاج إلى مراجعة',ready:'جاهزة',duplicates:'مكررة'}:{issues:'Needs review',ready:'Ready',duplicates:'Duplicates'};
  const [mode,setMode]=useState('skip');
  const canUpdate=Boolean(context?.permissions['catalogue.edit']);
@@ -326,15 +331,17 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
      <h3 className="text-sm font-semibold text-slate-900">{ar?'مراجعة الأصناف':'Review items'} ({rows.length.toLocaleString(lang)})</h3>
      <div role="group" aria-label={ar?'تصفية أصناف الملف':'Filter import rows'} aria-live={preview?'off':'polite'} aria-atomic="true" className="order-last flex basis-full flex-wrap items-center gap-2 sm:order-none sm:basis-auto">
       {['ready','duplicates','issues'].map(key=>{
-       const tone={ready:'bg-emerald-50 text-emerald-800',duplicates:'bg-amber-50 text-amber-800',issues:'bg-red-50 text-red-800'}[key];
        return <button key={key} type="button" aria-pressed={!preview&&key===group} disabled={Boolean(preview)||!groups[key].length}
-        className={`rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-current focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 ${tone}`}
+        className={`rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-current focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 ${groupTones[key]}`}
         onClick={()=>{setSelectedGroup(key);setEditing(null);setActive(null);}}>{labels[key]} ({groups[key].length.toLocaleString(lang)})</button>;
       })}
      </div>
-     {!preview&&group!=='ready'&&allIssues.length>1&&<button type="button" disabled={disabled||busy||adding.size>0}
-      className="ms-auto inline-flex min-h-8 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold text-red-700 underline decoration-red-300 underline-offset-4 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50"
-      onClick={()=>excludeRows(allIssues)}>{ar?'استبعاد غير الجاهزة':'Exclude non-ready'} ({allIssues.length.toLocaleString(lang)})</button>}
+     {showBulkExclude&&<button type="button" disabled={disabled||busy||adding.size>0} onClick={()=>excludeRows(reviewIndices)}
+      className={`ms-auto inline-flex min-h-8 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 ${duplicateGroup
+       ? `${groupTones.duplicates} border border-current hover:bg-amber-100 focus-visible:ring-amber-800`
+       : 'text-red-700 underline decoration-red-300 underline-offset-4 hover:bg-red-50 focus-visible:ring-red-600'}`}>
+      {duplicateGroup?(ar?'استبعاد العناصر المكررة':'Exclude duplicate items'):(ar?'استبعاد صفوف المراجعة':'Exclude rows needing review')} ({reviewIndices.length.toLocaleString(lang)})
+     </button>}
     </div>
     {excluded.length>0&&<section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white text-sm">
      <div className="flex items-center justify-between gap-1 border-b border-slate-200 bg-slate-50 px-2 py-1 sm:px-3">
@@ -402,7 +409,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    <div className="flex items-center gap-2">
     {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
     {!preview&&canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{postStock?(ar?'تأكيد الاستيراد وإضافة المخزون':'Confirm import and receive stock'):(ar?'تأكيد الاستيراد':'Confirm import')}</button>}
-    {!preview&&allIssues.length>0&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
+    {!preview&&(groups.issues.length>0||groups.duplicates.length>0)&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
     <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
    </div>
    </div>}

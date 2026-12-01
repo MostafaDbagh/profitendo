@@ -280,14 +280,14 @@ test('bulk adding repeated names shows duplicate rows before confirmation',async
  expect(api.mock.calls.filter(([,opts])=>opts?.method==='POST')).toHaveLength(1);
 });
 
-test('bulk exclusion immediately enables stock confirmation with only the included quantities',async()=>{
+test('bulk exclusion targets the selected group and confirms only the included quantities',async()=>{
  const postStock=jest.fn(),api=jest.fn(async()=>({product}));
  render({api,postStock});
- await upload('sku,qty,invoice number,supplier\n001,2,INV-29,North shop\n001,3,INV-30,South shop\n001,0,INV-31,South shop');
+ await upload('sku,qty,invoice number,supplier\n001,2,INV-29,North shop\n001,3,INV-30,South shop\n001,0,INV-31,South shop\n001,-1,INV-32,South shop');
  await click('Preview items');
- expect(host.querySelectorAll('[data-import-row]')).toHaveLength(1);
+ expect(host.querySelectorAll('[data-import-row]')).toHaveLength(2);
  expect(host.querySelector('[data-import-row="4"]').textContent).toContain('Invalid quantity');
- expect(button('Needs review (1)').getAttribute('aria-pressed')).toBe('true');
+ expect(button('Needs review (2)').getAttribute('aria-pressed')).toBe('true');
  expect(button('Ready (1)')).toBeDefined();
  await click('Duplicates (1)');
  const detail=host.querySelector('[data-import-row="3"]');
@@ -295,7 +295,14 @@ test('bulk exclusion immediately enables stock confirmation with only the includ
  expect(host.querySelectorAll('[data-import-row]')).toHaveLength(1);
  expect(detail.textContent).toContain('INV-30');expect(detail.textContent).toContain('South shop');
  const reads=api.mock.calls.length;
- await click('Exclude non-ready (2)');
+ await click('Exclude duplicate items (1)');
+ const excluded=host.querySelectorAll('ul[aria-label="Excluded items"] li');
+ expect(excluded).toHaveLength(1);
+ expect(excluded[0].textContent).toContain('Row 3 · Duplicate product in file');
+ expect(button('Duplicates (0)').disabled).toBe(true);
+ expect(button('Needs review (2)').getAttribute('aria-pressed')).toBe('true');
+ expect(button('Confirm import and receive stock')).toBeUndefined();
+ await click('Exclude rows needing review (2)');
  expect(button('Recheck rows')).toBeUndefined();
  await click('Confirm import and receive stock');
  expect(postStock.mock.calls[0][0]).toEqual([{productId:product.id,quantity:'2',unitCost:'3'}]);
