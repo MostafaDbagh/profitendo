@@ -17,6 +17,6 @@ export function successFor(path,body,data){
  if(/\/workflows\/payments$/.test(path)&&data?.id)return {...base,key:body?.kind==='CUSTOMER_REFUND'?'refundSaved':body?.kind==='EXPENSE'?'expenseSaved':'paymentSaved'};
  if(/\/workflows\/adjustments\/[^/]+\/status$/.test(path)&&data?.kind==='CUSTOMER_RETURN')return {...base,key:data.status==='COMPLETED'?'returnSaved':data.status==='CANCELLED'?'returnCancelled':null};
  if(/\/workflows\/adjustments$/.test(path)&&data?.status==='DRAFT')return {...base,key:'draftSaved'};
- if(/\/operations\/purchases\/[^/]+\/status$/.test(path)&&data?.kind==='RECEIPT'&&data?.status==='COMPLETED')return {...base,key:'stockSaved'};
+ if(/\/operations\/purchases\/[^/]+\/status$/.test(path)&&data?.kind==='RECEIPT'&&data?.status==='COMPLETED')return {scope,key:'stockSaved'};
  return null;
 }

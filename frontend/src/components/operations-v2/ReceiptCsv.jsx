@@ -1,5 +1,5 @@
 import {useId,useMemo,useRef,useState} from 'react';
-import {CheckCircle2,ChevronDown,Copy,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
+import {CheckCircle2,ChevronDown,Copy,Download,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
@@ -8,9 +8,11 @@ import ReceiptTableScroll from './ReceiptTableScroll';
 import ProductSearch from './ProductSearch';
 import ProductForm from '../catalogue-v2/ProductForm';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
+import {downloadReceiptTemplate} from './downloadReceiptTemplate';
 import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,receiptBatches,inspectRows,classifyMatches,canApply,readyLines,unitCode,decimal} from './receiptImport';
 const maxImportBytes = 50_000_000;
 const messages={
+ TEMPLATE:['تعذّر تنزيل قالب Excel. أعد المحاولة.','Could not download the Excel template. Try again.'],
  IMPORT_LOCATION:['اختر متجر الاستلام قبل تأكيد الاستيراد.','Select a receiving location before confirming the import.'],
  IMPORT_UNCONFIRMED:['لم يتأكد تحديث المخزون. أعد المحاولة.','Stock update could not be confirmed. Retry.'],
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
@@ -88,9 +90,9 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const reviewFields=fields.filter(key=>!['invoice','supplier'].includes(key));
  const label=key=>fieldLabels[ar?'ar':'en'][importFields.indexOf(key)];
  const canCreate=Boolean(cost&&context?.permissions['catalogue.create']&&context?.permissions['catalogue.cost']);
- async function run(action){
+ async function run(action, fallbackError){
   if(disabled||lock.current)return;lock.current=true;setBusy(true);onBusy(true);setError('');setNotice('');
-  try{await action();}catch(e){setError(text(e.message));}finally{lock.current=false;setBusy(false);onBusy(false);}
+  try{await action();}catch(e){setError(text(fallbackError||e.message));}finally{lock.current=false;setBusy(false);onBusy(false);}
  }
  function reset(){setEditing(null);setSelectedGroup(null);setImportKey(crypto.randomUUID());setMode('skip');setSheets([]);setRows([]);setMapping([]);setActive(null);setCreating(false);setError('');setNotice('');draft.clear();}
  async function upload(event){
@@ -285,12 +287,16 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  function match(product){if(product.active===false)return;setRows(previous=>previous.map((row,i)=>i===active?{...row,product,sku:product.sku,name:product.name,status:null}:row));setActive(null);}
  const current=active==null?null:rows[active];
  const feedback=<> {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}</>;
- const importButton=<button ref={trigger} type="button" className={renderToolbar?primaryClass:buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}>
+ const importButtons=<><button ref={trigger} type="button" className={renderToolbar?primaryClass:buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}>
   <Upload className="h-4 w-4" aria-hidden="true"/>
   {busy?(ar?'جارٍ التحقق…':'Checking…'):<span>{ar?'استيراد ':'Import '}<bdi dir="ltr">{renderToolbar?'Excel / CSV':'CSV / Excel'}</bdi></span>}
- </button>;
+ </button>
+ <button type="button" className={`${buttonClass} !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`}
+  disabled={disabled||busy} onClick={()=>run(()=>downloadReceiptTemplate(lang,fields),'TEMPLATE')}>
+  <Download aria-hidden="true"/>{c('downloadImportTemplate')}
+ </button></>;
  return <div className="space-y-3">
-  {renderToolbar?renderToolbar(importButton):importButton}
+  {renderToolbar?renderToolbar(importButtons):<div className="flex flex-wrap gap-2">{importButtons}</div>}
   <input ref={file} type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label={ar?'استيراد ملف':'Import file'} onChange={upload} disabled={disabled||busy}/>
   <LocalDraftNotice {...{draft,lang,busy}}/>
   {!sheets.length&&feedback}

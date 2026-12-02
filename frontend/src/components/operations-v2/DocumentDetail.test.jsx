@@ -25,6 +25,7 @@ const button=(label,within=host)=>[...within.querySelectorAll('button')].find(el
 const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
 for(const lang of ['en','ar'])test(`authorized receiving requires explicit review confirmation (${lang})`,async()=>{
  const c=operationsCopy[lang];await render({},lang);
+ expect(host.textContent).not.toContain(doc.reference);
  expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
  expect(host.querySelector('input[type="search"]')).toBeNull();
  await act(async()=>button(c.receiveNow).click());

@@ -57,7 +57,7 @@ try{
  await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();
  assert.equal(await db.stockMovement.count({where:{businessId:business.id}}),0);
  await action(page,'Send for confirmation');await page.getByRole('heading',{name:'Receiving · Awaiting confirmation',exact:true}).waitFor();
- await section(staff,'Purchases');await staff.getByRole('button',{name:'Open document',exact:true}).click();await staff.getByRole('table').waitFor();assert.equal(await staff.getByRole('button',{name:'Confirm receiving',exact:true}).count(),0);assert(!(await staff.content()).includes('1.2345'));assert.equal(await staff.getByRole('columnheader',{name:'Cost per base unit',exact:true}).count(),0);
+ await section(staff,'Purchases');await staff.getByRole('button',{name:'Open invoice',exact:true}).click();await staff.getByRole('table').waitFor();assert.equal(await staff.getByRole('button',{name:'Confirm receiving',exact:true}).count(),0);assert(!(await staff.content()).includes('1.2345'));assert.equal(await staff.getByRole('columnheader',{name:'Cost per base unit',exact:true}).count(),0);
  await action(page,'Confirm receiving');await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
  assert.equal(await db.stockMovement.count({where:{businessId:business.id}}),1);
  assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id}})).onHand.toFixed(4),'7.0000');
@@ -72,7 +72,7 @@ try{
   await section(page,lang==='ar'?'المخزون':'Inventory');await choose(page,lang==='ar'?'اختيار الموقع':'Choose location','Main warehouse');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-stock`);
   await page.getByLabel(lang==='ar'?'المخزون':'Inventory',{exact:true}).selectOption('movements');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-movements`);
   await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-documents`);
-  await page.getByRole('button',{name:lang==='ar'?'فتح المستند':'Open document',exact:true}).first().click();await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-receipt`);
+  await page.getByRole('button',{name:lang==='ar'?'فتح الفاتورة':'Open invoice',exact:true}).first().click();await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-receipt`);
   await section(page,lang==='ar'?'الموردون':'Suppliers');await page.getByRole('button',{name:lang==='ar'?'تعديل المورد':'Edit supplier',exact:true}).click();await page.getByRole('dialog').waitFor();await shot(page,`new-${lang}-${width}-supplier-form`);await page.keyboard.press('Escape');
   await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('button',{name:lang==='ar'?'استلام جديد':'New receiving',exact:true}).click();
   await choose(page,lang==='ar'?'اختيار الموقع':'Choose location','Main warehouse');await choose(page,lang==='ar'?'اختيار المورد':'Choose supplier','Gulf Food Supplies');

@@ -20,3 +20,9 @@ test('body download remains covered by timeout',async()=>{fetcher.mockImplementa
 test('concurrent requests retain the other slow request until it finishes',async()=>{let finish;fetcher.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));hanging();const api=client(),a=api('/first'),controller=new AbortController(),b=api('/second',{signal:controller.signal});const cancelled=expect(b).rejects.toHaveProperty('name','AbortError');jest.advanceTimersByTime(5000);expect(api.feedback.getSnapshot().pending).toHaveLength(2);finish(response(200,{}));await a;expect(api.feedback.getSnapshot().pending).toHaveLength(1);controller.abort();await cancelled;expect(api.feedback.getSnapshot().pending).toHaveLength(0);});
 test('messages keep domain translations and hide unrecognized runtime errors in both languages',()=>{for(const lang of ['ar','en']){expect(errorText('NETWORK_ERROR',k=>k,lang)).toBe(feedbackCopy[lang].NETWORK_ERROR);expect(errorText('TypeError: internal stack',k=>k,lang)).toBe(feedbackCopy[lang].UNEXPECTED_ERROR);expect(errorText('STOCK_LOW',k=>k==='STOCK_LOW'?'Insufficient stock':k,lang)).toBe('Insufficient stock');}});
 test('draft and return success never claim a refund was paid',()=>{expect(successFor('/businesses/b/workflows/adjustments',{}, {status:'DRAFT'}).key).toBe('draftSaved');expect(successFor('/businesses/b/workflows/adjustments/r/status',{}, {kind:'CUSTOMER_RETURN',status:'COMPLETED'}).key).toBe('returnSaved');expect(successFor('/businesses/b/other',{},{})).toBeNull();});
+
+test('stock confirmation omits the internal receipt reference', () => {
+ expect(successFor('/businesses/b/operations/purchases/r/status', {}, {
+  kind: 'RECEIPT', status: 'COMPLETED', reference: 'RCV-1',
+ })).toEqual({scope: 'b', key: 'stockSaved'});
+});

@@ -28,12 +28,14 @@ test.each(['ar','en'])('the add-purchase toolbar can close without submitting an
  const closeButton=button(businessCopy[lang].close),toolbar=closeButton.closest('header');
  expect(closeButton.type).toBe('button');
  expect(toolbar.contains(button(lang==='ar'?'استيراد Excel / CSV':'Import Excel / CSV'))).toBe(true);
- const history=toolbar.querySelector('a');expect(history.getAttribute('href')).toBe('?tab=purchases');
+ const template=button(businessCopy[lang].downloadImportTemplate);
+ expect(toolbar.contains(template)).toBe(true);
+ expect(toolbar.querySelector('a')).toBeNull();
  const scanner=host.querySelector('#receipt-scan');
  act(()=>fill(scanner,'MILK'));
  await act(async()=>scanner.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(closeButton.disabled).toBe(true);
- expect(history.getAttribute('aria-disabled')).toBe('true');
+ expect(template.disabled).toBe(true);
  act(()=>closeButton.click());expect(close).not.toHaveBeenCalled();
  await act(async()=>finishScan());
  expect(closeButton.disabled).toBe(false);
