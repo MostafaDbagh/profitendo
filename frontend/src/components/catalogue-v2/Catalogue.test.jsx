@@ -54,10 +54,18 @@ async function render(lang, canCreate = true, settings = {}) {
       return { id: 'lemon', sku: '003-LEMON', active: true };
     }
     const products = [milk, tea, ...(refreshContext.mock.calls.length ? [{ ...milk, id: 'lemon', sku: '003-LEMON', name: 'Lemon' }] : [])];
+    if (url.pathname.endsWith('/barcode')) {
+      const code = url.searchParams.get('value');
+      if (settings.lookup) return settings.lookup(code, options.signal);
+      const found = products.find(product => product.sku === code.toUpperCase() || product.barcodes?.includes(code));
+      if (!found) throw new Error('PRODUCT_NOT_FOUND');
+      if (!found.active) throw new Error('PRODUCT_INACTIVE');
+      return {product: found};
+    }
     const term = url.searchParams.get('search')?.toLowerCase() ?? '';
     const items = url.pathname.endsWith('/references') ? [] : products.filter(product =>
       (product.active || url.searchParams.get('state') === 'all') &&
-      (product.name.toLowerCase().includes(term) || product.sku.toLowerCase().includes(term)));
+      (product.name.toLowerCase().includes(term) || product.sku.toLowerCase().includes(term) || product.barcodes?.includes(term)));
     return { items, page: 1, pageSize: 25, total: items.length, currency: 'USD' };
   };
   const c = key => businessCopy[lang][key] ?? key;
@@ -95,6 +103,56 @@ test('the Arabic products toolbar keeps search, options and export together whil
   expect(input.value).toBe('001-MILK');
   expect(host.querySelector('[role="listbox"]')).toBeNull();
   expect(paths.at(-1).searchParams.get('search')).toBe('001-MILK');
+});
+
+const submit = input => act(async () => input.form.dispatchEvent(new Event('submit', {bubbles:true, cancelable:true})));
+
+test.each(['ar','en'])('the search field accepts exact codes and ordinary names (%s)', async lang => {
+  const input = await render(lang);
+  expect(host.querySelectorAll('input')).toHaveLength(1);
+  expect(input.labels[0].textContent).toMatch(/scan|امسح/i);
+  act(() => { input.focus(); fill(input, '00456'); });
+  await submit(input);
+  expect(paths.some(url => url.pathname === '/businesses/shop/products/barcode' && url.searchParams.get('value') === '00456')).toBe(true);
+  expect(input.form.querySelector('[role=status]').textContent).toContain('Milk');
+  expect([input.selectionStart,input.selectionEnd]).toEqual([0,5]);
+  await type(input, 'Mil');
+  await submit(input);
+  expect(input.form.querySelector('[role=alert]')).toBeNull();
+  expect(input.form.querySelector('[role=option]').textContent).toContain('Milk');
+  await type(input, '002-TEA');
+  await submit(input);
+  expect(input.form.querySelector('[role=alert]').textContent).toBe(businessCopy[lang].PRODUCT_INACTIVE);
+  expect(input.form.querySelector('[role=option]').textContent).toContain('Tea');
+  const reads = paths.filter(url => url.pathname.endsWith('/barcode')).length;
+  await type(input, 'حليب طازج');
+  await submit(input);
+  expect(paths.filter(url => url.pathname.endsWith('/barcode'))).toHaveLength(reads);
+  expect(input.form.querySelector('[role=alert]')).toBeNull();
+});
+
+test('a later scan wins even if the first lookup finishes last', async () => {
+  let finish, firstSignal;
+  const lookup = jest.fn((code, signal) => {
+    if (code === '0001') {
+      firstSignal = signal;
+      return new Promise(resolve => { finish = () => resolve({product:milk}); });
+    }
+    return Promise.resolve({product:{...milk, name:'Coffee'}});
+  });
+  const input = await render('en', false, {lookup});
+  await type(input, '0001');
+  await submit(input);
+  await type(input, 'COF+01/2');
+  await submit(input);
+  expect(firstSignal.aborted).toBe(true);
+  expect(lookup.mock.calls[1][0]).toBe('COF+01/2');
+  await act(async () => finish());
+  expect(input.form.querySelector('[role=status]').textContent).toContain('Coffee');
+  expect(document.activeElement).toBe(input);
+  await type(input, 'missing');
+  expect(input.form.querySelector('[role=status]').textContent).toContain('No matching products');
+  expect(input.form.textContent).not.toContain('Add product');
 });
 
 test('no match opens the product form with the typed name and saves it through the catalogue', async () => {

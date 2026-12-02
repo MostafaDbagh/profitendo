@@ -6,7 +6,7 @@ import { TableSearchButton } from '../page-layout/PageToolbar';
 
 const MAX_SUGGESTIONS = 8;
 
-export default function ProductTableSearch({ id, c, lang, searchLabel, addLabel, value, results, failed, onChange, onSearch, onSelect, onAdd }) {
+export default function ProductTableSearch({ id, c, lang, inputLabel, searchLabel, addLabel, value, results, failed, feedback, onChange, onSearch, onSelect, onAdd }) {
   const listId = useId();
   const input = useRef(null);
   const option = useRef(null);
@@ -14,8 +14,8 @@ export default function ProductTableSearch({ id, c, lang, searchLabel, addLabel,
   const [highlight, setHighlight] = useState(-1);
   const term = value.trim();
   const matches = results?.items.slice(0, MAX_SUGGESTIONS) ?? [];
-  const showPanel = open && Boolean(term) && !failed;
-  const showOptions = showPanel && matches.length > 0;
+  const showPanel = open && Boolean(term) && (!failed || Boolean(feedback));
+  const showOptions = showPanel && !failed && matches.length > 0;
   const active = showOptions ? matches[highlight] : undefined;
 
   useEffect(() => {
@@ -59,10 +59,10 @@ export default function ProductTableSearch({ id, c, lang, searchLabel, addLabel,
         event.preventDefault();
         setHighlight(-1);
         setOpen(Boolean(term));
-        onSearch(term);
+        onSearch(term, input.current);
       }}>
       <div className="min-w-0 flex-1">
-        <Field ref={input} id={id} label={c('searchProducts')} placeholder={c('productSearchPlaceholder')}
+        <Field ref={input} id={id} label={inputLabel || c('searchProducts')} placeholder={c('productSearchPlaceholder')}
           value={value} maxLength={160} autoComplete="off" role="combobox" aria-autocomplete="list"
           aria-expanded={showOptions} aria-controls={showOptions ? listId : undefined}
           aria-activedescendant={active ? `${listId}-${highlight}` : undefined}
@@ -75,8 +75,9 @@ export default function ProductTableSearch({ id, c, lang, searchLabel, addLabel,
       </div>
       <TableSearchButton label={searchLabel || c('search')} />
       {showPanel && <div className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border border-slate-200 bg-white p-1 shadow-md">
-        {!results && <LoadingState className="p-2 text-sm text-slate-500">{c('loading')}</LoadingState>}
-        {results && !matches.length && <div className="space-y-2 p-3 text-center">
+        {feedback}
+        {!feedback && !results && <LoadingState className="p-2 text-sm text-slate-500">{c('loading')}</LoadingState>}
+        {!feedback && results && !matches.length && <div className="space-y-2 p-3 text-center">
           <p role="status" className="text-sm text-slate-500">
             {lang === 'ar' ? 'لا توجد نتائج مطابقة' : 'No matching products'}
           </p>

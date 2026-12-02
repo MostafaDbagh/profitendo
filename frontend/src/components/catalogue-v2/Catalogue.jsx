@@ -1,26 +1,25 @@
 import CustomizableTable from '../business-v2/CustomizableTable';
-import {mutedButtonClass,rowButtonClass} from '../page-layout/tokens';
+import {rowButtonClass} from '../page-layout/tokens';
 import TableStatus from '../page-layout/TableStatus';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import {Pencil,Plus,Upload} from 'lucide-react';
-import RequiredMark from '../RequiredMark';
+import {Info,Pencil,Plus,Upload} from 'lucide-react';
 import PageToolbar, { TableCsvButton } from '../page-layout/PageToolbar';
 import CopyableCode from '@/components/CopyableCode';
-import { Info, X, ChevronDown, ScanBarcode } from 'lucide-react';
 import {downloadCsv} from '../completion-v2/Shared';
 import { unitLabel } from '../catalogue-v2/units';
 import ProductAssets from './ProductAssets';
 import References from './References';
 import { useMemo, useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Modal, Pager, Select,  buttonClass, panelClass } from '../business-v2/UI';
+import {errorText} from '../business-v2/feedbackCopy';
+import { Feedback, Modal, Pager, Select } from '../business-v2/UI';
 import ProductForm from './ProductForm';
 import ProductImport from './ProductImport';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 export default function Catalogue({context,api,c,lang,reload:refreshContext,initialAction}){
   const path=`/businesses/${context.business.id}/products`,cost=context.permissions['catalogue.cost'],manage=context.permissions['catalogue.edit'],create=context.permissions['catalogue.create'];
-  const [page,setPage]=useState(1),[state,setState]=useState('active'),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[scan,setScan]=useState(''),[found,setFound]=useState(null),[scanError,setScanError]=useState(''),[scanning,setScanning]=useState(false),[edit,setEdit]=useState(() => ['new','setup'].includes(initialAction) && create && cost ? {product:null} : null),[importing,setImporting]=useState(false),[notice,setNotice]=useState('');
+  const [page,setPage]=useState(1),[state,setState]=useState('active'),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[edit,setEdit]=useState(() => ['new','setup'].includes(initialAction) && create && cost ? {product:null} : null),[importing,setImporting]=useState(false),[notice,setNotice]=useState('');
   const [filter,setFilter]=useState('all'),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
   const stock=context.permissions['inventory.view']&&context.permissions['locations.view'],sales=context.permissions['sales.view']&&context.permissions['locations.view'];
   const numberFormat=useMemo(()=>new Intl.NumberFormat(lang==='ar'?'ar-u-nu-latn':'en',{maximumFractionDigits:4}),[lang]);
@@ -30,19 +29,40 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   async function exportRows(){setExporting(true);setExportError('');try{downloadCsv(await api(`${insightsPath}&export=true&lang=${lang==='ar'?'ar':'en'}`));}catch(e){setExportError(e.message);}finally{setExporting(false);}}
   const [assets,setAssets]=useState(null),[references,setReferences]=useState(false);
   const [stockProduct,setStockProduct]=useState(null);
-  const trigger=useRef(null),scanRef=useRef(null);
+  const trigger=useRef(null);
+  const [submittedCode,setSubmittedCode]=useState('');
+  const lookup=useResource(api,submittedCode ? `${path}/barcode?value=${encodeURIComponent(submittedCode)}` : null);
+  const found=lookup.data?.product;
+  const lookingUp=Boolean(submittedCode&&!lookup.data&&!lookup.error);
+  const lookupError=lookup.error==='PRODUCT_NOT_FOUND'?'':lookup.error;
   const {data,error,reload}=useResource(api,insightsPath);
   const currentResults=query===search.trim()?data:null;
-  const checkAllProducts=Boolean(query&&currentResults?.items.length===0&&(state!=='all'||filter!=='all'));
+  const checkAllProducts=Boolean(!found&&!lookingUp&&query&&currentResults?.items.length===0&&(state!=='all'||filter!=='all'));
   const allProducts=useResource(api,checkAllProducts?`${path}?state=all&page=1&search=${encodeURIComponent(query)}`:null);
-  async function lookup(e){e.preventDefault();if(scanning)return;setScanning(true);setScanError('');setFound(null);try{const result=await api(`${path}/barcode?value=${encodeURIComponent(scan.trim())}`);setFound(result.product);setScan('');}catch(e){setScanError(e.message);}finally{setScanning(false);scanRef.current?.focus();}}
+  const suggestions=checkAllProducts?allProducts.data:currentResults;
   function open(e,product){trigger.current=e.currentTarget;setNotice('');setEdit({product});}
   function applySearch(term){
     setSearch(term);
     setQuery(term);
     setPage(1);
   }
+  function changeSearch(value){
+    setSubmittedCode('');
+    setSearch(value);
+  }
+  function submitSearch(term,input){
+    applySearch(term);
+    // The exact-lookup endpoint accepts printable ASCII codes, including punctuation and leading zeros.
+    const code=/^[!-~]{1,128}$/.test(term)?term:'';
+    setSubmittedCode(code);
+    if(code){
+      if(code===submittedCode)lookup.reload();
+      input.focus();
+      input.select();
+    }
+  }
   function selectSuggestion(product){
+    setSubmittedCode('');
     if(checkAllProducts){
       setState('all');
       setFilter('all');
@@ -57,7 +77,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   function finishProduct(saved=true){
     const created=saved&&!edit.product;
     setEdit(null);
-    setFound(null);
+    setSubmittedCode('');
     reload();
     setNotice(saved?'saved':'');
     if(created)refreshContext();
@@ -65,9 +85,9 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   const savedLabels=context.business.actionLabels?.[lang] ?? {};
   const defaults={
     catalogue:c('catalogue'), importProducts:c('importProducts'), search:c('search'),
-    previous:c('previous'), next:c('next'), findProduct:c('findProduct'), editProduct:c('editProduct'),
+    previous:c('previous'), next:c('next'), editProduct:c('editProduct'),
     references:lang==='ar'?'الفئات والوحدات':'Categories & units',
-    scanner:lang==='ar'?'الماسح الضوئي':'Barcode scanner',
+    scanner:lang==='ar'?'ابحث عن منتج أو امسح الباركود':'Search products or scan a barcode',
     options:lang==='ar'?'خيارات بحث إضافية':'More options',
     exportCsv:lang==='ar'?'تصدير كل النتائج CSV':'Export all results CSV',
     assets:lang==='ar'?'التفاصيل والصور':'Details & photos',
@@ -87,20 +107,14 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
       {c('pricesCurrency')}: <bdi dir="ltr" className="font-semibold">{currency}</bdi>
     </span>}
     actions={actions} pagination={data&&<Pager {...{data,setPage}} c={key=>defaults[key]?displayLabel(key):c(key)}/>}
-    toolbar={<>
-    <details className={`${panelClass} group !p-0`}>
-      <summary className={`${mutedButtonClass} flex w-full cursor-pointer list-none justify-between [&::-webkit-details-marker]:hidden`}>
-        <span className="flex items-center gap-2">
-          <ScanBarcode aria-hidden="true" className="text-emerald-700"/>
-          {displayLabel('scanner')}
-        </span>
-        <ChevronDown aria-hidden="true" className="text-slate-500 motion-safe:transition-transform group-open:rotate-180"/>
-      </summary>
-      <form onSubmit={lookup} className="space-y-3 border-t border-slate-200 px-4 pb-4 pt-3"><label htmlFor="catalogue-scan" className="block text-sm font-medium text-slate-700">{lang==='ar'?'الباركود أو رمز الصنف':'Barcode or SKU'}<RequiredMark/></label><div className="flex flex-wrap gap-2"><input ref={scanRef} id="catalogue-scan" aria-label={lang==='ar'?'الباركود أو رمز الصنف':'Barcode or SKU'} className="flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-slate-200 text-sm placeholder:text-slate-500 focus:ring-2 focus:ring-emerald-500" dir="ltr" placeholder="001234567890" value={scan} onChange={e=>setScan(e.target.value)} maxLength={128} required/><button className={buttonClass} disabled={scanning}>{scanning?c('loading'):displayLabel('findProduct')}</button></div><p className="text-xs text-slate-500">{lang==='ar'?'امسح الباركود أو أدخل رمز الصنف، ثم اضغط Enter.':'Scan a barcode or enter a SKU, then press Enter.'}</p><Feedback error={scanError} c={c}/>{found&&<div className="flex items-center gap-2"><p role="status" className="text-sm text-emerald-700">{c('productFound')}: {found.name} · <CopyableCode>{found.sku}</CopyableCode></p><button type="button" onClick={()=>setFound(null)} aria-label={lang==='ar'?'إخفاء نتيجة البحث':'Dismiss search result'} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"><X aria-hidden="true" className="h-4 w-4" /></button></div>}</form>
-    </details>
-    <PageToolbar optionsOverride={savedLabels.catalogue_options}
-      search={<ProductTableSearch id="catalogue-search" {...{c,lang}} searchLabel={displayLabel('search')} addLabel={addLabel} value={search} onChange={setSearch} onSearch={applySearch}
-        results={checkAllProducts?allProducts.data:currentResults}
+    toolbar={<PageToolbar layout="wideSearch" optionsOverride={savedLabels.catalogue_options}
+      search={<ProductTableSearch id="catalogue-search" {...{c,lang}} inputLabel={displayLabel('scanner')}
+        searchLabel={savedLabels.catalogue_search || savedLabels.catalogue_findProduct || c('search')} addLabel={addLabel}
+        value={search} onChange={changeSearch} onSearch={submitSearch}
+        results={lookingUp||found?null:suggestions}
+        feedback={lookingUp ? <LoadingState className="p-2">{c('loading')}</LoadingState> :
+          found ? <p role="status" className="p-2 text-sm text-emerald-700">{c('productFound')}: <bdi>{found.name}</bdi> · <CopyableCode>{found.sku}</CopyableCode></p> :
+          lookupError ? <p role="alert" className="p-2 text-sm text-red-700">{errorText(lookupError,c,lang)}</p> : null}
         failed={query===search.trim()&&Boolean(error||allProducts.error)}
         onSelect={selectSuggestion} onAdd={create&&cost?addFromSearch:undefined}/>}
       filtersActive={state!=='active'||filter!=='all'}
@@ -117,8 +131,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
       </div>}
       exportAction={<TableCsvButton label={displayLabel('exportCsv')} compactLabel={savedLabels.catalogue_exportCsv}
         disabled={exporting||!data} onClick={exportRows}/>}
-    />
-    </>}>
+    />}>
     <Feedback error={error||exportError} notice={notice} c={c} retry={error ? reload : exportRows}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
     {data&&<div>
       <CustomizableTable tableName="catalogue" extraFields={extraFields} actionKey="addProduct" {...{context,api,lang}} reload={refreshContext} compact numericHeaders={['productUnitsSold','productAvailableTotal','sellingPrice','purchasePrice','productSaleCount']} tools={false} tableClassName="min-w-[1100px] [&_td]:align-middle [&_td]:whitespace-nowrap" headers={['productName','category',...(sales?['productUnitsSold']:[]),...(stock?['productAvailableTotal']:[]),'sku','barcodeColumn','unit','sellingPrice',...(cost?['purchasePrice']:[]),...(sales?['productSaleCount']:[]),'status',...(manage?['actions']:[])]} empty={!data.items.length} c={c}>{data.items.map(p=><tr key={p.id}><td className="px-5 py-3 font-semibold min-w-48">{p.name}</td><td className="px-5 py-3">{p.category?.trim() || '-'}</td>{sales&&<td className="px-5 py-3 font-semibold tabular text-end"><bdi>{quantity(p.unitsSold)}</bdi></td>}{stock&&<td className="px-5 py-3">
