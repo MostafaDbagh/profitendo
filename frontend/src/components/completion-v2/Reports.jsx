@@ -9,7 +9,7 @@ import CopyableCode from '../CopyableCode';
 import { formatQuantity } from '@/lib/quantity';
 import ClosingReports from './ClosingReports';
 import { unitLabel } from '../catalogue-v2/units';
-import { Field } from '../auth-v2/Fields';
+import DateRangeFields from '../business-v2/DateRangeFields';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Select, Table, Pager, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
 import { LocationChoice, downloadCsv } from './Shared';
@@ -76,8 +76,13 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   }
   function changePreset(next) {
     setPreset(next);
-    if (next === 'custom') setDraft(range);
-    else applyRange(presetRange(today, next));
+    const dates = next === 'custom' ? range : presetRange(today, next);
+    setDraft(dates);
+    if (next !== 'custom') applyRange(dates);
+  }
+  function changeDate(field, value) {
+    setPreset('custom');
+    setDraft(current => ({...current, [field]:value}));
   }
   async function exportRows() {
     setBusy(true); setError('');
@@ -108,16 +113,14 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
           <input type="checkbox" checked={low} onChange={event => {setLow(event.target.checked);setPage(1);setError('');}} />{c('lowStockOnly')}
         </label>}
       </div>
-      {!moneyView && <div className="basis-full space-y-2"><p className="text-xs text-slate-600"><bdi dir="ltr">{range.from} – {range.to}</bdi></p>
-      {!moneyView && preset === 'custom' && <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+      {!moneyView && <div className="basis-full space-y-2">
+      {(draft.from !== range.from || draft.to !== range.to) && <p className="text-xs text-slate-600"><bdi dir="ltr">{range.from} – {range.to}</bdi></p>}
+      <form className="grid max-w-2xl grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => {
         event.preventDefault(); applyRange(draft);
       }}>
-        <Field id="report-from" type="date" label={c('dateFrom')} value={draft.from} max={draft.to}
-          onChange={event => setDraft(value => ({...value, from:event.target.value}))} required />
-        <Field id="report-to" type="date" label={c('dateTo')} value={draft.to} min={draft.from}
-          onChange={event => setDraft(value => ({...value, to:event.target.value}))} required />
-        <button className={primaryClass}>{c('applyFilters')}</button>
-      </form>}</div>}
+        <DateRangeFields id="report" {...draft} c={c} onChange={changeDate} required />
+        <button className={primaryClass} disabled={!draft.from || !draft.to || draft.from > draft.to}>{c('applyFilters')}</button>
+      </form></div>}
     </div>
     <Feedback c={c} error={error || loadError} retry={reload} />
     {restricted && <OwnerPinUnlock {...{context,api,c,lang,onPinStatus}} />}

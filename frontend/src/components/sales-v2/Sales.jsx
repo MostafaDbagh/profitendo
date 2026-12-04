@@ -9,6 +9,7 @@ import { saleStaff } from './saleStaff';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { Field } from '../auth-v2/Fields';
+import DateRangeFields from '../business-v2/DateRangeFields';
 import { Feedback,Modal,Select,Pager,buttonClass,primaryClass,panelClass } from '../business-v2/UI';
 import { useResource } from '../business-v2/useBusinessApi';
 import Editor from './Editor';
@@ -34,8 +35,12 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  const path=`/businesses/${context.business.id}/sales`,[doc,setDoc]=useState(null),[returning,setReturning]=useState(false),[editorStep,setEditorStep]=useState(['new','setup'].includes(initialAction) && context.permissions['sales.create'] ? 'basket' : null),[openFailure,setOpenFailure]=useState(null),[loading,setLoading]=useState(false);
  const timezone=context.business.timezone||'UTC';
  const calendar=useMemo(()=>new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}),[timezone]);
- const [filters,setFilters]=useState(()=>({day:calendar.format(new Date()),followToday:true,status:'',page:1}));
- const {day,status,page,followToday}=filters;
+ const [filters,setFilters]=useState(()=>{
+  const today=calendar.format(new Date());
+  return {from:today,to:today,followToday:true,status:'',page:1};
+ });
+ const {from,to,status,page,followToday}=filters;
+ const invalidRange=Boolean(from&&to&&from>to);
  const [deleteTarget,setDeleteTarget]=useState(null),[deleteError,setDeleteError]=useState('');
  const deleting=useRef(false);
  useEffect(()=>{
@@ -44,25 +49,28 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
   function syncToday(){
    clearTimeout(timer);
    const now=new Date(),today=calendar.format(now);
-   setFilters(current=>current.followToday&&current.day!==today?{...current,day:today,page:1}:current);
+   setFilters(current=>current.followToday&&current.from!==today?{...current,from:today,to:today,page:1}:current);
    timer=setTimeout(syncToday,60000-(now.getTime()%60000));
   }
   syncToday();
   window.addEventListener('focus',syncToday);
   return ()=>{clearTimeout(timer);window.removeEventListener('focus',syncToday);};
  },[calendar,followToday]);
- const query=new URLSearchParams({page:String(page),from:day,to:day});
+ const query=new URLSearchParams({page:String(page)});
+ if(from)query.set('from',from);
+ if(to)query.set('to',to);
  if(status)query.set('invoiceStatus',status);
- const resource=useResource(api,`${path}?${query}`);
+ const resource=useResource(api,invalidRange?null:`${path}?${query}`);
  const setPage=next=>setFilters(current=>({...current,page:next}));
  function changeFilters(update){
   setFilters(current=>({...current,...update,page:1}));
   setOpenFailure(null);
   setDeleteError('');
  }
- function chooseDay(value){
+ function chooseDate(field,value){
   const today=calendar.format(new Date());
-  changeFilters({day:value||today,followToday:!value||value===today});
+  const otherDate=field==='from'?to:from;
+  changeFilters({[field]:value,followToday:value===today&&otherDate===today});
  }
  const close=()=>{setEditorStep(null);setDoc(null);setOpenFailure(null);resource.reload();};
  async function deleteOrder(){
@@ -88,16 +96,16 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  return <PageLayout as="div" title={c('sales')} actions={[
   {id:'new-sale',label:context.business.actionLabels?.[lang]?.['newSale'] || c('newSale'),variant:'primary',visible:!!context.permissions['sales.create'],onClick:()=>setEditorStep('basket')},
  ]}>
- <div className="grid min-w-0 gap-3 sm:max-w-xl sm:grid-cols-2">
-  <Field id="sales-date" type="date" wrapperClassName="min-w-0" label={c('saleDate')} value={day} onChange={e=>chooseDay(e.target.value)}/>
-  <Select id="sales-status" label={c('saleStatus')} value={status} onChange={e=>changeFilters({status:e.target.value})}>
+ <div className="grid min-w-0 grid-cols-2 gap-3 sm:max-w-3xl sm:grid-cols-3">
+  <DateRangeFields id="sales" {...{from,to,c}} onChange={chooseDate}/>
+  <div className="col-span-2 sm:col-span-1"><Select id="sales-status" label={c('saleStatus')} value={status} onChange={e=>changeFilters({status:e.target.value})}>
    <option value="">{c('saleAll')}</option>
    {['DRAFT','COMPLETED','PARTIALLY_RETURNED','FULLY_RETURNED','CANCELLED','DELETED'].map(s=><option key={s} value={s}>{c(s)}</option>)}
-  </Select>
+  </Select></div>
  </div>
  <Feedback c={c} error={openFailure?.message || resource.error} retry={openFailure ? () => open(openFailure.id) : resource.reload}/>
  <Feedback c={c} error={deleteError}/>
- {!resource.data&&!resource.error&&<LoadingState>{c('loading')}</LoadingState>}
+ {!invalidRange&&!resource.data&&!resource.error&&<LoadingState>{c('loading')}</LoadingState>}
  <CustomizableTable tableName="sales" actionKey="newSale" {...{context,api,lang}} reload={reload} showRows={!!resource.data} tools={false}
    c={c} headers={['reference','saleDate','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions']} empty={!resource.data?.items.length}>{resource.data?.items.map(row=>{
     const timestamp=row.completedAt||row.createdAt;

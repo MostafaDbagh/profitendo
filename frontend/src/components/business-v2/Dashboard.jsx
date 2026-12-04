@@ -8,6 +8,7 @@ import SetupProgressCard from './SetupProgressCard';
 import DashboardActions from './DashboardActions';
 import MySalesDay from './MySalesDay';
 import DashboardCharts from './DashboardCharts';
+import DateRangeFields from './DateRangeFields';
 import {useResource} from './useBusinessApi';
 import { ChartNoAxesCombined, Info, Percent, Receipt, ShoppingCart } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -29,21 +30,40 @@ function profitMargin({estimatedProfit,netSales,netTax}) {
 function Summary({context, api, c, lang, pinLocked}) {
   const ar = lang === 'ar';
   const [period,setPeriod]=useState('today');
+  const [customRange,setCustomRange]=useState(null);
   const { timezone } = context.business;
   const today = new Intl.DateTimeFormat('en-CA', {timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const path = `/businesses/${context.business.id}/workflows/reports?view=summary&from=${period==='today'?today:today.slice(0,8)+'01'}&to=${today}`;
-  const {data,error,reload} = useResource(api,path);
+  const range = period === 'custom' ? customRange : {from:period==='today'?today:today.slice(0,8)+'01',to:today};
+  const valid = range.from && range.to && range.from <= range.to;
+  const path = `/businesses/${context.business.id}/workflows/reports?view=summary&from=${range.from}&to=${range.to}`;
+  const {data,error,reload} = useResource(api,valid ? path : null);
+  function changeDate(field,value) {
+    setCustomRange({...range,[field]:value});
+    setPeriod('custom');
+  }
   const format = data && currencyFormatter(lang,{style:'currency',currency:data.currency});
   const percent = currencyFormatter(lang,{style:'percent',maximumFractionDigits:2});
   const values = data && {...data,profitMargin:profitMargin(data)};
 
+  function formatMetric(key) {
+    const value = values[key];
+    if (value === null) return c('profitUnavailable');
+    if (key === 'profitMargin') return percent.format(value);
+    if (key === 'estimatedProfit') {
+      if (Number(value) < 0) return ar ? 'خسارة' : 'Loss';
+      if (Number(value) === 0) return format.format(0);
+    }
+    return format.format(value);
+  }
+
   return <section className="space-y-4" aria-label={ar ? 'ملخص نشاطك' : 'Your business at a glance'}>
     <h3 className="font-semibold text-slate-900">{ar ? 'كيف يسير عملك؟' : 'How is business going?'}</h3>
     <div className="flex gap-2" role="group" aria-label={ar?'الفترة':'Period'}>{['today','month'].map(value=><button key={value} type="button" aria-pressed={period===value} className={period===value?primaryClass:buttonClass} onClick={()=>setPeriod(value)}>{value==='today'?(ar?'اليوم':'Today'):(ar?'هذا الشهر':'This month')}</button>)}</div>
+    <div className="grid max-w-xl grid-cols-2 gap-3"><DateRangeFields id="dashboard" {...range} c={c} onChange={changeDate} required /></div>
     <Feedback error={error} c={c} retry={reload} />
-    {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
-    {data && <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">
-      {metrics.filter(([key])=>values[key]!==undefined&&(!pinLocked||key==='sales')).map(([key,en,arabic,Icon])=><div key={key} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    {valid && !data && !error && <LoadingState>{c('loading')}</LoadingState>}
+    {data && <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none">
+      {metrics.filter(([key])=>values[key]!==undefined&&(!pinLocked||key==='sales')).map(([key,en,arabic,Icon])=><div key={key} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:px-3 xl:px-5">
         <dt className="flex items-center gap-2 text-sm font-medium text-slate-600">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700"><Icon className="h-4 w-4" aria-hidden="true" /></span>
           <span className="min-w-0">{ar ? arabic : en}</span>
@@ -74,8 +94,8 @@ function Summary({context, api, c, lang, pinLocked}) {
             </PopoverContent>
           </Popover>}
         </dt>
-        <dd className="mt-3 text-xl font-semibold tabular-nums text-slate-900">
-          <bdi>{values[key]===null ? c('profitUnavailable') : (key==='profitMargin'?percent:format).format(values[key])}</bdi>
+        <dd className="mt-3 break-words text-xl font-semibold tabular-nums text-slate-900">
+          <bdi>{formatMetric(key)}</bdi>
         </dd>
       </div>)}
     </dl>}

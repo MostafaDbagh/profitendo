@@ -1,4 +1,5 @@
 import TableStatus from '../page-layout/TableStatus';
+import DateRangeFields from '../business-v2/DateRangeFields';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import CustomerReturn,{OriginalSaleReceipt,returnCopy} from './CustomerReturn';
@@ -80,13 +81,7 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
  return <PageLayout as="div" title={c(mode)} actions={actions}><Feedback c={c} error={openFailure?.message || loadError} retry={openFailure ? () => open(openFailure.id) : reload}/>{!invalidRange&&!data&&!loadError&&<LoadingState>{c('loading')}</LoadingState>}{kindFilter}
   {showSale&&<><CustomerReturn {...shared} embedded defaultSale={lastSale} onChooseSale={setLastSale} readOnly={!context.permissions['returns.create']} onReview={setDoc}/>
    <h3 className="font-semibold">{lang==='ar'?'سجل المرتجعات':'Return history'}</h3></>}
-  <Table showRows={!!data} searchable={false} filters={false} primaryFilters={<>
-   <Field id="adjustments-from" type="date" label={c('dateFrom')} value={dates.from} max={dates.to||undefined}
-    onChange={e=>changeDate('from',e.target.value)}/>
-   <Field id="adjustments-to" type="date" label={c('dateTo')} value={dates.to} min={dates.from||undefined}
-    aria-invalid={invalidRange} aria-describedby={invalidRange?'adjustments-date-error':undefined}
-    onChange={e=>changeDate('to',e.target.value)}/>
-  </>} c={c} headers={['reference',...(isCustomerReturn?['saleInvoiceReference']:[]),'documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
+  <Table showRows={!!data} searchable={false} filters={false} primaryFilters={<DateRangeFields id="adjustments" {...dates} c={c} onChange={changeDate}/>} c={c} headers={['reference',...(isCustomerReturn?['saleInvoiceReference']:[]),'documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
    {data?.items.map(r=><tr key={r.id}>
     <td className="p-4"><bdi>{r.reference}</bdi></td>
     {isCustomerReturn&&<td className="p-4 whitespace-nowrap"><bdi dir="ltr">{r.sourceReference||'—'}</bdi></td>}
@@ -96,6 +91,5 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
     <td className="p-4"><button className={buttonClass} disabled={busy} onClick={()=>open(r.id)}>{c('openInvoice')}</button></td>
    </tr>)}
   </Table>
-  {invalidRange&&<p id="adjustments-date-error" role="alert" className="text-sm text-red-700">{lang==='ar'?'اختر تاريخ نهاية يساوي تاريخ البداية أو يأتي بعده.':'Choose an end date on or after the start date.'}</p>}
   {data&&<Pager {...{data,setPage,c}}/>}</PageLayout>;
 }

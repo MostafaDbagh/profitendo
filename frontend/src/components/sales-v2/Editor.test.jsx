@@ -290,7 +290,7 @@ test.each([['FULLY_RETURNED','مرتجع كامل'],['PARTIALLY_RETURNED','مر�
  expect(receipt.textContent).not.toContain('مكتمل');
  expect(host.textContent.includes('إلغاء الفاتورة')).toBe(invoiceStatus==='PARTIALLY_RETURNED');
 });
-test('sales open on the business day, and keep date and status on every page',async()=>{
+test('sales default to the business day and filter every page by both dates and status',async()=>{
  jest.useFakeTimers();
  try{
   jest.setSystemTime(new Date('2026-12-04T21:00:00Z'));
@@ -298,24 +298,38 @@ test('sales open on the business day, and keep date and status on every page',as
   const row={id:'s',reference:'SALE-42',currency:'USD',total:'10',status:'COMPLETED',createdAt:'2026-12-03T18:00:00Z',completedAt:'2026-12-04T20:15:00Z'};
   api.mockImplementation(async path=>({items:[row],page:Number(new URL(path,'https://example.test').searchParams.get('page')),pageSize:25,total:51}));
   await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} c={key=>key} lang="en"/></LanguageProvider>));
-  const date=host.querySelector('#sales-date'),status=host.querySelector('#sales-status');
+  const from=host.querySelector('#sales-from'),to=host.querySelector('#sales-to'),status=host.querySelector('#sales-status');
   const lastPath=()=>api.mock.calls.at(-1)[0];
   expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-05&to=2026-12-05');
-  expect(date.value).toBe('2026-12-05');
-  expect(host.querySelector('time').textContent).toBe(date.value);
+  expect(from.value).toBe('2026-12-05');
+  expect(to.value).toBe(from.value);
+  expect(host.querySelector('time').textContent).toBe(to.value);
   expect(host.querySelector('time').dateTime).toBe(row.completedAt);
-  const next=[...host.querySelectorAll('button')].find(el=>el.textContent==='next');
-  await act(async()=>next.click());
+  const next=()=>[...host.querySelectorAll('button')].find(el=>el.textContent==='next').click();
+  await act(async()=>next());
   expect(lastPath()).toBe('/businesses/b/sales?page=2&from=2026-12-05&to=2026-12-05');
-  await act(async()=>fill(date,'2026-12-01'));
+  await act(async()=>fill(from,'2026-12-01'));
+  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-01&to=2026-12-05');
+  await act(async()=>fill(to,'2026-12-03'));
   await act(async()=>{status.value='DRAFT';status.dispatchEvent(new Event('change',{bubbles:true}));});
-  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-01&to=2026-12-01&invoiceStatus=DRAFT');
+  await act(async()=>next());
+  expect(lastPath()).toBe('/businesses/b/sales?page=2&from=2026-12-01&to=2026-12-03&invoiceStatus=DRAFT');
+  const requestCount=api.mock.calls.length;
+  await act(async()=>fill(to,'2026-11-30'));
+  expect(api.mock.calls).toHaveLength(requestCount);
+  expect(host.querySelector('#sales-date-error')).not.toBeNull();
+  expect(host.querySelector('tbody tr time')).toBeNull();
+  await act(async()=>fill(to,''));
+  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-01&invoiceStatus=DRAFT');
   jest.setSystemTime(new Date('2026-12-05T19:59:59Z'));
   await act(async()=>window.dispatchEvent(new Event('focus')));
-  expect(date.value).toBe('2026-12-01');
-  await act(async()=>fill(date,''));
-  expect(date.value).toBe('2026-12-05');
-  await act(async()=>next.click());
+  expect(from.value).toBe('2026-12-01');
+  await act(async()=>fill(from,''));
+  expect(lastPath()).toBe('/businesses/b/sales?page=1&invoiceStatus=DRAFT');
+  await act(async()=>fill(to,'2026-12-05'));
+  expect(lastPath()).toBe('/businesses/b/sales?page=1&to=2026-12-05&invoiceStatus=DRAFT');
+  await act(async()=>fill(from,'2026-12-05'));
+  await act(async()=>next());
   await act(async()=>jest.advanceTimersByTime(1000));
   expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-06&to=2026-12-06&invoiceStatus=DRAFT');
  }finally{jest.useRealTimers();}

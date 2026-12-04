@@ -59,3 +59,17 @@ test('the margin is hidden when the summary omits profit',async()=>{
   await render('en',false,{'catalogue.cost':false});
   expect(host.textContent).not.toContain('Profit margin');
 });
+
+test.each([
+  ['ar', '-1', 'خسارة'],
+  ['en', '-0.0001', 'Loss'],
+  ['en', '-0.00', '$0.00'],
+  ['en', '12.50', '$12.50'],
+  ['en', null, 'profitUnavailable'],
+])('displays estimated profit %s %s as %s', async (lang, estimatedProfit, expected) => {
+  api.mockResolvedValue({ currency:'USD', sales:'100', netSales:'100', netTax:'0', estimatedProfit });
+  await render(lang);
+  const label = lang === 'ar' ? 'الربح التقديري' : 'Estimated profit';
+  const term = [...host.querySelectorAll('dt')].find(node => node.textContent.startsWith(label));
+  expect(term.nextElementSibling.textContent).toBe(expected);
+});

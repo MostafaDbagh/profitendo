@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import api from "../../lib/api";
@@ -29,30 +29,36 @@ export function IncomeStatementTab() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
-  const load = useCallback(() => {
+  const reversed = Boolean(fromDate && toDate && fromDate > toDate);
+  useEffect(() => {
+    setData(null);
+    if (reversed) return;
+    const controller = new AbortController();
     const params = {};
     if (fromDate) params.from_date = fromDate;
     if (toDate) params.to_date = toDate;
-    api.get("/ledger/income-statement", { params }).then(({ data }) => setData(data)).catch(() => toast.error(t("somethingWrong")));
-  }, [fromDate, toDate, t]);
-  useEffect(() => { load(); }, [load]);
-
-  if (!data) return <div className="flex justify-center py-14"><Loader2 className="w-6 h-6 animate-spin text-emerald-500" /></div>;
+    api.get("/ledger/income-statement", { params, signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setData(data); })
+      .catch(() => { if (!controller.signal.aborted) toast.error(t("somethingWrong")); });
+    return () => controller.abort();
+  }, [fromDate, toDate, reversed, t]);
 
   return (
     <div data-testid="income-statement-tab">
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="flex items-center gap-2">
-          <label className="text-xs text-slate-500 whitespace-nowrap">{t("fromDate")}</label>
-          <input data-testid="is-from-date" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={`${inputCls} tabular`} />
+          <label htmlFor="is-from-date" className="text-xs text-slate-500 whitespace-nowrap">{t("fromDate")}</label>
+          <input id="is-from-date" data-testid="is-from-date" type="date" max={toDate || undefined} value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={`${inputCls} tabular`} />
         </div>
         <div className="flex items-center gap-2">
-          <label className="text-xs text-slate-500 whitespace-nowrap">{t("toDate")}</label>
-          <input data-testid="is-to-date" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={`${inputCls} tabular`} />
+          <label htmlFor="is-to-date" className="text-xs text-slate-500 whitespace-nowrap">{t("toDate")}</label>
+          <input id="is-to-date" data-testid="is-to-date" type="date" min={fromDate || undefined} value={toDate} aria-invalid={reversed} aria-describedby={reversed ? "is-range-error" : undefined} onChange={(e) => setToDate(e.target.value)} className={`${inputCls} tabular`} />
         </div>
       </div>
 
-      <div className="max-w-2xl">
+      {reversed && <p id="is-range-error" role="alert" className="text-sm text-red-700">{t("dateRangeOrder")}</p>}
+      {!data && !reversed && <div className="flex justify-center py-14"><Loader2 className="w-6 h-6 animate-spin text-emerald-500" /></div>}
+      {data && !reversed && <div className="max-w-2xl">
         <p className="text-sm font-bold text-slate-800 mb-1">{t("isRevenueSection")}</p>
         {data.revenue.map((r) => <Row key={r.account_id} label={acctName(r.code, r.name)} amount={r.amount} muted />)}
         <Row label={t("isRevenueSection")} amount={data.revenue_total} />
@@ -63,7 +69,7 @@ export function IncomeStatementTab() {
         {data.expenses.map((r) => <Row key={r.account_id} label={acctName(r.code, r.name)} amount={r.amount} muted />)}
         <Row label={t("isLessExpenses")} amount={data.expenses_total} />
         <div data-testid="is-net-income"><Total label={t("isNetIncome")} amount={data.net_income} tone="net" /></div>
-      </div>
+      </div>}
     </div>
   );
 }

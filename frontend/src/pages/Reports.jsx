@@ -40,7 +40,7 @@ function isoDay(d) {
   return d.toISOString().slice(0, 10);
 }
 
-function resolveRange(range, customFrom, customTo) {
+function resolveRange(range) {
   const now = new Date();
   const today = isoDay(now);
   switch (range) {
@@ -57,15 +57,13 @@ function resolveRange(range, customFrom, customTo) {
     case "month":
       return { from: `${today.slice(0, 7)}-01`, to: today };
     case "last_month": {
-      const d = new Date(now); d.setMonth(d.getMonth() - 1);
+      const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0");
       const last = new Date(y, d.getMonth() + 1, 0).getDate();
       return { from: `${y}-${m}-01`, to: `${y}-${m}-${String(last).padStart(2, "0")}` };
     }
     case "year":
       return { from: `${now.getFullYear()}-01-01`, to: today };
-    case "custom":
-      return { from: customFrom || null, to: customTo || null };
     default:
       return { from: null, to: null };
   }
@@ -81,12 +79,12 @@ export default function Reports() {
   const available = REPORT_TYPES.filter((r) => can(r.perm));
   const [type, setType] = useState(available[0]?.key || "sales");
   const [range, setRange] = useState("30d");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [applied, setApplied] = useState({ from: "", to: "" });
+  const [applied, setApplied] = useState(() => resolveRange("30d"));
+  const [draft, setDraft] = useState(applied);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [pinLocked, setPinLocked] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [subOk, setSubOk] = useState(null);
 
   useEffect(() => {
@@ -98,23 +96,24 @@ export default function Reports() {
   const activeType = available.some((r) => r.key === type) ? type : available[0]?.key;
   const premiumLocked = activeType === "profit" && subOk === false;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal) => {
     if (!activeType) return;
-    if (range === "custom" && (!applied.from || !applied.to)) return;
     if (premiumLocked) {
       setData(null);
       return;
     }
     setLoading(true);
-    const { from, to } = resolveRange(range, applied.from, applied.to);
+    const { from, to } = applied;
     try {
       const params = new URLSearchParams();
       if (from) params.set("date_from", from);
       if (to) params.set("date_to", to);
-      const { data } = await api.get(`/reports/${activeType}?${params.toString()}`);
+      const { data } = await api.get(`/reports/${activeType}?${params.toString()}`, { signal });
+      if (signal.aborted) return;
       setData(data);
       setPinLocked(false);
     } catch (err) {
+      if (signal.aborted) return;
       if (isPinRequired(err)) {
         setPinLocked(true);
         setData(null);
@@ -126,20 +125,27 @@ export default function Reports() {
         setData(null);
       }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [activeType, range, applied, premiumLocked, t]);
+  }, [activeType, applied, premiumLocked, t]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load, reloadKey]);
 
-  const applyCustom = () => {
-    if (!customFrom || !customTo) {
-      toast.error(t("selectBothDates"));
-      return;
-    }
-    const [from, to] = customFrom <= customTo ? [customFrom, customTo] : [customTo, customFrom];
-    setApplied({ from, to });
-  };
+  function chooseRange(key) {
+    setRange(key);
+    const dates = key === "custom" ? applied : resolveRange(key);
+    setDraft(dates);
+    setApplied(dates);
+  }
+
+  function changeDate(field, value) {
+    setRange("custom");
+    setDraft(current => ({ ...current, [field]: value }));
+  }
 
   const summaryCards = useMemo(() => {
     if (!data) return [];
@@ -193,29 +199,27 @@ export default function Reports() {
 
       <div className="flex flex-wrap items-center gap-2" data-testid="report-range-bar">
         {RANGES.map((r) => (
-          <button key={r.key} data-testid={`range-${r.key}`} onClick={() => setRange(r.key)}
+          <button key={r.key} data-testid={`range-${r.key}`} onClick={() => chooseRange(r.key)}
             className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
               range === r.key ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
             }`}>
             {t(r.label)}
           </button>
         ))}
-        {range === "custom" && (
-          <div className="flex flex-wrap items-end gap-2" data-testid="range-custom-bar">
+          <form className="flex flex-wrap items-end gap-2" data-testid="range-custom-bar" onSubmit={event => { event.preventDefault(); setApplied(draft); }}>
             <div>
-              <label className="text-xs font-medium text-slate-500 mb-1 block">{t("fromLabel")}</label>
-              <input data-testid="range-custom-from" type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className={`${inputCls} tabular`} />
+              <label htmlFor="range-custom-from" className="text-xs font-medium text-slate-500 mb-1 block">{t("fromLabel")}</label>
+              <input id="range-custom-from" data-testid="range-custom-from" type="date" required max={draft.to || undefined} value={draft.from} onChange={e => changeDate("from", e.target.value)} className={`${inputCls} tabular`} />
             </div>
             <div>
-              <label className="text-xs font-medium text-slate-500 mb-1 block">{t("toLabel")}</label>
-              <input data-testid="range-custom-to" type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className={`${inputCls} tabular`} />
+              <label htmlFor="range-custom-to" className="text-xs font-medium text-slate-500 mb-1 block">{t("toLabel")}</label>
+              <input id="range-custom-to" data-testid="range-custom-to" type="date" required min={draft.from || undefined} value={draft.to} onChange={e => changeDate("to", e.target.value)} className={`${inputCls} tabular`} />
             </div>
-            <button data-testid="range-custom-apply" onClick={applyCustom}
+            <button type="submit" data-testid="range-custom-apply"
               className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold transition-colors">
               {t("viewReport")}
             </button>
-          </div>
-        )}
+          </form>
       </div>
 
       {premiumLocked ? (
@@ -223,7 +227,7 @@ export default function Reports() {
       ) : loading ? (
         <LoadingState>{t("loading")}</LoadingState>
       ) : pinLocked ? (
-        <PinGate testid="reports-pin-gate" onSuccess={() => { setPinLocked(false); load(); }} />
+        <PinGate testid="reports-pin-gate" onSuccess={() => { setPinLocked(false); setReloadKey(value => value + 1); }} />
       ) : !data ? (
         <p className="text-sm text-slate-400" data-testid="report-empty">{t("noResults")}</p>
       ) : activeType === "profit" ? (
