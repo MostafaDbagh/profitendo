@@ -7,6 +7,7 @@ import { ArrowLeft, Plus, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import api, { formatApiError } from "../lib/api";
 import { useOnlineStatus } from "../lib/pwa";
+import { DRAFT_NOTICE_DURATION } from "../lib/localDraft";
 import { useInvoiceDraft } from "../lib/draft";
 import { DraftStatus } from "../components/DraftStatus";
 import { useLanguage } from "../context/LanguageContext";
@@ -58,7 +59,7 @@ export default function PurchaseNew() {
       if (Array.isArray(p.items) && p.items.length) {
         setItems(p.items.map((it) => newRow({ product_id: "", quantity: 1, unit_cost: "", ...it })));
       }
-      toast.success(t("draftRestored"));
+      toast.success(t("draftRestored"), { duration: DRAFT_NOTICE_DURATION });
     },
   });
   const [saving, setSaving] = useState(false);

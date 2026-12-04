@@ -16,7 +16,7 @@ await page.locator('#v2-password').fill(process.env.SEED_PASSWORD);
 await page.locator('[data-testid="auth-v2-form"] button[type="submit"]').click();
 await page.getByTestId('business-dashboard').waitFor();
 async function section(name){await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();}
-async function purchase(){await section('Purchases');await page.getByRole('button',{name:'New receiving',exact:true}).click();await page.getByTestId('local-draft-notice').waitFor();}
+async function purchase(){await section('Purchases');await page.getByRole('button',{name:'New receiving',exact:true}).click();await page.locator('#supplier-reference').waitFor();}
 await purchase();await page.locator('#supplier-reference').fill('RECOVER-10');await page.locator('#document-notes').fill('Do not lose these ten products');
 const products=Array.from({length:10},(_,i)=>({id:`draft-test-${i}`,name:`Recovery product ${i}`,sku:`REC-${i}`,unit:'PIECE',purchasePrice:'2.5000',sellingPrice:'4.0000'}));
 await page.route('**/products?state=active*',r=>r.fulfill({json:{items:products,total:10,page:1,pageSize:25}}));
@@ -31,7 +31,7 @@ await page.evaluate(()=>localStorage.setItem('profitlens_lang','ar'));await page
 await page.getByRole('navigation').getByRole('button',{name:'المشتريات',exact:true}).click();
 
 await page.getByRole('button',{name:'استلام جديد',exact:true}).click();assert.equal(await page.locator('#line-quantity-9').inputValue(),'123.45');
-for(const width of [320,768,1024,1440]){await page.setViewportSize({width,height:1000});await page.getByTestId('local-draft-notice').scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({animations:'disabled',path:`tmp/draft-recovery/after-receipt-ar-${width}.png`});}
+for(const width of [320,768,1024,1440]){await page.setViewportSize({width,height:1000});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({animations:'disabled',path:`tmp/draft-recovery/after-receipt-ar-${width}.png`});}
 await page.evaluate(()=>localStorage.setItem('profitlens_lang','en'));await page.reload();
 async function product(){await section('Products');await page.getByRole('button',{name:'Add product',exact:true}).click();await page.locator('#product-name').waitFor();}
 await product();await page.locator('#product-name').fill('Unfinished product');await page.locator('#product-sku').fill('RECOVER-SKU');await page.locator('#product-sellingPrice').fill('12.50');await page.locator('#product-purchasePrice').fill('8.75');

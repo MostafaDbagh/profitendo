@@ -154,21 +154,37 @@ it('keeps the negotiated base-unit price through repricing, pack checkout and re
  expect((await db.product.findUniqueOrThrow({where:{id:productId}})).sellingPrice.toString()).toBe('13');
  expect((await get('/'+sale.id)).body.lines[0].unitPrice).toBe('10.25');
 });
-it('lets a cashier price a zero-priced item and enforces discount access for negotiated reductions',async()=>{
- const productId=await funded('4');
- await db.product.update({where:{id:productId},data:{sellingPrice:'0'}});
- const priced=await draft({lines:[{productId,quantity:'2',unitPriceOverride:'5.125'}]},cashier);
- expect(priced.lines[0]).toMatchObject({catalogueUnitPrice:'0',unitPrice:'5.125',gross:'10.25'});
- expect((await checkout(priced,checkoutBody(priced),cashier)).status).toBe(200);
- const lines=[{productId:product,quantity:'1',unitPriceOverride:'0'}];
- expect((await write('',body({lines}),cashier)).status).toBe(403);
- const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:cashier.user.id}}});
- await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'sales.discount':true}}});
- let reduced;
- try { reduced=await draft({lines},cashier); }
- finally { await db.membership.update({where:{id:member.id},data:{permissionOverrides:{}}}); }
- expect((await checkout(reduced,checkoutBody(reduced),cashier)).status).toBe(403);
- expect(reduced.total).toBe('0');
+it('enforces the business cashier pricing setting for drafts and at payment',async()=>{
+ const configure=async(value:boolean,who=owner)=>request(app).patch('/api/businesses/'+business)
+  .set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token))
+  .send({revision:(await db.business.findUniqueOrThrow({where:{id:business}})).revision,allowCashierPriceChanges:value});
+ const productId=await funded('8');
+ const line={productId,quantity:'1'};
+ const quote=(value:string)=>write('',body({lines:[{...line,unitPriceOverride:value}]}),cashier);
+ for(const who of [cashier,foreign,admin])expect((await configure(true,who)).status).toBe(403);
+ for(const price of ['0','13'])expect((await quote(price)).body.error.code).toBe('CASHIER_PRICES_LOCKED');
+ const atList=await draft({lines:[line]},cashier);
+ expect((await write('/'+atList.id,{revision:atList.revision,lines:[{...line,unitPriceOverride:'9'}]},cashier,'patch')).body.error.code).toBe('CASHIER_PRICES_LOCKED');
+ expect((await checkout(atList,checkoutBody(atList),cashier)).status).toBe(200);
+ try{
+  expect((await configure(true)).body.allowCashierPriceChanges).toBe(true);
+  expect((await request(app).get('/api/businesses/'+business).set('Cookie',cookie(cashier))).body.business.allowCashierPriceChanges).toBe(true);
+  expect((await db.business.findUniqueOrThrow({where:{id:other}})).allowCashierPriceChanges).toBe(false);
+  const paid=await draft({lines:[{...line,unitPriceOverride:'8.50'}]},cashier),payment=checkoutBody(paid);
+  expect((await checkout(paid,payment,cashier)).status).toBe(200);
+  const negotiated=await draft({lines:[{...line,unitPriceOverride:'7'}]},cashier);
+  await db.product.update({where:{id:productId},data:{sellingPrice:'0'}});
+  const zeroPriced=await draft({lines:[{...line,unitPriceOverride:'5.125'}]},cashier);
+  expect(zeroPriced.lines[0]).toMatchObject({unitPrice:'5.125',catalogueUnitPrice:'0'});
+  expect((await configure(false)).status).toBe(200);
+  expect((await checkout(paid,payment,cashier)).status).toBe(200);
+  const stockBefore=await stock(source,productId);
+  for(const stale of [zeroPriced,negotiated])expect((await checkout(stale,checkoutBody(stale),cashier)).body.error.code).toBe('CASHIER_PRICES_LOCKED');
+  expect(await stock(source,productId)).toBe(stockBefore);
+  const repriced=await write('/'+negotiated.id,{revision:negotiated.revision,lines:[line]},cashier,'patch');
+  expect(repriced.body.total).toBe('0');
+  expect((await checkout(repriced.body,checkoutBody(repriced.body),cashier)).status).toBe(200);
+ }finally{await configure(false);}
  for(const unitPriceOverride of ['-1','1.00001','1e3','']){
   expect((await write('',body({lines:[{productId:product,quantity:'1',unitPriceOverride}]}))).status).toBe(422);
  }

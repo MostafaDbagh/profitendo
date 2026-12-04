@@ -2,7 +2,7 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {OptionalFields} from './Disclosure';
-import {LocalDraftNotice} from '../../lib/localDraft';
+import {LocalDraftNotice,DraftNotifications} from '../../lib/localDraft';
 import TableTools from './TableTools';
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root;
@@ -21,11 +21,27 @@ test('empty optional fields collapse, restored values reveal them, invalid field
  render(<OptionalFields hasValue><input required/></OptionalFields>);expect(details.open).toBe(true);
  details.open=false;act(()=>host.querySelector('input').dispatchEvent(new Event('invalid',{bubbles:false})));expect(details.open).toBe(true);
 });
-test('idle draft notice is absent; errors, restoration and offline state remain visible',()=>{
- const draft={status:'idle',online:true,restored:false};render(<LocalDraftNotice draft={draft} lang="en"/>);expect(host.textContent).toBe('');
- render(<LocalDraftNotice draft={{...draft,status:'error'}} lang="en"/>);expect(host.querySelector('[role=alert]').textContent).toContain('could not be saved');
- render(<LocalDraftNotice draft={{...draft,status:'saved',restored:true}} lang="en"/>);expect(host.textContent).toContain('restored');
- render(<LocalDraftNotice draft={{...draft,online:false}} lang="en"/>);expect(host.textContent).toContain('offline');
+test('draft notifications are outside the form, last five seconds and do not repeat on edits',()=>{
+ jest.useFakeTimers();
+ try {
+  const draft={key:'purchase',status:'idle',online:true,restored:false,discard:jest.fn()};
+  const show=(changes={},busy=false)=>render(<DraftNotifications><form><LocalDraftNotice draft={{...draft,...changes}} lang="en" busy={busy}/></form></DraftNotifications>);
+  const notice=()=>host.querySelector('[data-testid="local-draft-notice"]');
+  show();expect(notice()).toBeNull();
+  const restored={status:'saved',restored:true};
+  show(restored);expect(notice().textContent).toContain('restored');
+  expect(host.querySelector('form').textContent).toBe('');
+  act(()=>jest.advanceTimersByTime(4000));show(restored,true);
+  expect(notice().querySelector('button').disabled).toBe(true);
+  act(()=>jest.advanceTimersByTime(999));expect(notice()).not.toBeNull();
+  act(()=>jest.advanceTimersByTime(1));expect(notice()).toBeNull();
+  show(restored);expect(notice()).toBeNull();
+  show({status:'error'});expect(notice().querySelector('[role=alert]').textContent).toContain('could not be saved');
+  act(()=>notice().querySelector('button').click());expect(draft.discard).toHaveBeenCalledTimes(1);
+  act(()=>notice().querySelector('[aria-label="Dismiss notification"]').click());expect(notice()).toBeNull();
+  show({online:false});expect(notice().textContent).toContain('offline');
+  show();expect(notice()).toBeNull();
+ } finally {jest.useRealTimers();}
 });
 test.each(['en','ar'])('search, options, and export share one row in logical order (%s)',async lang=>{
  localStorage.setItem('profitlens_lang',lang);

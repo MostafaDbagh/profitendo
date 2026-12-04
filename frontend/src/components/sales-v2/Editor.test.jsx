@@ -2,6 +2,7 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import Editor from './Editor';
 import Sales from './Sales';
+import {businessCopy} from '../business-v2/copy';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {DraftScope} from '../../lib/localDraft';
 jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
@@ -10,12 +11,13 @@ jest.mock('@/components/CopyableCode',()=>({__esModule:true,default:({children})
 jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
 jest.mock('../ui/dialog',()=>({Dialog:({children})=><div>{children}</div>,DialogContent:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
+global.ResizeObserver=class {observe(){} unobserve(){} disconnect(){}};
 let host,root,api,done;
 const product={id:'p',name:'Milk',sku:'001',unit:'PIECE',sellingPrice:'2',available:'3',packs:[]};
 beforeEach(()=>{let id=0;Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=>`key-${++id}`}});localStorage.clear();host=document.createElement('div');document.body.append(host);root=createRoot(host);done=jest.fn();api=jest.fn(async(path,options)=>{if(options?.method)throw new Error('NETWORK_ERROR');return path.includes('/locations')?{items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25}:{items:[product]};});});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 function fill(input,value){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}
-async function render(lang){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><Editor context={{business:{id:'b',baseCurrency:'USD'},permissions:{}}} {...{api,done,lang}} c={k=>k} close={()=>{}}/></LanguageProvider>));}
+async function render(lang,c=k=>k){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><Editor context={{business:{id:'b',baseCurrency:'USD'},permissions:{}}} {...{api,done,lang,c}} close={()=>{}}/></LanguageProvider>));}
 test('a restored sale cannot use a location removed from the current assignment',async()=>{
  const context={business:{id:'b',baseCurrency:'USD'},membershipId:'member',permissions:{}};
  const key='profitendo:entry:v1:'+JSON.stringify(['b','member',{},'sale:new:0']);
@@ -62,20 +64,20 @@ test('decreasing the cart quantity from two to one replaces minus with an enable
 
 test('shows the shop’s available base quantity and unit for every catalogue row', async () => {
  const items = [
-  {...product, available: '12.0000'},
+  {...product, available: '11.0000'},
   {...product, id: 'spice', unit: 'KG', available: '2.7500'},
   {...product, id: 'empty', available: '0.0000'},
  ];
  api.mockImplementation(async path => path.includes('/locations')
   ? {items: [{id: 'shop', name: 'Shop'}], total: 1, page: 1, pageSize: 25}
   : {items, total: items.length, page: 1, pageSize: 25});
- await render('ar');
+ await render('ar',key=>businessCopy.ar[key]||key);
  expect(api.mock.calls.some(([path]) => path.includes('/products?locationId=shop&'))).toBe(true);
  const rows = [...host.querySelectorAll('#sale-products-panel li button')];
  const stockLabels = rows.map(row => row.querySelector('small').textContent);
- expect(stockLabels[0]).toContain('12 PIECE');
- expect(stockLabels[1]).toContain('2.75 KG');
- expect(stockLabels[2]).toContain('0 PIECE · نفد المخزون');
+ expect(stockLabels[0]).toBe('11 قطعة');
+ expect(stockLabels[1]).toBe('2.75 كيلوغرام');
+ expect(stockLabels[2]).toBe('0 قطعة · نفد المخزون');
  expect(rows[2].disabled).toBe(true);
 });
 
@@ -125,6 +127,7 @@ test('retains a failed or ambiguous scan for selection without adding a basket l
 test('edits a basket price, validates it against cashier permissions and can restore catalogue pricing',async()=>{
  await render('en');
  await act(async()=>host.querySelector('#sale-products-panel li button').click());
+ act(()=>host.querySelector('#sale-price-editing').click());
  const edit=host.querySelector('button[aria-controls="sale-price-0"]');
  const review=[...host.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
  act(()=>edit.click());
@@ -143,6 +146,35 @@ test('edits a basket price, validates it against cashier permissions and can res
  await act(async()=>review.click());
  expect(writes()[1][1].body.lines[0]).not.toHaveProperty('unitPriceOverride');
  expect(writes()[1][1].body.clientKey).not.toBe(writes()[0][1].body.clientKey);
+});
+
+test('cashier pricing follows the saved business setting and turning editing off restores catalogue prices',async()=>{
+ const context={role:'CASHIER',business:{id:'b',baseCurrency:'USD',allowCashierPriceChanges:false},permissions:{'sales.create':true}};
+ const view=()=> <LanguageProvider><Editor {...{context,api,done}} lang="en" c={k=>k} close={()=>{}}/></LanguageProvider>;
+ await act(async()=>root.render(view()));
+ await act(async()=>host.querySelector('#sale-products-panel li button').click());
+ expect(host.textContent).toContain('Fixed prices');
+ expect(host.querySelector('#sale-price-editing')).toBeNull();
+ expect(host.querySelector('#sale-price-0')).toBeNull();
+ context.business.allowCashierPriceChanges=true;
+ await act(async()=>root.render(view()));
+ const toggle=host.querySelector('#sale-price-editing');
+ expect(toggle.getAttribute('aria-checked')).toBe('false');
+ act(()=>toggle.click());
+ act(()=>host.querySelector('button[aria-controls="sale-price-0"]').click());
+ act(()=>fill(host.querySelector('#sale-price-0'),'1.25'));
+ act(()=>fill(host.querySelector('#sale-quantity-0'),'2'));
+ const review=[...host.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
+ await act(async()=>review.click());
+ const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
+ expect(writes()[0][1].body.lines[0].unitPriceOverride).toBe('1.25');
+ act(()=>toggle.click());
+ expect(host.querySelector('#sale-price-0')).toBeNull();
+ expect(host.querySelector('#sale-quantity-0').value).toBe('2');
+ await act(async()=>review.click());
+ expect(writes()[1][1].body.lines[0]).not.toHaveProperty('unitPriceOverride');
+ act(()=>toggle.click());
+ expect(host.querySelector('#sale-price-0').value).toBe('2');
 });
 
 test('changing the visible sales filters resets pagination and rejects reversed dates',async()=>{

@@ -1,3 +1,4 @@
+import { DraftNotifications } from '../../lib/localDraft';
 import RequiredMark from '../RequiredMark';
 import TableTools from './TableTools';
 import { TableSearchButton } from '../page-layout/PageToolbar';
@@ -41,5 +42,5 @@ function PlainTable({headers,children,empty,c,tableClassName,compact,numericHead
   </TableRegion>;
 }
 export function Modal({ title, description, children, close, busy, c, lang, returnFocus, wide = false }) {
-  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}><DialogContent {...(!description&&{'aria-describedby':undefined})} closeLabel={c('close')} onCloseAutoFocus={event => { if (returnFocus?.isConnected) { event.preventDefault(); returnFocus.focus(); } }} dir={lang === 'ar' ? 'rtl' : 'ltr'} className={`${wide ? 'max-w-6xl' : 'max-w-lg'} w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto rounded-xl bg-white text-start`} onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}><DialogTitle className="pe-8">{title}</DialogTitle>{description&&<DialogDescription>{description}</DialogDescription>}{children}</DialogContent></Dialog>;
+  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}><DialogContent {...(!description&&{'aria-describedby':undefined})} closeLabel={c('close')} onCloseAutoFocus={event => { if (returnFocus?.isConnected) { event.preventDefault(); returnFocus.focus(); } }} dir={lang === 'ar' ? 'rtl' : 'ltr'} className={`${wide ? 'max-w-6xl' : 'max-w-lg'} w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto rounded-xl bg-white text-start`} onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}><DialogTitle className="pe-8">{title}</DialogTitle>{description&&<DialogDescription>{description}</DialogDescription>}<DraftNotifications dialog>{children}</DraftNotifications></DialogContent></Dialog>;
 }

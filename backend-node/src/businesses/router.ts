@@ -26,6 +26,7 @@ const businessPatch = z.object({
   actionLabels: z.object({ar: localizedActions, en: localizedActions}).strict().optional(),
   countryCode: z.string().refine(v => v in countryCurrencies).nullable().optional(),
   salesTaxRate: z.string().regex(/^(0|[1-9]\d?)(\.\d{1,4})?$|^100(?:\.0{1,4})?$/).optional(),
+  allowCashierPriceChanges: z.boolean().optional(),
   revision: z.number().int().nonnegative(), name: z.string().trim().min(2).max(120).optional(), baseCurrency: currency.optional(),
   timezone: z.string().max(80).refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }).optional(),
   dateFormat: z.enum(['dmy','mdy','ymd']).optional(), numberFormat: z.enum(['western','european','arabic']).optional(),

@@ -38,7 +38,7 @@ export default function ProductImport({businessId,api,c,lang,close,done,returnFo
   const rows=preview?.rows.slice((page-1)*25,page*25)||[];
   const ar=lang==='ar';
   return <Modal title={ar?'استيراد المنتجات':'Import products'} description={preview?(ar?'راجع المنتجات، ثم أكّد الاستيراد.':'Review your products, then confirm the import.'):(ar?'اختر ملفك. سنتعرّف على الأعمدة العربية والإنجليزية تلقائيًا.':'Choose your file. Arabic and English columns are matched automatically.')} {...{c,lang,busy,returnFocus}} close={dismiss}>
-    {!result&&(['error','conflict'].includes(draft.status)||!draft.online)&&<LocalDraftNotice draft={{...draft,discard:discardDraft}} {...{lang,busy}}/>}<Feedback error={error} c={c}/>
+    {!result&&<LocalDraftNotice draft={draft} showDiscard={false} {...{lang,busy}}/>}<Feedback error={error} c={c}/>
     {result?<><p role="status" className="font-semibold text-emerald-700">{c('importCompleted')} · {result.count}</p><p className="text-sm text-slate-600">{c('importNoStock')}</p><button className={primaryClass} onClick={done}>{c('close')}</button></>:<>
       <input ref={fileInput} id="product-import-file" className="hidden" aria-label={c('importFile')} type="file" accept=".xlsx,.csv,text/csv" disabled={busy} onChange={pick}/>
       {!file?<button type="button" className="flex flex-col items-center gap-3 w-full rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center hover:border-emerald-500 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50" disabled={busy} onClick={()=>fileInput.current?.click()}>
@@ -47,7 +47,7 @@ export default function ProductImport({businessId,api,c,lang,close,done,returnFo
         <span className="text-xs text-slate-500">{ar?'حتى ٥٠٠ منتج · ١ ميغابايت':'Up to 500 products · 1 MB'}</span>
       </button>:<div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 min-w-0">
         <FileSpreadsheet className="h-5 w-5 text-emerald-600 shrink-0" aria-hidden="true"/>
-        <div className="min-w-0 flex-1"><p className="text-sm font-medium break-all">{file.name}</p>{draft.restored&&<p className="text-xs text-slate-500">{ar?'تمت استعادة ملفك السابق':'Your previous file was restored'}</p>}</div>
+        <p className="min-w-0 flex-1 break-all text-sm font-medium">{file.name}</p>
         <button type="button" className="text-sm text-emerald-700 underline shrink-0 disabled:opacity-50" disabled={busy} onClick={()=>fileInput.current?.click()}>{ar?'تغيير الملف':'Change file'}</button>
       </div>}
       {!preview&&<>

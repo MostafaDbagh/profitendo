@@ -66,6 +66,7 @@ model Business {
   initialSetupPending Boolean @default(false) @map("initial_setup_pending")
   countryCode String? @map("country_code") @db.VarChar(2)
   salesTaxRate Decimal @default(0) @map("sales_tax_rate") @db.Decimal(7,4)
+  allowCashierPriceChanges Boolean @default(false) @map("allow_cashier_price_changes")
   baseCurrency String @default("USD") @map("base_currency")
   timezone     String @default("UTC")
   dateFormat   String @default("dmy") @map("date_format")

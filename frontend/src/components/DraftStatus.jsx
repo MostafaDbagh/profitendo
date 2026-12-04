@@ -1,21 +1,29 @@
-import { CheckCircle2, CloudOff, Loader2 } from "lucide-react";
-import { useLanguage } from "../context/LanguageContext";
+import { useEffect, useId, useRef } from 'react';
+import { toast } from 'sonner';
+import { useLanguage } from '../context/LanguageContext';
+import { DRAFT_NOTICE_DURATION } from '../lib/localDraft';
 
-const CONF = {
-  saving: { Icon: Loader2, key: "draftSaving", cls: "text-slate-400", spin: true },
-  saved: { Icon: CheckCircle2, key: "draftSaved", cls: "text-emerald-500", spin: false },
-  error: { Icon: CloudOff, key: "draftSaveFailed", cls: "text-amber-500", spin: false },
-};
+export function DraftStatus({status}) {
+  const {t} = useLanguage();
+  const id = useId();
+  const lastMessage = useRef(null);
+  const message = status === 'saved' ? t('draftSaved') : status === 'error' ? t('draftSaveFailed') : null;
 
-export function DraftStatus({ status }) {
-  const { t } = useLanguage();
-  const c = CONF[status];
-  if (!c) return null;
-  return (
-    <span data-testid="draft-status" data-status={status}
-      className={`inline-flex items-center gap-1.5 text-xs font-semibold ${c.cls}`}>
-      <c.Icon className={`w-3.5 h-3.5 ${c.spin ? "animate-spin" : ""}`} />
-      {t(c.key)}
-    </span>
-  );
+  useEffect(() => () => {
+    lastMessage.current = null;
+    toast.dismiss(id);
+  }, [id]);
+
+  useEffect(() => {
+    if (status === 'idle') {
+      if (lastMessage.current) toast.dismiss(id);
+      lastMessage.current = null;
+    } else if (message && message !== lastMessage.current) {
+      lastMessage.current = message;
+      const notify = status === 'error' ? toast.warning : toast.success;
+      notify(message, {id, duration: DRAFT_NOTICE_DURATION});
+    }
+  }, [id, status, message]);
+
+  return null;
 }

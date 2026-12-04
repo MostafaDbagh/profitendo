@@ -19,6 +19,11 @@ function fail(code:string,status=409):never{throw new ApiError(status,code,code)
 const include={lines:{include:{product:{select:{active:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true} as const;
 type Sale=Prisma.SaleGetPayload<{include:typeof include}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
+function checkUnitPriceChange(access:Access, belowCatalogue:boolean) {
+ if(access.membership.role==='CASHIER'){
+  if(!access.business.allowCashierPriceChanges)fail('CASHIER_PRICES_LOCKED',403);
+ }else if(belowCatalogue&&!access.permissions['sales.discount'])fail('FORBIDDEN',403);
+}
 function present(doc:Sale,access:Access){
  const {requestHash,clientKey,checkoutKey,checkoutHash,...data}=doc;
  const edit=doc.status==='DRAFT'&&access.permissions['sales.create']&&(doc.actorId===access.user.id||access.permissions['sales.manage']);
@@ -51,8 +56,8 @@ export class SalesService{
    const pack=entry.packId?p.packs.find(p=>p.id===entry.packId&&!p.retiredAt):null;if(entry.packId&&!pack)fail('PACK_NOT_FOUND',404);
    const listPrice=p.sellingPrice.toFixed(4);
    const unitPrice=entry.unitPriceOverride??listPrice;
-   if(p.sellingPrice.gt(unitPrice)&&!access.permissions['sales.discount'])fail('FORBIDDEN',403);
    const catalogueUnitPrice=p.sellingPrice.equals(unitPrice)?null:listPrice;
+   if(catalogueUnitPrice!==null)checkUnitPriceChange(access,p.sellingPrice.gt(unitPrice));
    const factor=pack?.baseQuantity.toFixed(4)??'1.0000',baseQuantity=convertPack(entry.quantity,factor),gross=lineGross(baseQuantity,unitPrice,digits),reduction=entry.discountPercent===undefined?exactMoney(entry.discount,digits):scaled(exclusiveTax(gross,entry.discountPercent,digits));
    if(reduction>0n||Number(entry.discountPercent??0)>0){if(!access.permissions['sales.discount'])fail('FORBIDDEN',403);if(entry.discountReason.length<5)fail('DISCOUNT_REASON_REQUIRED',422);}
    if(reduction>scaled(gross))fail('DISCOUNT_EXCEEDED',422);
@@ -124,7 +129,10 @@ export class SalesService{
   this.edit(doc,access,input.revision);await requireLocation(this.auth,tx,ctx,bid,doc.locationId,'sales.create');await entitled(tx,bid);
   if(await tx.sale.findUnique({where:{businessId_checkoutKey:{businessId:bid,checkoutKey:input.clientKey}}}))fail('IDEMPOTENCY_CONFLICT');
   if(doc.expiresAt<=new Date())fail('QUOTE_EXPIRED');if(exactMoney(input.expectedTotal,doc.currencyDigits)!==scaled(doc.total.toFixed(4)))fail('TOTAL_CHANGED');
-  if(!access.permissions['sales.discount']&&(doc.discount.gt(0)||doc.lines.some(line=>line.catalogueUnitPrice?.gt(line.unitPrice))))fail('FORBIDDEN',403);
+  if(!access.permissions['sales.discount']&&doc.discount.gt(0))fail('FORBIDDEN',403);
+  for(const line of doc.lines){
+   if(line.catalogueUnitPrice!==null)checkUnitPriceChange(access,line.catalogueUnitPrice.gt(line.unitPrice));
+  }
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();

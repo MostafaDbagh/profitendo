@@ -11,6 +11,7 @@ import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import FifoSettings from './FifoSettings';
 import { useState } from 'react';
 import { Field } from '../auth-v2/Fields';
+import { Switch } from '../ui/switch';
 import { Feedback, panelClass, primaryClass } from './UI';
 const countryCurrencies = {SY:'SYP',AE:'AED',SA:'SAR',QA:'QAR',OM:'OMR',JO:'JOD',LB:'LBP',IQ:'IQD',KW:'KWD',BH:'BHD',EG:'EGP',YE:'YER',TR:'TRY',US:'USD',GB:'GBP',DE:'EUR',FR:'EUR',ES:'EUR',IT:'EUR',NL:'EUR',AT:'EUR',BE:'EUR',IE:'EUR',PT:'EUR',GR:'EUR',FI:'EUR',CY:'EUR'};
 const countries = Object.keys(countryCurrencies);
@@ -36,10 +37,10 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
     setBusy(true); setError(''); setNotice('');
     try {
       const { revision, name, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate, countryCode } = form;
-      const updated = await api(`/businesses/${business.id}`, { method: 'PATCH', body: { revision, name, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: syria ? '0' : salesTaxRate, countryCode: countryCode ?? null, ...(form.actionLabels && {actionLabels:form.actionLabels}) } });
+      const updated = await api(`/businesses/${business.id}`, { method: 'PATCH', body: { revision, name, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: syria ? '0' : salesTaxRate, countryCode: countryCode ?? null, allowCashierPriceChanges: form.allowCashierPriceChanges, ...(form.actionLabels && {actionLabels:form.actionLabels}) } });
       setForm(updated); onName(updated.name); draft.clear();setNotice('saved');
       if (initialSetup) onSetupComplete();
-      else if (form.actionLabels !== business.actionLabels) reload();
+      else if (form.actionLabels !== business.actionLabels || updated.allowCashierPriceChanges !== business.allowCashierPriceChanges) reload();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   return <PageLayout as="div"><form className={`${panelClass} space-y-5 max-w-3xl`} onSubmit={save}>
@@ -58,6 +59,13 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></OptionalFields></div>:<>      <Select id="business-date" label={c('dateFormat')} value={form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></>}
 
+      {!initialSetup && editable && <div className="sm:col-span-2 flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-4">
+        <div><label htmlFor="cashier-price-changes" className="cursor-pointer text-sm font-semibold text-slate-800">{lang==='ar'?'السماح للكاشير بتعديل سعر البيع':'Allow cashiers to change sale prices'}</label>
+          <p id="cashier-price-hint" className="mt-1 text-xs text-slate-600">{lang==='ar'?'عند التفعيل، يستطيع الكاشير اختيار سعر خاص للصنف داخل سلة البيع. عند الإيقاف، يُستخدم سعر المنتج المسجّل.':'When enabled, cashiers can set a price per item in the sale basket. When off, the basket uses catalogue prices.'}</p></div>
+        <Switch id="cashier-price-changes" dir="ltr" aria-describedby="cashier-price-hint" checked={!!form.allowCashierPriceChanges}
+          onCheckedChange={checked=>{setForm(current=>({...current,allowCashierPriceChanges:checked}));setNotice('');}}
+          className="data-[state=checked]:bg-emerald-700 data-[state=unchecked]:bg-slate-400"/>
+      </div>}
       {!initialSetup && <Disclosure className="sm:col-span-2" title={lang==='ar'?'تسميات الأزرار':'Button labels'}>
         <p className="text-xs text-slate-600">{lang==='ar'?'عدّل التسميات العربية لهذا النشاط. اترك الحقل فارغًا لاستخدام التسمية الأصلية.':'Edit the English labels for this business. Leave a field blank to use its default.'}</p>
         {['addProduct','newSale'].map(key=>{

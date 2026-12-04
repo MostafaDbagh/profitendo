@@ -10,7 +10,7 @@ import { OwnerPinUnlock } from '../components/business-v2/OwnerPin';
 
 import { cashierTabs } from '../components/business-v2/cashierTabs';
 import * as Dialog from '@radix-ui/react-dialog';
-import { DraftScope } from '../lib/localDraft';
+import { DraftScope, DraftNotifications } from '../lib/localDraft';
 import { UpgradeContext } from '../components/business-v2/UI';
 import SubscriptionNotice from '../components/business-v2/SubscriptionNotice';
 import {useTabScroll} from '../hooks/useTabScroll';
@@ -226,6 +226,6 @@ export default function BusinessV2() {
     {!businesses && !error && <WorkspaceLoader label={c('loading')} />}
     {businesses?.length === 0 && params.get('tab')==='security'&&<PageContainer><Security {...{api,lang}}/></PageContainer>}
     {businesses?.length === 0 && params.get('tab')!=='security' && <div className="px-4 md:px-8 space-y-4"><p className="text-sm text-slate-500">{c('noBusiness')}</p><Link className={buttonClass} to="/billing-v2">{lang==='ar'?'الفوترة وإلغاء الاشتراك':'Billing and cancellation'}</Link><Link className={`${buttonClass} ms-2`} to="/contact">{lang==='ar'?'تواصل معنا':'Contact Us'}</Link></div>}
-    {hasBusiness && <WorkspaceErrorBoundary key={selected} lang={lang}><BusinessWorkspace key={selected} businessId={selected} {...{ api, c, lang, businessControls }} onShopName={setHeaderShop} onName={onName} /></WorkspaceErrorBoundary>}
+    {hasBusiness && <WorkspaceErrorBoundary key={selected} lang={lang}><DraftNotifications><BusinessWorkspace key={selected} businessId={selected} {...{ api, c, lang, businessControls }} onShopName={setHeaderShop} onName={onName} /></DraftNotifications></WorkspaceErrorBoundary>}
   </div>;
 }

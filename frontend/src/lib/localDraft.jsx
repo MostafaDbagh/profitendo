@@ -1,6 +1,10 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { CircleAlert, FileCheck2, X } from 'lucide-react';
 
 export const DraftScope = createContext(null);
+export const DRAFT_NOTICE_DURATION = 5000;
+const DraftNoticeTarget = createContext(null);
 const prefix = 'profitendo:entry:v1:';
 
 // Only explicitly selected business fields belong here. Never store credentials,
@@ -106,13 +110,38 @@ export function useLocalDraft(name, values, restore) {
     if (!window.confirm(scope.lang === 'ar' ? 'حذف هذه المسودة وإعادة الحقول إلى البداية؟' : 'Discard this draft and reset the fields?')) return;
     reset();
   }
-  return {status, restored, online, clear, discard, reset, checkpoint};
+  return {key, status, restored, online, clear, discard, reset, checkpoint};
 }
 
-export function LocalDraftNotice({draft, lang, busy}) {
+// Keep actions for modal drafts inside the dialog's focus and pointer boundary.
+export function DraftNotifications({children, dialog = false}) {
+  const [target, setTarget] = useState(null);
+  const placement = dialog
+    ? 'sticky bottom-0 z-10 h-0 justify-end'
+    : 'fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md sm:bottom-6';
+  return <DraftNoticeTarget.Provider value={target}>
+    {children}
+    <div ref={setTarget} className={`pointer-events-none flex flex-col gap-2 empty:hidden print:hidden ${placement}`} />
+  </DraftNoticeTarget.Provider>;
+}
+
+export function LocalDraftNotice({draft, lang, busy, showDiscard = true}) {
+  const target = useContext(DraftNoticeTarget);
+  if (!target || (draft.status === 'idle' && !draft.restored && draft.online)) return null;
+  // Form edits recreate the draft object. Restart the timer only for a new notice.
+  const eventKey = JSON.stringify([draft.key, draft.status, draft.restored, draft.online]);
+  return createPortal(<DraftToast {...{draft, lang, busy, showDiscard}} />, target, eventKey);
+}
+
+function DraftToast({draft, lang, busy, showDiscard}) {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(false), DRAFT_NOTICE_DURATION);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!visible) return null;
   const ar = lang === 'ar';
   const problem = ['error', 'conflict'].includes(draft.status);
-  if(draft.status==='idle'&&!draft.restored&&draft.online)return null;
   const text = problem
     ? (ar ? 'تعذّر حفظ المسودة على هذا الجهاز. قد تكون مساحة التخزين ممتلئة أو المسودة مفتوحة في تبويب آخر. لا تغلق الصفحة قبل حفظ عملك.' : 'Draft could not be saved on this device. Storage may be unavailable or another tab may have changed it. Keep this page open until you save your work.')
     : draft.restored
@@ -120,8 +149,16 @@ export function LocalDraftNotice({draft, lang, busy}) {
       : draft.status === 'saved'
         ? (ar ? 'تم حفظ المسودة على هذا الجهاز.' : 'Draft saved on this device.')
         : (ar ? 'لم تُرسل البيانات بعد.' : 'Changes have not been submitted.');
-  return <div className={`text-xs flex flex-wrap items-center justify-between gap-2 ${problem ? 'rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900' : 'text-slate-500'}`} data-testid="local-draft-notice">
-    <p role={problem ? 'alert' : 'status'}>{text}{!draft.online && <> {ar ? 'أنت غير متصل؛ الإرسال يحتاج إلى الإنترنت.' : 'You are offline; submitting requires internet.'}</>}</p>
-    {draft.status !== 'idle' && <button type="button" disabled={busy} className="underline underline-offset-4 font-medium" onClick={draft.discard}>{ar ? 'حذف المسودة' : 'Discard draft'}</button>}
+  const warning = problem || !draft.online;
+  const Icon = warning ? CircleAlert : FileCheck2;
+  return <div dir={ar ? 'rtl' : 'ltr'} data-testid="local-draft-notice"
+    className={`pointer-events-auto flex shrink-0 items-start gap-3 rounded-xl border bg-white px-4 py-3 text-start text-sm text-slate-800 shadow-lg ${warning ? 'border-amber-200' : 'border-emerald-200'}`}>
+    <Icon aria-hidden="true" className={`mt-1 h-5 w-5 shrink-0 ${warning ? 'text-amber-700' : 'text-emerald-700'}`}/>
+    <div className="min-w-0 flex-1">
+      <p role={problem ? 'alert' : 'status'} className="leading-relaxed">{text}{!draft.online && <> {ar ? 'أنت غير متصل؛ الإرسال يحتاج إلى الإنترنت.' : 'You are offline; submitting requires internet.'}</>}</p>
+      {showDiscard && draft.status !== 'idle' && <button type="button" disabled={busy} className="mt-1 min-h-8 rounded text-xs font-medium text-slate-600 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-600" onClick={draft.discard}>{ar ? 'حذف المسودة' : 'Discard draft'}</button>}
+    </div>
+    <button type="button" aria-label={ar ? 'إغلاق الإشعار' : 'Dismiss notification'} onClick={()=>setVisible(false)}
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-600"><X aria-hidden="true" className="h-4 w-4"/></button>
   </div>;
 }

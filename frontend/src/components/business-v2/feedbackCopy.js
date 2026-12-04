@@ -1,5 +1,6 @@
 export const feedbackCopy={
  en:{
+ CASHIER_PRICES_LOCKED:'The owner has locked cashier prices. Review the basket at catalogue prices before collecting payment.',
  PAYMENT_CURRENCY_MISMATCH:"This document uses a different currency from the business. This payment was not recorded. Ask the owner to review the currency settings.",
  cashClosed:"Cash drawer closed. The counted cash and any difference have been recorded.",
  FORBIDDEN:"You do not have permission for this action. Ask the business owner for access.",
@@ -31,6 +32,7 @@ export const feedbackCopy={
  reopen:'Reopen screen',support:'Contact support',
  },
  ar:{
+ CASHIER_PRICES_LOCKED:'ثبّت المالك أسعار البيع للكاشير. راجع السلة بأسعار المنتجات المسجّلة قبل تحصيل الدفع.',
  PAYMENT_CURRENCY_MISMATCH:"عملة هذا المستند تختلف عن عملة النشاط. لم تُسجّل الدفعة. اطلب من المالك مراجعة إعدادات العملة.",
  cashClosed:"تم إغلاق صندوق اليوم وتسجيل النقد المعدود وأي فرق.",
  FORBIDDEN:"ليس لديك صلاحية لهذا الإجراء. اطلب الصلاحية من مالك النشاط.",

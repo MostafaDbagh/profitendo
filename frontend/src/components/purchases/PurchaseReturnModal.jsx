@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import api, { formatApiError } from "../../lib/api";
 import { useLanguage } from "../../context/LanguageContext";
 import { fmtMoney } from "../../lib/calculations";
+import { DRAFT_NOTICE_DURATION } from "../../lib/localDraft";
 import { useInvoiceDraft } from "../../lib/draft";
 import { DraftStatus } from "../DraftStatus";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -31,7 +32,7 @@ export function PurchaseReturnModal({ open, onClose, purchases, preselect, onDon
       setQtys(p.qtys || {});
       setRefundMethod(p.refundMethod || "cash");
       setReason(p.reason || "");
-      if (p.purchaseId) toast.success(t("draftRestored"));
+      if (p.purchaseId) toast.success(t("draftRestored"), { duration: DRAFT_NOTICE_DURATION });
     },
   });
 
@@ -146,7 +147,7 @@ export function PurchaseReturnModal({ open, onClose, purchases, preselect, onDon
                 <span className="text-sm font-semibold text-slate-600">{t("colTotal")}</span>
                 <span className="text-lg font-extrabold tabular text-slate-900" data-testid="pr-total-value">{fmtMoney(totalValue)}</span>
               </div>
-              <div className="flex justify-end"><DraftStatus status={draftStatus} /></div>
+              <DraftStatus status={draftStatus} />
               <button data-testid="pr-submit-btn" onClick={submit} disabled={loading || totalValue <= 0}
                 className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition-colors active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2">
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
