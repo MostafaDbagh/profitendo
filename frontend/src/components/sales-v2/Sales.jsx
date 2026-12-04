@@ -1,71 +1,128 @@
+import { Trash2 } from 'lucide-react';
 import TableStatus from '../page-layout/TableStatus';
 import Card from '../loyalty/Card';
 import CustomizableTable from '../business-v2/CustomizableTable';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import CustomerReturn from '../completion-v2/CustomerReturn';
+import {scale} from '../completion-v2/Shared';
 import { saleStaff } from './saleStaff';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
-import { useRef,useState } from 'react';
+import { useEffect,useMemo,useRef,useState } from 'react';
 import { Field } from '../auth-v2/Fields';
 import { Feedback,Modal,Select,Pager,buttonClass,primaryClass,panelClass } from '../business-v2/UI';
 import { useResource } from '../business-v2/useBusinessApi';
 import Editor from './Editor';
 import Receipt,{money} from './Receipt';
-function SaleDetail({canViewCustomers,canRedeem,doc,setDoc,path,api,c,lang,edit,close,onReturn,focusPayment=false}){
+function SaleDetail({canViewCustomers,canRedeem,returnSourcePath,doc,setDoc,path,api,c,lang,edit,close,onReturn,focusPayment=false}){
  const [method,setMethod]=useState('CASH'),[received,setReceived]=useState(doc.total),[reference,setReference]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[cancel,setCancel]=useState(null),key=useRef(crypto.randomUUID()),last=useRef(''),submitting=useRef(false);
  const draft=useLocalDraft(`checkout:${doc.id}:${doc.revision}`,{method,received,reference,clientKey:key.current,fingerprint:last.current},saved=>{setMethod(saved.method);setReceived(saved.received);setReference(saved.reference);key.current=saved.clientKey;last.current=saved.fingerprint;});
  async function complete(e){e.preventDefault();if(busy||submitting.current)return;submitting.current=true;setBusy(true);setError('');const content={revision:doc.revision,expectedTotal:doc.total,confirm:true,payment:{method,received,reference}};const fingerprint=JSON.stringify(content);if(last.current!==fingerprint){key.current=crypto.randomUUID();last.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:last.current});
  try{const result=await api(`${path}/${doc.id}/checkout`,{method:'POST',body:{...content,clientKey:key.current}});draft.clear();setDoc(result);}catch(e){setError(e.message);}finally{submitting.current=false;setBusy(false);}}
  async function cancelDraft(){setBusy(true);setError('');try{setDoc(await api(`${path}/${doc.id}/cancel`,{method:'POST',body:{revision:doc.revision,confirm:true}}));setCancel(null);}catch(e){setError(e.message);setCancel(null);}finally{setBusy(false);}}
+ const source=useResource(api,returnSourcePath);
+ const lines=source.data?.lines;
+ const fullyReturned=lines?.length>0&&lines.every(line=>scale(line.remaining)===0n);
+ const partlyReturned=lines?.some(line=>scale(line.remaining)<scale(line.quantity));
+ const returnStatus=fullyReturned?'full':partlyReturned?'partial':null;
+ const titleKey=doc.status==='DELETED'?'saleDeletedReceipt':doc.status==='COMPLETED'?'saleReceipt':'saleQuote';
  const gridClass=doc.capabilities.checkout?'lg:grid-cols-2':'grid-cols-1 max-w-2xl mx-auto w-full';
- return <PageLayout as="div"><PageHeader title={c(doc.status==='COMPLETED'?'saleReceipt':'saleQuote')} accessory={<>{doc.status==='COMPLETED'&&onReturn&&<button className={buttonClass} onClick={onReturn}>{lang==='ar'?'إرجاع منتجات':'Return items'}</button>}{doc.status==='COMPLETED'&&<button type="button" className={primaryClass} onClick={()=>window.print()}>{c('printReceipt')}</button>}<button className={buttonClass} disabled={busy} onClick={close}>{c('close')}</button></>}/><Feedback {...{c,error}}/><div className={`grid gap-5 items-start ${gridClass}`}><div className={`${panelClass} ${doc.capabilities.checkout?'order-2 lg:order-1':''}`} data-print-invoice={doc.status==='COMPLETED'?true:undefined}><Receipt {...{doc,c,lang}}/></div><div className="space-y-5 order-1 lg:order-2">
- {canViewCustomers&&doc.customerId&&<Card {...{api,c,lang}} path={path+'/loyalty'} id={doc.customerId} locationId={canRedeem?doc.locationId:null} saleId={doc.id} completed={doc.status==='COMPLETED'}/>}
+ return <PageLayout as="div"><PageHeader title={c(titleKey)} accessory={<>{doc.status==='COMPLETED'&&onReturn&&!fullyReturned&&<>
+   <button type="button" className={buttonClass} onClick={()=>onReturn('partial')}>{lang==='ar'?'إرجاع منتجات':'Return items'}</button>
+   <button type="button" data-action="cancel" className={buttonClass} onClick={()=>onReturn('full')}>{lang==='ar'?'إلغاء الفاتورة':'Cancel invoice'}</button>
+  </>}{doc.status==='COMPLETED'&&<button type="button" className={primaryClass} onClick={()=>window.print()}>{c('printReceipt')}</button>}<button className={buttonClass} disabled={busy} onClick={close}>{c('close')}</button></>}/><Feedback {...{c,error}}/><div className={`grid gap-5 items-start ${gridClass}`}><div className={`${panelClass} ${doc.capabilities.checkout?'order-2 lg:order-1':''}`} data-print-invoice={doc.status==='COMPLETED'?true:undefined}><Receipt {...{doc,c,lang,returnStatus}}/></div><div className="space-y-5 order-1 lg:order-2">
+ {canViewCustomers&&doc.customerId&&doc.status!=='DELETED'&&<Card {...{api,c,lang}} path={path+'/loyalty'} id={doc.customerId} locationId={canRedeem?doc.locationId:null} saleId={doc.id} completed={doc.status==='COMPLETED'}/>}
  {doc.capabilities.checkout&&<form onSubmit={complete} className={`${panelClass} space-y-4`}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{lang==='ar'?'تحصيل الدفع':'Take payment'}</h3><strong className="text-lg text-emerald-700"><bdi>{money(doc.total,doc,lang)}</bdi></strong></div><LocalDraftNotice {...{draft,lang,busy}}/><fieldset disabled={busy} className="space-y-4"><Select id="sale-method" autoFocus={focusPayment} label={c('salePayment')} value={method} onChange={e=>{setMethod(e.target.value);setReceived(doc.total);}}>{['CASH','CARD','TRANSFER'].map(k=><option key={k} value={k}>{c(k)}</option>)}</Select><Field id="sale-received" label={`${c('saleReceived')} (${doc.currency})`} placeholder={c('saleReceivedPlaceholder')} value={received} onChange={e=>setReceived(e.target.value)} inputMode="decimal" required pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?"/>{method!=='CASH'&&<Field id="sale-payment-reference" label={c('salePaymentReference')} placeholder={c('salePaymentReferencePlaceholder')} value={reference} onChange={e=>setReference(e.target.value)} required maxLength={150}/>}<p className="text-sm text-slate-500">{c('salePaymentHint')}</p><button className={`${primaryClass} w-full`} disabled={busy}>{c(busy?'saving':'completeSale')}</button></fieldset></form>}
  <div className="flex flex-wrap gap-2">{doc.capabilities.edit&&<button className={buttonClass} disabled={busy} onClick={edit}>{c('saleEdit')}</button>}{doc.capabilities.cancel&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>setCancel(e.currentTarget)}>{c('saleCancel')}</button>}</div></div></div>
  {cancel&&<Modal {...{c,lang,busy}} title={c('saleConfirmCancel')} description={c('saleConfirmCancelHint')} returnFocus={cancel} close={()=>setCancel(null)}><div className="flex gap-2"><button className={buttonClass} disabled={busy} onClick={()=>setCancel(null)}>{c('close')}</button><button className={primaryClass} disabled={busy} onClick={cancelDraft}>{c('confirm')}</button></div></Modal>}</PageLayout>;
 }
 export default function Sales({context,api,c,lang,initialAction,reload}){
- const path=`/businesses/${context.business.id}/sales`,[page,setPage]=useState(1),[doc,setDoc]=useState(null),[returning,setReturning]=useState(false),[editorStep,setEditorStep]=useState(['new','setup'].includes(initialAction) && context.permissions['sales.create'] ? 'basket' : null),[openFailure,setOpenFailure]=useState(null),[loading,setLoading]=useState(false);
- const [filters,setFilters]=useState({from:'',to:'',status:''});
- const invalidRange=Boolean(filters.from&&filters.to&&filters.from>filters.to);
- const query=new URLSearchParams({page:String(page)});
- for(const [key,value] of Object.entries(filters)) if(value) query.set(key,value);
- const resource=useResource(api,invalidRange?null:`${path}?${query}`);
- function changeFilter(key,value){
-  setFilters(current=>({...current,[key]:value}));
+ const path=`/businesses/${context.business.id}/sales`,[doc,setDoc]=useState(null),[returning,setReturning]=useState(false),[editorStep,setEditorStep]=useState(['new','setup'].includes(initialAction) && context.permissions['sales.create'] ? 'basket' : null),[openFailure,setOpenFailure]=useState(null),[loading,setLoading]=useState(false);
+ const timezone=context.business.timezone||'UTC';
+ const calendar=useMemo(()=>new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}),[timezone]);
+ const [filters,setFilters]=useState(()=>({day:calendar.format(new Date()),followToday:true,status:'',page:1}));
+ const {day,status,page,followToday}=filters;
+ const [deleteTarget,setDeleteTarget]=useState(null),[deleteError,setDeleteError]=useState('');
+ const deleting=useRef(false);
+ useEffect(()=>{
+  if(!followToday)return;
+  let timer;
+  function syncToday(){
+   clearTimeout(timer);
+   const now=new Date(),today=calendar.format(now);
+   setFilters(current=>current.followToday&&current.day!==today?{...current,day:today,page:1}:current);
+   timer=setTimeout(syncToday,60000-(now.getTime()%60000));
+  }
+  syncToday();
+  window.addEventListener('focus',syncToday);
+  return ()=>{clearTimeout(timer);window.removeEventListener('focus',syncToday);};
+ },[calendar,followToday]);
+ const query=new URLSearchParams({page:String(page),from:day,to:day});
+ if(status)query.set('status',status);
+ const resource=useResource(api,`${path}?${query}`);
+ const setPage=next=>setFilters(current=>({...current,page:next}));
+ function changeFilters(update){
+  setFilters(current=>({...current,...update,page:1}));
   setOpenFailure(null);
-  setPage(1);
+  setDeleteError('');
+ }
+ function chooseDay(value){
+  const today=calendar.format(new Date());
+  changeFilters({day:value||today,followToday:!value||value===today});
  }
  const close=()=>{setEditorStep(null);setDoc(null);setOpenFailure(null);resource.reload();};
+ async function deleteOrder(){
+  if(!deleteTarget||deleting.current)return;
+  deleting.current=true;setLoading(true);setDeleteError('');
+  const {row}=deleteTarget;
+  try{
+   await api(`${path}/${row.id}/delete`,{method:'POST',body:{revision:row.revision,confirm:true}});
+   if(status&&resource.data?.items.length===1&&page>1)setPage(page-1);
+  }catch(e){setDeleteError(e.message);}
+  finally{deleting.current=false;setLoading(false);setDeleteTarget(null);resource.reload();}
+ }
  async function open(id){setLoading(true);setOpenFailure(null);try{setDoc(await api(`${path}/${id}`));}catch(e){setOpenFailure({id,message:e.message});}finally{setLoading(false);}}
- if(returning&&doc)return <CustomerReturn {...{context,api,c,lang}} initialSale={doc} close={()=>setReturning(false)}/>;
+ if(returning&&doc)return <CustomerReturn {...{context,api,c,lang}} initialSale={doc} fullReturn={returning==='full'} close={()=>setReturning(false)}/>;
  const review = doc && <SaleDetail key={`${doc.id}-${doc.revision}`} {...{doc,path,api,c,lang}} close={editorStep==='payment'?()=>setEditorStep('basket'):close}
    canViewCustomers={context.permissions['customers.view']} canRedeem={context.permissions['loyalty.redeem']}
+   returnSourcePath={doc.status==='COMPLETED'&&context.permissions['returns.view']?`/businesses/${context.business.id}/workflows/adjustments/source/${doc.id}?kind=CUSTOMER_RETURN`:null}
    focusPayment={editorStep==='payment'} edit={()=>setEditorStep('basket')}
    setDoc={updated=>{setDoc(updated);setEditorStep(null);resource.reload();}}
-   onReturn={context.permissions['returns.create']&&context.permissions['returns.view']?()=>setReturning(true):undefined}/>;
+   onReturn={context.permissions['returns.create']&&context.permissions['returns.view']?setReturning:undefined}/>;
  if(editorStep)return <Editor {...{context,api,c,lang,doc,close}} checkout={editorStep==='payment'?review:null}
    done={saved=>{setDoc(saved);setEditorStep(saved.status==='DRAFT'?'payment':null);resource.reload();}}/>;
  if(doc)return review;
  return <PageLayout as="div" title={c('sales')} actions={[
   {id:'new-sale',label:context.business.actionLabels?.[lang]?.['newSale'] || c('newSale'),variant:'primary',visible:!!context.permissions['sales.create'],onClick:()=>setEditorStep('basket')},
  ]}>
- <div className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-3">
-  <Field id="sales-from" type="date" wrapperClassName="min-w-0" label={c('dateFrom')} value={filters.from}
-    max={filters.to||undefined} onChange={e=>changeFilter('from',e.target.value)}/>
-  <Field id="sales-to" type="date" wrapperClassName="min-w-0" label={c('dateTo')} value={filters.to}
-    min={filters.from||undefined} aria-invalid={invalidRange} aria-describedby={invalidRange?'sales-date-error':undefined}
-    onChange={e=>changeFilter('to',e.target.value)}/>
-  <div className="col-span-2 sm:col-span-1"><Select id="sales-status" label={c('saleStatus')} value={filters.status} onChange={e=>changeFilter('status',e.target.value)}>
+ <div className="grid min-w-0 gap-3 sm:max-w-xl sm:grid-cols-2">
+  <Field id="sales-date" type="date" wrapperClassName="min-w-0" label={c('saleDate')} value={day} onChange={e=>chooseDay(e.target.value)}/>
+  <Select id="sales-status" label={c('saleStatus')} value={status} onChange={e=>changeFilters({status:e.target.value})}>
    <option value="">{c('saleAll')}</option>
-   {['DRAFT','COMPLETED','CANCELLED'].map(s=><option key={s} value={s}>{c(s)}</option>)}
-  </Select></div>
+   {['DRAFT','COMPLETED','CANCELLED','DELETED'].map(s=><option key={s} value={s}>{c(s)}</option>)}
+  </Select>
  </div>
- {invalidRange&&<p id="sales-date-error" role="alert" className="text-sm text-red-700">{lang==='ar'?'اختر تاريخ نهاية يساوي تاريخ البداية أو يأتي بعده.':'Choose an end date on or after the start date.'}</p>}
  <Feedback c={c} error={openFailure?.message || resource.error} retry={openFailure ? () => open(openFailure.id) : resource.reload}/>
- {!invalidRange&&!resource.data&&!resource.error&&<LoadingState>{c('loading')}</LoadingState>}
+ <Feedback c={c} error={deleteError}/>
+ {!resource.data&&!resource.error&&<LoadingState>{c('loading')}</LoadingState>}
  <CustomizableTable tableName="sales" actionKey="newSale" {...{context,api,lang}} reload={reload} showRows={!!resource.data} tools={false}
-   c={c} headers={['reference','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions']} empty={!resource.data?.items.length}>{resource.data?.items.map(row=><tr key={row.id}><td className="px-5 py-4"><bdi>{row.reference}</bdi></td><td className="px-5 py-4">{row.locationName}</td><td className="px-5 py-4"><bdi>{row.customerName?.trim() || '—'}</bdi></td><td className="px-5 py-4"><bdi className="font-semibold text-emerald-700">{saleStaff(row,c).name}</bdi></td><td className="px-5 py-4"><TableStatus status={row.status}>{c(row.status)}</TableStatus></td><td className="px-5 py-4 whitespace-nowrap">{money(row.total,row,lang)}</td><td className="px-5 py-4"><button className={buttonClass} disabled={loading} onClick={()=>open(row.id)}>{c('openInvoice')}</button></td></tr>)}</CustomizableTable>
+   c={c} headers={['reference','saleDate','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions']} empty={!resource.data?.items.length}>{resource.data?.items.map(row=>{
+    const timestamp=row.completedAt||row.createdAt;
+    return <tr key={row.id}><td className="px-5 py-4"><bdi>{row.reference}</bdi></td>
+   <td className="px-5 py-4 whitespace-nowrap tabular-nums">{timestamp?<time dateTime={timestamp} dir="ltr">{calendar.format(new Date(timestamp))}</time>:'—'}</td><td className="px-5 py-4">{row.locationName}</td><td className="px-5 py-4"><bdi>{row.customerName?.trim() || '—'}</bdi></td><td className="px-5 py-4"><bdi className="font-semibold text-emerald-700">{saleStaff(row,c).name}</bdi></td><td className="px-5 py-4"><TableStatus status={row.status}>{c(row.status)}</TableStatus></td><td className="px-5 py-4 whitespace-nowrap">{money(row.total,row,lang)}</td><td className="px-5 py-4"><div className="flex items-center gap-2 whitespace-nowrap">
+    <button className={buttonClass} disabled={loading} onClick={()=>open(row.id)}>{c('openInvoice')}</button>
+    {row.canDelete&&<button type="button" title={c('saleDelete')} aria-label={`${c('saleDelete')} · ${row.reference}`} disabled={loading}
+      onClick={e=>{setOpenFailure(null);setDeleteError('');setDeleteTarget({row,trigger:e.currentTarget});}}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700 focus-visible:bg-red-50 focus-visible:text-red-700 focus-visible:ring-2 focus-visible:ring-red-600">
+      <Trash2 className="h-4 w-4" aria-hidden="true"/>
+    </button>}
+   </div></td></tr>;})}</CustomizableTable>
+ {deleteTarget&&<Modal {...{c,lang}} busy={loading} close={()=>setDeleteTarget(null)} returnFocus={deleteTarget.trigger}
+   title={`${c('saleDelete')} · ${deleteTarget.row.reference}`} description={c('saleDeleteHint')}>
+   <div className="flex flex-wrap gap-2">
+    <button type="button" className={buttonClass} disabled={loading} onClick={()=>setDeleteTarget(null)}>{c('close')}</button>
+    <button type="button" className={`${buttonClass} !bg-red-700 !text-white hover:!bg-red-800`} disabled={loading} onClick={deleteOrder}>{c('saleDelete')}</button>
+   </div>
+ </Modal>}
  {resource.data&&<Pager data={resource.data} {...{setPage,c}}/>}</PageLayout>;
 }

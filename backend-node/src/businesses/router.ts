@@ -19,7 +19,7 @@ const actionLabel = z.string().trim().max(48).optional();
 const labelKeys = [
   'addProduct','newSale',
   ...['catalogue','importProducts','search','findProduct','editProduct','references','scanner','options','exportCsv','assets','previous','next','productName','category','productUnitsSold','productAvailableTotal','sku','barcodeColumn','unit','sellingPrice','purchasePrice','productSaleCount','status','actions'].map(key=>'catalogue_'+key),
-  ...['reference','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions'].map(key=>'sales_'+key),
+  ...['reference','saleDate','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions'].map(key=>'sales_'+key),
 ];
 const localizedActions = z.record(z.string().refine(key=>labelKeys.includes(key)), actionLabel.unwrap()).optional();
 const businessPatch = z.object({

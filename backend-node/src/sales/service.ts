@@ -1,3 +1,4 @@
+import {businessDateRange} from '../businesses/date-range.js';
 import { exclusiveTax } from './tax.js';
 import {recordVisit,programOf} from '../loyalty/service.js';
 import { businessDay,lockCash } from '../finance/cash.js';
@@ -24,9 +25,12 @@ function checkUnitPriceChange(access:Access, belowCatalogue:boolean) {
   if(!access.business.allowCashierPriceChanges)fail('CASHIER_PRICES_LOCKED',403);
  }else if(belowCatalogue&&!access.permissions['sales.discount'])fail('FORBIDDEN',403);
 }
+function mayManageSale(actorId:string,access:Pick<Access,'user'|'permissions'>){
+ return access.permissions['sales.create']&&(actorId===access.user.id||access.permissions['sales.manage']);
+}
 function present(doc:Sale,access:Access){
  const {requestHash,clientKey,checkoutKey,checkoutHash,...data}=doc;
- const edit=doc.status==='DRAFT'&&access.permissions['sales.create']&&(doc.actorId===access.user.id||access.permissions['sales.manage']);
+ const edit=doc.status==='DRAFT'&&mayManageSale(doc.actorId,access);
  return {...data,lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
 }
 async function customerFields(tx:Tx,businessId:string,input:Pick<SalePatch,'customerId'|'customerName'|'customerPhone'>) {
@@ -46,7 +50,7 @@ export class SalesService{
   return {doc:await tx.sale.findUniqueOrThrow({where:{id},include}),access};
  }
  private edit(doc:Sale,access:Access,revision:number){
-  if(!access.permissions['sales.create']||(doc.actorId!==access.user.id&&!access.permissions['sales.manage']))fail('FORBIDDEN',403);
+  if(!mayManageSale(doc.actorId,access))fail('FORBIDDEN',403);
   if(doc.status!=='DRAFT')fail('SALE_STATE');if(doc.revision!==revision)fail('REVISION_CONFLICT');
  }
  private async price(tx:Tx,bid:string,input:SalePatch['lines'],access:Access,locationId:string){
@@ -94,15 +98,13 @@ export class SalesService{
    const access=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');if(!access.permissions['locations.view'])fail('FORBIDDEN',403);
    if(q.locationId)await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.view',false);
    const where:Prisma.SaleWhereInput={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
-   if(q.from||q.to){
-    const [bounds]=await tx.$queryRaw<[{start:Date|null;end:Date|null}]>`SELECT
-     (${q.from??null}::date)::timestamp AT TIME ZONE ${access.business.timezone} AS start,
-     (${q.to??null}::date + 1)::timestamp AT TIME ZONE ${access.business.timezone} AS end`;
-    const range={...(bounds.start&&{gte:bounds.start}),...(bounds.end&&{lt:bounds.end})};
+   const range=await businessDateRange(tx,access.business.timezone,q);
+   if(range){
     // Use the same invoice date as the receipt: completion time when paid, creation time otherwise.
     where.OR=[{completedAt:range},{completedAt:null,createdAt:range}];
    }
-   const items=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true}});
+   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true}});
+   const items=rows.map(({actorId,...row})=>({...row,canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
    return {items,page:q.page,pageSize:25,total:await tx.sale.count({where})};
   });
  }
@@ -128,7 +130,17 @@ export class SalesService{
   await tx.sale.update({where:{id},data:{...pricing,...await customerFields(tx,bid,{...input,customerId:input.customerId===undefined?doc.customerId:input.customerId}),notes:input.notes,pricedBy:ctx.user.id,pricedName:ctx.user.name,revision:{increment:1}}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.repriced',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  });}
- async cancel(ctx:AuthContext,bid:string,id:string,revision:number){return this.auth.transaction(async tx=>{const {doc,access}=await this.document(tx,ctx,bid,id,true);this.edit(doc,access,revision);if(!access.permissions['sales.delete'])fail('FORBIDDEN',403);await tx.sale.update({where:{id},data:{status:'CANCELLED',revision:{increment:1}}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.cancelled',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);});}
+ async closeDraft(ctx:AuthContext,bid:string,id:string,revision:number,status:'CANCELLED'|'DELETED'){
+  return this.auth.transaction(async tx=>{
+   const {doc,access}=await this.document(tx,ctx,bid,id,true);
+   if(!access.permissions['sales.delete']||!mayManageSale(doc.actorId,access))fail('FORBIDDEN',403);
+   if(status==='DELETED'&&doc.status==='DELETED')return present(doc,access);
+   this.edit(doc,access,revision);
+   const updated=await tx.sale.update({where:{id},data:{status,revision:{increment:1}},include});
+   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:status==='DELETED'?'sale.deleted':'sale.cancelled',targetId:id,changes:{}}});
+   return present(updated,access);
+  });
+ }
  async checkout(ctx:AuthContext,bid:string,id:string,input:Checkout){return this.auth.transaction(async tx=>{
   const {doc,access}=await this.document(tx,ctx,bid,id,true),requestHash=hash(input);
   if(!access.permissions['sales.create']||(doc.actorId!==ctx.user.id&&!access.permissions['sales.manage']))fail('FORBIDDEN',403);

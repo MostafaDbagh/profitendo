@@ -103,7 +103,9 @@ it('filters and paginates invoice dates in the business timezone together with s
   expect(page.body.items).toHaveLength(25);
   expect(page.body.items[0].id).toBe(last.id);
   expect((await get(range+'&status=DRAFT&page=2',cashier)).body.items).toHaveLength(1);
-  expect((await get(range+'&status=COMPLETED',cashier)).body.items.map((row:{id:string})=>row.id)).toEqual([completed.id]);
+  const paidPage=await get(range+'&status=COMPLETED',cashier);
+  expect(paidPage.body.items).toHaveLength(1);
+  expect(paidPage.body.items[0]).toMatchObject({id:completed.id,completedAt:start.toISOString(),createdAt:before.createdAt.toISOString()});
   expect((await get(range,cashier)).body.total).toBe(27);
   expect((await get('?to='+localDay+'&status=DRAFT',cashier)).body.total).toBe(27);
   expect((await get('?from=2025-03-10&status=COMPLETED',cashier)).body.items.map((row:{id:string})=>row.id)).toContain(completedLater.id);
@@ -235,6 +237,7 @@ it('completed receipt snapshots and payments are immutable',async()=>{
  await db.product.update({where:{id:p},data:{name:'Renamed product',sellingPrice:'99'}});expect((await get(`/${d.id}`)).body.lines[0].name).toBe('Transfer product');
  await expect(db.sale.update({where:{id:d.id},data:{notes:'tamper'}})).rejects.toThrow();await expect(db.saleLine.update({where:{id:done.body.lines[0].id},data:{name:'tamper'}})).rejects.toThrow();await expect(db.salePayment.update({where:{id:done.body.payment.id},data:{reference:'tamper'}})).rejects.toThrow();
  expect((await write(`/${d.id}/cancel`,{revision:1,confirm:true})).body.error.code).toBe('SALE_STATE');
+ expect((await write(`/${d.id}/delete`,{revision:done.body.revision,confirm:true})).body.error.code).toBe('SALE_STATE');
 });
 it('rechecks discount permission and active subscription at checkout',async()=>{
  const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:cashier.user.id}}});await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'sales.discount':true}}});
@@ -270,6 +273,24 @@ it('rejects a payment request key used for another sale without deducting stock'
  const a=await draft(),b=await draft(),input=checkoutBody(a);expect((await checkout(a,input)).status).toBe(200);const before=await stock(source);expect((await checkout(b,{...checkoutBody(b),clientKey:input.clientKey})).body.error.code).toBe('IDEMPOTENCY_CONFLICT');expect(await stock(source)).toBe(before);
 });
 
+it('marks a draft as deleted once, keeps it in its tenant history, and prevents checkout',async()=>{
+ const d=await draft({},cashier), url=`/${d.id}/delete`, input={revision:d.revision,confirm:true};
+ expect((await get('?status=DRAFT',cashier)).body.items.find((row:any)=>row.id===d.id)).toMatchObject({canDelete:true,revision:d.revision});
+ expect((await get('?status=DRAFT',secondCashier)).body.items.find((row:any)=>row.id===d.id)).toMatchObject({canDelete:false});
+ expect((await write(url,input,secondCashier)).status).toBe(403);
+ expect((await write(url,input,foreign,'post',other)).status).toBe(404);
+ expect((await write(url,{...input,revision:d.revision+1},cashier)).body.error.code).toBe('REVISION_CONFLICT');
+ const before=await stock(source);
+ const results=await Promise.all([write(url,input,cashier),write(url,input,cashier)]);
+ for(const response of results)expect(response.body).toMatchObject({status:'DELETED',revision:d.revision+1,capabilities:{checkout:false,edit:false,cancel:false}});
+ expect((await get(`/${d.id}`,cashier)).body.status).toBe('DELETED');
+ expect((await get('?status=DELETED',cashier)).body.items).toEqual(expect.arrayContaining([expect.objectContaining({id:d.id,status:'DELETED',canDelete:false})]));
+ expect((await get('?status=DRAFT',cashier)).body.items.some((row:any)=>row.id===d.id)).toBe(false);
+ expect((await checkout(d,checkoutBody(d),cashier)).body.error.code).toBe('SALE_STATE');
+ expect(await db.authAudit.count({where:{targetId:d.id,action:'sale.deleted'}})).toBe(1);
+ expect(await db.salePayment.count({where:{saleId:d.id}})).toBe(0);
+ expect(await stock(source)).toBe(before);
+});
 it('requires a separate delete permission to cancel drafts while preserving edit access',async()=>{
  const d=await draft({},cashier);
  const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:cashier.user.id}}});
@@ -278,6 +299,7 @@ it('requires a separate delete permission to cancel drafts while preserving edit
   const read=await get(`/${d.id}`,cashier);
   expect(read.body.capabilities.edit).toBe(true);expect(read.body.capabilities.cancel).toBe(false);
   expect((await write(`/${d.id}/cancel`,{revision:0,confirm:true},cashier)).status).toBe(403);
+  expect((await write(`/${d.id}/delete`,{revision:0,confirm:true},cashier)).status).toBe(403);
   expect((await db.sale.findUniqueOrThrow({where:{id:d.id}})).status).toBe('DRAFT');
   await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'sales.delete':true}}});
   expect((await write(`/${d.id}/cancel`,{revision:0,confirm:true},cashier)).status).toBe(200);

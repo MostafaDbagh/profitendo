@@ -5,7 +5,7 @@ const amber = 'border-amber-200 bg-amber-50 text-amber-800';
 const blue = 'border-sky-200 bg-sky-50 text-sky-800';
 
 const tones = {
-  CANCELLED: red, CANCELLED_PAID: red, REVOKED: red, REVERSED: red,
+  CANCELLED: red, CANCELLED_PAID: red, DELETED: red, REVOKED: red, REVERSED: red,
   REJECTED: red, FAILED: red, OUT: red, SUSPENDED: red,
   INVALID: 'border-red-200 bg-red-50 text-red-700',
   COMPLETED: green, CONFIRMED: green, RECEIVED: green, POSTED: green,

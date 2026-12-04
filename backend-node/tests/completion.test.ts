@@ -75,6 +75,32 @@ it('scopes returns/counts/payments/reports and migration to tenant and assigned 
  expect((await get(`/adjustments/source/${d.id}?kind=CUSTOMER_RETURN`,cashier)).text).not.toContain('unitCost');
  expect((await request(app).post(`/api/businesses/${business}/workflows/payments`).set('Cookie',cookie(owner)).send({})).status).toBe(403);
 });
+it('filters return history by inclusive business dates before counting and paging',async()=>{
+ const sale=await sold();
+ const draft=await adjustment('CUSTOMER_RETURN',[{productId:sale.lines[0].productId,sourceLineId:sale.lines[0].id,quantity:'1'}],{sourceId:sale.id});
+ const template=await db.adjustment.findUniqueOrThrow({where:{id:draft.id}});
+ const tenant=await db.business.findUniqueOrThrow({where:{id:business}});
+ const record=(createdAt:string,locationId=source)=>({...template,id:randomUUID(),clientKey:randomUUID(),reference:randomUUID(),locationId,createdAt:new Date(createdAt)});
+ const before=record('2025-03-09T04:59:59.999Z'),after=record('2025-03-10T04:00:00Z');
+ const first=record('2025-03-09T05:00:00Z');
+ const sameDay=Array.from({length:25},()=>record('2025-03-10T03:59:59.999Z'));
+ const history=(query:string)=>get('/adjustments?kind=CUSTOMER_RETURN&'+query,cashier);
+ try{
+  await db.business.update({where:{id:business},data:{timezone:'America/New_York'}});
+  await db.adjustment.createMany({data:[before,first,...sameDay,after,record('2025-03-09T12:00:00Z',destination)]});
+  const range='from=2025-03-09&to=2025-03-09';
+  const page1=await history(range),page2=await history(range+'&page=2');
+  expect(page1.status,page1.text).toBe(200);
+  expect(page1.body.total).toBe(26);
+  expect(page1.body.items.map((r:{id:string})=>r.id).sort()).toEqual(sameDay.map(r=>r.id).sort());
+  expect(page2.body.items.map((r:{id:string})=>r.id)).toEqual([first.id]);
+  expect((await history('to=2025-03-08')).body.items.map((r:{id:string})=>r.id)).toContain(before.id);
+  const later=await history('from=2025-03-10');
+  expect(later.body.items.map((r:{id:string})=>r.id)).toContain(after.id);
+  expect((await history('from=2025-03-10&to=2025-03-09')).status).toBe(422);
+  expect((await history('to=2025-02-30')).status).toBe(422);
+ }finally{await db.business.update({where:{id:business},data:{timezone:tenant.timezone}});}
+});
 it('returns sellable stock once, keeps damaged returns out of stock and caps cumulative returns',async()=>{
  const s=await sold('5'),line=s.lines[0],a=await adjustment('CUSTOMER_RETURN',[{productId:line.productId,sourceLineId:line.id,quantity:'2'}],{sourceId:s.id});const rows=await Promise.all([approve(a),approve(a)]);expect(rows.map(r=>r.status)).toEqual([200,200]);expect(await stock(source,line.productId)).toBe('97.0000');
  const b=await adjustment('CUSTOMER_RETURN',[{productId:line.productId,sourceLineId:line.id,quantity:'3',condition:'DAMAGED'}],{sourceId:s.id});expect((await approve(b)).status).toBe(200);expect(await stock(source,line.productId)).toBe('97.0000');
@@ -120,6 +146,24 @@ it('supplier returns reduce stock, create credits, and support partial payments 
 it('customer refunds are capped and payment recording never changes stock',async()=>{
  const s=await sold(),l=s.lines[0],r=await adjustment('CUSTOMER_RETURN',[{productId:l.productId,sourceLineId:l.id,quantity:'1'}],{sourceId:s.id});await approve(r);const before=await stock(source,l.productId),input={clientKey:randomUUID(),kind:'CUSTOMER_REFUND',locationId:source,sourceId:r.id,amount:'7',method:'CARD',reference:'Refund terminal',reason:'Customer refund paid',confirm:true};
  const result=await Promise.all([write('/payments',input),write('/payments',input)]);expect(result.map(r=>r.status)).toEqual([201,201]);expect(result[0]!.body.id).toBe(result[1]!.body.id);expect((await pay('CUSTOMER_REFUND','6',{sourceId:r.id})).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');expect((await pay('CUSTOMER_REFUND','5',{sourceId:r.id})).status).toBe(201);expect(await stock(source,l.productId)).toBe(before);
+});
+it('returns selected invoice items first and credits only the outstanding quantities on a full return',async()=>{
+ const a=await funded('10'),b=await funded('10');
+ const draft=await api('/sales',{clientKey:randomUUID(),locationId:source,lines:[{productId:a,quantity:'3',unitPriceOverride:'10'},{productId:b,quantity:'2'}]});
+ expect(draft.status,draft.text).toBe(201);
+ const paid=await api(`/sales/${draft.body.id}/checkout`,{clientKey:randomUUID(),revision:0,expectedTotal:'54',payment:{method:'CARD',received:'54',reference:'Terminal'},confirm:true});
+ expect(paid.status,paid.text).toBe(200);
+ const first=paid.body.lines.find((line:{productId:string})=>line.productId===a);
+ const partial=await adjustment('CUSTOMER_RETURN',[{productId:a,sourceLineId:first.id,quantity:'1'}],{sourceId:paid.body.id});
+ expect((await approve(partial)).body.total).toBe('10');
+ const url=`/adjustments/source/${paid.body.id}?kind=CUSTOMER_RETURN`;
+ const remaining=(await get(url)).body.lines;
+ expect(remaining.map((line:{remaining:string})=>line.remaining)).toEqual(['2.0000','2.0000']);
+ const full=await adjustment('CUSTOMER_RETURN',remaining.map((line:{productId:string;id:string;remaining:string})=>({productId:line.productId,sourceLineId:line.id,quantity:line.remaining})),{sourceId:paid.body.id,reason:'Invoice cancellation'});
+ expect((await approve(full)).body.total).toBe('44');
+ expect((await approve(full)).body.total).toBe('44');
+ expect((await get(url)).body.lines.map((line:{remaining:string})=>line.remaining)).toEqual(['0.0000','0.0000']);
+ expect(await stock(source,a)).toBe('10.0000');expect(await stock(source,b)).toBe('10.0000');
 });
 it('expense and cash movements are immutable, require precise amounts and accept optional references',async()=>{
  expect((await pay('EXPENSE','1.001')).body.error.code).toBe('MONEY_PRECISION');expect((await pay('EXPENSE','2',{reference:''})).status).toBe(201);

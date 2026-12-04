@@ -9,18 +9,22 @@ import DashboardActions from './DashboardActions';
 import MySalesDay from './MySalesDay';
 import DashboardCharts from './DashboardCharts';
 import {useResource} from './useBusinessApi';
-import { ChartNoAxesCombined, Info, Receipt, RotateCcw, ShoppingBag, ShoppingCart, TrendingUp } from 'lucide-react';
+import { ChartNoAxesCombined, Info, Percent, Receipt, ShoppingCart } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Feedback } from './UI';
 
 const metrics = [
   ['sales', 'Sales', 'المبيعات', ShoppingCart],
-  ['purchases', 'Purchases', 'المشتريات', ShoppingBag],
-  ['customerReturns', 'Returns', 'المرتجعات', RotateCcw],
   ['expenses', 'Expenses', 'المصروفات', Receipt],
   ['estimatedProfit', 'Estimated profit', 'الربح التقديري', ChartNoAxesCombined],
-  ['netSales', 'Net Sales', 'صافي المبيعات', TrendingUp],
+  ['profitMargin', 'Profit margin', 'هامش الربح', Percent],
 ];
+
+function profitMargin({estimatedProfit,netSales,netTax}) {
+  if (estimatedProfit == null) return estimatedProfit;
+  const revenue = Number(netSales) - Number(netTax);
+  return revenue > 0 ? Number(estimatedProfit) / revenue : null;
+}
 
 function Summary({context, api, c, lang, pinLocked}) {
   const ar = lang === 'ar';
@@ -30,6 +34,8 @@ function Summary({context, api, c, lang, pinLocked}) {
   const path = `/businesses/${context.business.id}/workflows/reports?view=summary&from=${period==='today'?today:today.slice(0,8)+'01'}&to=${today}`;
   const {data,error,reload} = useResource(api,path);
   const format = data && currencyFormatter(lang,{style:'currency',currency:data.currency});
+  const percent = currencyFormatter(lang,{style:'percent',maximumFractionDigits:2});
+  const values = data && {...data,profitMargin:profitMargin(data)};
 
   return <section className="space-y-4" aria-label={ar ? 'ملخص نشاطك' : 'Your business at a glance'}>
     <h3 className="font-semibold text-slate-900">{ar ? 'كيف يسير عملك؟' : 'How is business going?'}</h3>
@@ -37,7 +43,7 @@ function Summary({context, api, c, lang, pinLocked}) {
     <Feedback error={error} c={c} retry={reload} />
     {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
     {data && <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">
-      {metrics.filter(([key])=>['sales','expenses','estimatedProfit'].includes(key)&&data[key]!==undefined&&(!pinLocked||key==='sales')).map(([key,en,arabic,Icon])=><div key={key} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      {metrics.filter(([key])=>values[key]!==undefined&&(!pinLocked||key==='sales')).map(([key,en,arabic,Icon])=><div key={key} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <dt className="flex items-center gap-2 text-sm font-medium text-slate-600">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700"><Icon className="h-4 w-4" aria-hidden="true" /></span>
           <span className="min-w-0">{ar ? arabic : en}</span>
@@ -62,13 +68,14 @@ function Summary({context, api, c, lang, pinLocked}) {
                   ? 'مثال: مبيعات ١٠٠ − تكلفة ٦٠ − مصروفات ١٠ = ربح تقديري ٣٠.'
                   : 'Example: 100 in sales − 60 in costs − 10 in expenses = 30 estimated profit.'}</p>
                 <p>{ar?'الربح التقديري ليس النقد الموجود في الصندوق. يعتمد على التكاليف والمصروفات التي سجّلتها.':'Estimated profit is not the cash in your drawer. It depends on the costs and expenses you recorded.'}</p>
+                <p>{ar?'هامش الربح هو نسبة الربح التقديري إلى صافي المبيعات بعد المرتجعات واستبعاد الضريبة.':'Profit margin is estimated profit as a percentage of sales after returns, excluding tax.'}</p>
                 {data.unvaluedTransferLosses > 0 && <p className="text-amber-800">{c('profitMissingLossCosts')}</p>}
               </div>
             </PopoverContent>
           </Popover>}
         </dt>
         <dd className="mt-3 text-xl font-semibold tabular-nums text-slate-900">
-          <bdi>{data[key]===null ? c('profitUnavailable') : format.format(data[key])}</bdi>
+          <bdi>{values[key]===null ? c('profitUnavailable') : (key==='profitMargin'?percent:format).format(values[key])}</bdi>
         </dd>
       </div>)}
     </dl>}

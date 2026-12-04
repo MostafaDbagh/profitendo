@@ -10,7 +10,7 @@ jest.mock('../ui/popover',()=>({Popover:({children})=><div>{children}</div>,Popo
 jest.mock('../ui/dialog',()=>({Dialog:()=>null,DialogContent:()=>null,DialogTitle:()=>null,DialogDescription:()=>null}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root,api,navigate;
-beforeEach(()=>{host=document.createElement('div');document.body.append(host);root=createRoot(host);api=jest.fn(async()=>({currency:'USD',sales:'100',expenses:'10',estimatedProfit:'30',purchases:'50'}));navigate=jest.fn();});
+beforeEach(()=>{host=document.createElement('div');document.body.append(host);root=createRoot(host);api=jest.fn(async()=>({currency:'USD',sales:'100',netSales:'90',netTax:'10',expenses:'10',estimatedProfit:'30',purchases:'50'}));navigate=jest.fn();});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 async function render(lang='en',pinLocked=false,permissions={},timezone='Asia/Dubai'){
   localStorage.setItem('profitlens_lang',lang);
@@ -36,7 +36,26 @@ test.each([
     jest.useRealTimers();
   }
 });
-for(const lang of ['en','ar'])test(`today is default and month remains available (${lang})`,async()=>{await render(lang);const query=new URLSearchParams(api.mock.calls[0][0].split('?')[1]);expect(query.get('from')).toBe(query.get('to'));expect(host.querySelectorAll('dl>div')).toHaveLength(3);expect(host.querySelector('details').open).toBe(false);await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===(lang==='ar'?'هذا الشهر':'This month')).click());expect(api.mock.calls.at(-1)[0]).toMatch(/from=\d{4}-\d{2}-01/);});
+for(const lang of ['en','ar'])test(`today is default and month remains available (${lang})`,async()=>{await render(lang);const query=new URLSearchParams(api.mock.calls[0][0].split('?')[1]);expect(query.get('from')).toBe(query.get('to'));expect(host.querySelectorAll('dl>div')).toHaveLength(4);expect(host.querySelector('details').open).toBe(false);await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===(lang==='ar'?'هذا الشهر':'This month')).click());expect(api.mock.calls.at(-1)[0]).toMatch(/from=\d{4}-\d{2}-01/);});
 test('money links open the correct reports without inventing customer receivables',async()=>{await render();act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Customer refunds to pay').click());expect(navigate).toHaveBeenCalledWith('reports','refunds');expect(host.textContent).not.toContain('Customers owe you');});
 test('locked dashboard removes sensitive figures and chart data',async()=>{await render('en',true);expect(host.querySelectorAll('dl>div')).toHaveLength(1);expect(host.querySelector('[data-testid="charts"]')).toBeNull();});
 test('supplier links require cost and purchasing access',async()=>{await render('en',false,{'catalogue.cost':false});expect(host.textContent).not.toContain('What you owe suppliers');});
+
+test.each([
+  ['19963','20000','0','99.82%'],
+  ['-12','100','20','-15%'],
+  ['0','100','20','0%'],
+  ['-10','0','0','profitUnavailable'],
+  ['-10','-50','0','profitUnavailable'],
+  [null,'100','0','profitUnavailable'],
+])('formats margin from estimated profit %s, sales after returns %s and net tax %s',async(estimatedProfit,netSales,netTax,expected)=>{
+  api.mockResolvedValue({currency:'USD',sales:'25000',estimatedProfit,netSales,netTax});
+  await render();
+  const margin=[...host.querySelectorAll('dt')].find(node=>node.textContent==='Profit margin');
+  expect(margin.nextElementSibling.textContent).toBe(expected);
+});
+test('the margin is hidden when the summary omits profit',async()=>{
+  api.mockResolvedValue({currency:'USD',sales:'100',netSales:'80'});
+  await render('en',false,{'catalogue.cost':false});
+  expect(host.textContent).not.toContain('Profit margin');
+});

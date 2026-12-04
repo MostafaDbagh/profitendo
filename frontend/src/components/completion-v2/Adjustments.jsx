@@ -1,7 +1,7 @@
 import TableStatus from '../page-layout/TableStatus';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import CustomerReturn,{returnCopy} from './CustomerReturn';
+import CustomerReturn,{OriginalSaleReceipt,returnCopy} from './CustomerReturn';
 import Detail from './AdjustmentDetail';
 import { Select as StyledSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
@@ -38,12 +38,29 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier}){
 export default function Adjustments({context,api,c,lang,mode='returns',initialSupplier,initialAction}){
  const options=initialSupplier?['SUPPLIER_RETURN']:mode==='counts'?['COUNT']:mode==='damage'?['DAMAGE']:[...(context.permissions['sales.view']?['CUSTOMER_RETURN']:[]),...(context.permissions['purchasing.view']?['SUPPLIER_RETURN']:[])],available=options.length?options:['CUSTOMER_RETURN'];const requestedKind = initialAction === 'customer' ? 'CUSTOMER_RETURN' : initialAction === 'supplier' ? 'SUPPLIER_RETURN' : null;
  const startReturn = mode === 'returns' && options.includes(requestedKind) && !!context.permissions['returns.create'];
- const [kind,setKind]=useState(startReturn ? requestedKind : available[0]),[page,setPage]=useState(1),[doc,setDoc]=useState(null),[edit,setEdit]=useState(startReturn),[openFailure,setOpenFailure]=useState(null),[busy,setBusy]=useState(false),{data,error:loadError,reload}=useResource(api,`/businesses/${context.business.id}/workflows/adjustments?kind=${kind}&page=${page}${initialSupplier?`&supplierId=${initialSupplier.id}`:''}`);
+ const [kind,setKind]=useState(startReturn ? requestedKind : available[0]),[page,setPage]=useState(1),[doc,setDoc]=useState(null),[edit,setEdit]=useState(startReturn),[openFailure,setOpenFailure]=useState(null),[busy,setBusy]=useState(false);
+ const [dates,setDates]=useState({from:'',to:''});
+ const invalidRange=!!(dates.from&&dates.to&&dates.from>dates.to);
+ const query=new URLSearchParams({kind,page:String(page)});
+ if(initialSupplier)query.set('supplierId',initialSupplier.id);
+ if(dates.from)query.set('from',dates.from);
+ if(dates.to)query.set('to',dates.to);
+ const {data,error:loadError,reload}=useResource(api,invalidRange?null:`/businesses/${context.business.id}/workflows/adjustments?${query}`);
+ const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:context.business.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'});
+ function changeDate(field,value){
+  setDates(current=>({...current,[field]:value}));
+  setPage(1);
+  setOpenFailure(null);
+ }
  const close=()=>{setDoc(null);setEdit(false);setOpenFailure(null);reload();};const shared={context,api,c,lang,initialSupplier};async function open(id){setBusy(true);setOpenFailure(null);try{setDoc(await api(`/businesses/${context.business.id}/workflows/adjustments/${id}`));}catch(e){setOpenFailure({id,message:e.message});}finally{setBusy(false);}}
- if(edit&&kind==='CUSTOMER_RETURN')return <CustomerReturn {...shared} close={close}/>;if(edit)return <Editor {...shared} {...{kind,close}} done={d=>{setDoc(d);setEdit(false);}}/>;if(doc)return <Detail {...{doc,api,lang,close}} c={doc.kind==='CUSTOMER_RETURN'?returnCopy(c,lang):c} done={setDoc}/>;
+ const [lastSale,setLastSale]=useState(null);
+ const showSale=kind==='CUSTOMER_RETURN'&&context.permissions['sales.view'];
+ if(edit&&kind==='CUSTOMER_RETURN')return <CustomerReturn {...shared} close={close}/>;
+ if(edit)return <Editor {...shared} {...{kind,close}} done={d=>{setDoc(d);setEdit(false);}}/>;
+ if(doc)return <Detail {...{doc,api,lang,close}} c={doc.kind==='CUSTOMER_RETURN'?returnCopy(c,lang):c} done={setDoc}>{showSale&&doc.sourceId&&<OriginalSaleReceipt {...{api,c,lang}} root={`/businesses/${context.business.id}`} saleId={doc.sourceId}/>}</Detail>;
  const actions=[{id:'create',label:c(mode==='counts'?'newCount':mode==='damage'?'newDamage':'newReturn'),
-   variant:'primary',visible:!!context.permissions[`${mode}.create`],onClick:()=>setEdit(true)}];
- return <PageLayout as="div" title={c(mode)} actions={actions}><Feedback c={c} error={openFailure?.message || loadError} retry={openFailure ? () => open(openFailure.id) : reload}/>{!data&&!loadError&&<LoadingState>{c('loading')}</LoadingState>}<Table showRows={!!data} primaryFilters={available.length>1&&<div className="max-w-sm">
+   variant:'primary',visible:!showSale&&!!context.permissions[`${mode}.create`],onClick:()=>setEdit(true)}];
+ const kindFilter=available.length>1&&<div className="max-w-sm">
    <label htmlFor="adjust-kind" className="mb-1.5 block text-sm font-medium text-slate-700">{c('recordType')}</label>
    <StyledSelect dir={lang==='ar'?'rtl':'ltr'} value={kind} onValueChange={value=>{setOpenFailure(null);setKind(value);setPage(1);}}>
     <SelectTrigger id="adjust-kind" className="h-11 gap-2 rounded-lg border-slate-200 bg-white text-start shadow-none focus:ring-2 focus:ring-emerald-500">
@@ -56,5 +73,25 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
      </SelectItem>)}
     </SelectContent>
    </StyledSelect>
-  </div>} c={c} headers={['reference','selectedLocation','status','actions']} empty={!data?.items.length}>{data?.items.map(r=><tr key={r.id}><td className="p-4"><bdi>{r.reference}</bdi></td><td className="p-4">{r.locationName}</td><td className="p-4"><TableStatus status={r.status}>{c(r.status)}</TableStatus></td><td className="p-4"><button className={buttonClass} disabled={busy} onClick={()=>open(r.id)}>{c('openInvoice')}</button></td></tr>)}</Table>{data&&<Pager {...{data,setPage,c}}/>}</PageLayout>;
+  </div>;
+ return <PageLayout as="div" title={c(mode)} actions={actions}><Feedback c={c} error={openFailure?.message || loadError} retry={openFailure ? () => open(openFailure.id) : reload}/>{!invalidRange&&!data&&!loadError&&<LoadingState>{c('loading')}</LoadingState>}{kindFilter}
+  {showSale&&<><CustomerReturn {...shared} embedded defaultSale={lastSale} onChooseSale={setLastSale} readOnly={!context.permissions['returns.create']} onReview={setDoc}/>
+   <h3 className="font-semibold">{lang==='ar'?'سجل المرتجعات':'Return history'}</h3></>}
+  <Table showRows={!!data} searchable={false} filters={false} primaryFilters={<>
+   <Field id="adjustments-from" type="date" label={c('dateFrom')} value={dates.from} max={dates.to||undefined}
+    onChange={e=>changeDate('from',e.target.value)}/>
+   <Field id="adjustments-to" type="date" label={c('dateTo')} value={dates.to} min={dates.from||undefined}
+    aria-invalid={invalidRange} aria-describedby={invalidRange?'adjustments-date-error':undefined}
+    onChange={e=>changeDate('to',e.target.value)}/>
+  </>} c={c} headers={['reference','documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
+   {data?.items.map(r=><tr key={r.id}>
+    <td className="p-4"><bdi>{r.reference}</bdi></td>
+    <td className="p-4 whitespace-nowrap tabular-nums">{r.createdAt?<time dateTime={r.createdAt} dir="ltr">{dateFormat.format(new Date(r.createdAt))}</time>:'—'}</td>
+    <td className="p-4">{r.locationName}</td>
+    <td className="p-4"><TableStatus status={r.status}>{c(r.status)}</TableStatus></td>
+    <td className="p-4"><button className={buttonClass} disabled={busy} onClick={()=>open(r.id)}>{c('openInvoice')}</button></td>
+   </tr>)}
+  </Table>
+  {invalidRange&&<p id="adjustments-date-error" role="alert" className="text-sm text-red-700">{lang==='ar'?'اختر تاريخ نهاية يساوي تاريخ البداية أو يأتي بعده.':'Choose an end date on or after the start date.'}</p>}
+  {data&&<Pager {...{data,setPage,c}}/>}</PageLayout>;
 }

@@ -1,3 +1,4 @@
+import {businessDateRange} from '../businesses/date-range.js';
 import {reverseReturnedVisit} from '../loyalty/service.js';
 import {originalLayers,sliceCosts,sliceCostAmount,type CostSlice} from '../operations/fifo.js';
 import {randomUUID} from 'node:crypto';
@@ -33,7 +34,10 @@ export class WorkflowService{
  }
  async sourceView(ctx:AuthContext,bid:string,kind:string,id:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,bid,'returns.view');const source=await this.source(tx,ctx,bid,kind,id),a=await requireLocation(this.auth,tx,ctx,bid,source.locationId,'returns.view',false);
-  const lines=[];for(const l of source.lines){const used=await this.used(tx,bid,l.id);lines.push({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.quantity,remaining:fixed(scaled(l.quantity)-used.quantity),...(kind==='CUSTOMER_RETURN'||a.permissions['catalogue.cost']?{total:l.total}:{})});}return {...source,lines};
+  const returned=await tx.adjustmentLine.groupBy({by:['sourceLineId'],where:{businessId:bid,document:{businessId:bid,sourceId:id,kind,status:'COMPLETED'}},_sum:{quantity:true}});
+  const used=new Map(returned.map(line=>[line.sourceLineId,scaled(line._sum.quantity!.toFixed(4))]));
+  const lines=source.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.quantity,remaining:fixed(scaled(l.quantity)-(used.get(l.id)??0n)),...(kind==='CUSTOMER_RETURN'||a.permissions['catalogue.cost']?{total:l.total}:{})}));
+  return {...source,lines};
  });}
  private async used(tx:Tx,bid:string,lineId:string){const rows=await tx.adjustmentLine.findMany({where:{businessId:bid,sourceLineId:lineId,document:{status:'COMPLETED',kind:{in:['CUSTOMER_RETURN','SUPPLIER_RETURN']}}}});return {quantity:rows.reduce((s,l)=>s+scaled(l.quantity.toFixed(4)),0n),tax:rows.reduce((s,l)=>s+scaled(l.tax.toFixed(4)),0n),amount:rows.reduce((s,l)=>s+scaled(l.amount.toFixed(4)),0n)};}
  private async doc(tx:Tx,ctx:AuthContext,bid:string,id:string,lock=false){
@@ -44,8 +48,11 @@ export class WorkflowService{
   return {doc:lock?await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}):d,access};
  }
  async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{const {doc,access}=await this.doc(tx,ctx,bid,id);return present(doc,access);});}
- async list(ctx:AuthContext,bid:string,kind:string,page:number,locationId?:string,status?:string,supplierId?:string){return this.auth.transaction(async tx=>{const {where,access}=await locationScope(this.auth,tx,ctx,bid,permission(kind,'view'));if(kind==='SUPPLIER_RETURN'&&!access.permissions['purchasing.view'])fail('FORBIDDEN',403);if(locationId)await requireLocation(this.auth,tx,ctx,bid,locationId,permission(kind,'view'),false);let sourceIds:string[]|undefined;if(supplierId){if(kind!=='SUPPLIER_RETURN')fail('VALIDATION_ERROR',422);if(!await tx.supplier.findFirst({where:{id:supplierId,businessId:bid}}))fail('NOT_FOUND',404);sourceIds=(await tx.purchaseDocument.findMany({where:{businessId:bid,supplierId,kind:'RECEIPT'},select:{id:true}})).map(r=>r.id);}
- const filter={...where,kind,...(sourceIds?{sourceId:{in:sourceIds}}:{}),...(locationId?{locationId}:{}),...(status?{status}:{})};return {page,pageSize:25,total:await tx.adjustment.count({where:filter}),items:(await tx.adjustment.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]})).map(({clientKey,requestHash,total,...d})=>({...d,...(kind==='SUPPLIER_RETURN'&&!access.permissions['catalogue.cost']?{}:{total})}))};});}
+ async list(ctx:AuthContext,bid:string,query:{kind:string;page:number;locationId?:string;status?:string;supplierId?:string;from?:string;to?:string}){
+  const {kind,page,locationId,status,supplierId}=query;
+  return this.auth.transaction(async tx=>{const {where,access}=await locationScope(this.auth,tx,ctx,bid,permission(kind,'view'));if(kind==='SUPPLIER_RETURN'&&!access.permissions['purchasing.view'])fail('FORBIDDEN',403);if(locationId)await requireLocation(this.auth,tx,ctx,bid,locationId,permission(kind,'view'),false);let sourceIds:string[]|undefined;if(supplierId){if(kind!=='SUPPLIER_RETURN')fail('VALIDATION_ERROR',422);if(!await tx.supplier.findFirst({where:{id:supplierId,businessId:bid}}))fail('NOT_FOUND',404);sourceIds=(await tx.purchaseDocument.findMany({where:{businessId:bid,supplierId,kind:'RECEIPT'},select:{id:true}})).map(r=>r.id);}
+ const createdAt=await businessDateRange(tx,access.business.timezone,query);
+ const filter={...where,kind,...(createdAt&&{createdAt}),...(sourceIds?{sourceId:{in:sourceIds}}:{}),...(locationId?{locationId}:{}),...(status?{status}:{})};return {page,pageSize:25,total:await tx.adjustment.count({where:filter}),items:(await tx.adjustment.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]})).map(({clientKey,requestHash,total,...d})=>({...d,...(kind==='SUPPLIER_RETURN'&&!access.permissions['catalogue.cost']?{}:{total})}))};});}
  async create(ctx:AuthContext,bid:string,input:AdjustmentInput,retry=true):Promise<ReturnType<typeof present>>{
   try{return await this.auth.transaction(async tx=>{
    const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,permission(input.kind,'create'),false);if(!a.permissions[permission(input.kind,'view')])fail('FORBIDDEN',403);

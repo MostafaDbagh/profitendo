@@ -1,3 +1,4 @@
+import {dateRangeFields,orderedDateRange} from '../businesses/date-range.js';
 import {ReportDeliveryService,preferenceSchema,sendReportSchema} from '../reports/delivery.js';
 import {Router,type Request} from 'express';
 import {z} from 'zod';
@@ -23,7 +24,10 @@ export function completionRouter(auth:AuthService){
  r.get('/report-delivery/:id',async(req,res)=>res.json(await delivery.read(ctx(res),bid(req),id(req))));
  r.post('/report-delivery/send',validateBody(sendReportSchema),async(req,res)=>{await auth.limit('report-manual',ctx(res).user.id,10,3600);res.status(202).json(await delivery.send(ctx(res),bid(req),req.body));});
  r.get('/snapshot',async(req,res)=>{const q=query(z.object({locationId:z.uuid(),productId:z.uuid()}).strict(),req.query);res.json(await workflow.snapshot(ctx(res),bid(req),q.locationId,q.productId));});
- r.get('/adjustments',async(req,res)=>{const q=query(z.object({kind:kinds,page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED']).optional(),supplierId:z.uuid().optional()}).strict(),req.query);res.json(await workflow.list(ctx(res),bid(req),q.kind,q.page,q.locationId,q.status,q.supplierId));});
+ r.get('/adjustments',async(req,res)=>{
+  const q=query(z.object({kind:kinds,page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED']).optional(),supplierId:z.uuid().optional(),...dateRangeFields}).strict().refine(orderedDateRange),req.query);
+  res.json(await workflow.list(ctx(res),bid(req),q));
+ });
  r.get('/adjustments/source/:id',async(req,res)=>{const q=query(z.object({kind:z.enum(['CUSTOMER_RETURN','SUPPLIER_RETURN'])}).strict(),req.query);res.json(await workflow.sourceView(ctx(res),bid(req),q.kind,id(req)));});
  r.get('/adjustments/:id',async(req,res)=>res.json(await workflow.read(ctx(res),bid(req),id(req))));
  r.post('/adjustments',validateBody(adjustmentSchema),async(req,res)=>res.status(201).json(await workflow.create(ctx(res),bid(req),req.body)));
