@@ -106,9 +106,14 @@ test('editing a saved pack line retains its unit and total without a unit picker
  const quantity=host.querySelector('#sale-quantity-0');
  act(()=>fill(quantity,'3'));
  expect(quantity.form.textContent).toContain('36.00');
+ act(()=>host.querySelector('#sale-price-editing').click());
+ const price=host.querySelector('#sale-price-0');
+ expect(price.value).toBe('2');
+ act(()=>fill(price,'2.50'));
+ expect(host.querySelector('[aria-controls="line-details-0"]').textContent).toContain('45.00');
  await act(async()=>quantity.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api).toHaveBeenCalledWith('/businesses/b/sales/old-sale',expect.objectContaining({method:'PATCH',body:expect.objectContaining({
-  lines:[expect.objectContaining({packId:'pack',quantity:'3'})],
+  lines:[expect.objectContaining({packId:'pack',quantity:'3',unitPriceOverride:'2.50'})],
  })}));
 });
 
@@ -159,17 +164,21 @@ test('edits a basket price, validates it against cashier permissions and can res
  await render('en');
  await act(async()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
- const edit=host.querySelector('button[aria-controls="sale-price-0"]');
  const review=[...host.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
- act(()=>edit.click());
  const price=host.querySelector('#sale-price-0');
+ const heading=host.querySelector('[aria-controls="line-details-0"]');
+ act(()=>price.focus());
  expect(price.closest('[hidden]')).toBeNull();
+ expect(document.activeElement).toBe(price);
+ expect(price.selectionStart).toBe(price.selectionEnd);
+ expect(heading.getAttribute('aria-expanded')).toBe('false');
  for(const value of ['', '-1', '0.99', '2.00001']){
   act(()=>fill(price,value));
   expect(review.disabled).toBe(true);
  }
  act(()=>fill(price,'3.50'));
- expect(edit.textContent).toContain('3.50');
+ expect(heading.textContent).toContain('3.50');
+ expect(heading.getAttribute('aria-expanded')).toBe('false');
  await act(async()=>review.click());
  const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
  expect(writes()[0][1].body.lines[0].unitPriceOverride).toBe('3.50');
@@ -192,7 +201,6 @@ test('cashier pricing follows the saved business setting and turning editing off
  const toggle=host.querySelector('#sale-price-editing');
  expect(toggle.getAttribute('aria-checked')).toBe('false');
  act(()=>toggle.click());
- act(()=>host.querySelector('button[aria-controls="sale-price-0"]').click());
  act(()=>fill(host.querySelector('#sale-price-0'),'1.25'));
  act(()=>fill(host.querySelector('#sale-quantity-0'),'2'));
  const review=[...host.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
@@ -217,14 +225,17 @@ test('lowering the unit price replaces a manual discount and updates the percent
  await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done}} lang="ar" c={k=>k} close={()=>{}}/></LanguageProvider>));
  act(()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
- act(()=>host.querySelector('button[aria-controls="sale-price-0"]').click());
  const price=host.querySelector('#sale-price-0'), rate=()=>host.querySelector('#sale-discount-0');
+ const heading=host.querySelector('[aria-controls="line-details-0"]');
+ act(()=>heading.click());
  act(()=>fill(rate(),'10'));
+ act(()=>heading.click());
  act(()=>fill(price,'80000'));
  expect(rate().value).toBe('20');expect(rate().readOnly).toBe(true);
  expect(host.querySelector('#sale-reason-0').required).toBe(false);
- const amount=host.querySelector('button[aria-controls="sale-price-0"]');
- expect(amount.textContent.replace(/[^0-9]/g,'')).toBe('80000');
+ expect(heading.getAttribute('aria-expanded')).toBe('false');
+ expect(heading.textContent).toContain('80,000');
+ expect(heading.textContent).toContain('20%');
  await act(async()=>price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  const [,opts]=api.mock.calls.find(([,opts])=>opts?.method);
  expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'0',discountReason:''});
@@ -254,7 +265,7 @@ test('changing the visible sales filters resets pagination and rejects reversed 
  expect(api.mock.calls.at(-1)[0]).toBe('/businesses/b/sales?page=1&from=2026-12-01&to=2026-12-04&status=CANCELLED');
 });
 
-test('reviews payment inside the basket, updates the same draft and retries checkout safely',async()=>{
+test.each(['close','saleEdit'])('opens a separate payment review, returns via %s and retries the same checkout safely',async backAction=>{
  let revision=0, failPayment=true;
  const writes=[];
  api.mockImplementation(async (url, options)=>{
@@ -277,17 +288,20 @@ test('reviews payment inside the basket, updates the same draft and retries chec
  await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} lang="en" c={k=>k} initialAction="new"/></LanguageProvider>));
  const button=label=>[...host.querySelectorAll('button')].find(el=>el.textContent===label);
  await act(async()=>host.querySelector('#sale-products-panel li button').click());
- const basket=host.querySelector('#sale-basket-heading');
+ const expectReview=()=>{
+  expect(host.querySelector('[data-testid="sale-receipt"]')).not.toBeNull();
+  expect(host.querySelector('#sale-method')).not.toBeNull();
+  expect(host.querySelector('#sale-basket-heading, #sale-products-heading, #pos-barcode')).toBeNull();
+ };
  await act(async()=>button('reviewSale').click());
- expect(host.querySelector('#sale-basket-heading')).toBe(basket);
- expect(host.querySelector('#sale-products-heading')).not.toBeNull();
- expect(host.querySelector('#sale-quantity-0').matches(':disabled')).toBe(true);
- expect(host.querySelector('form form')).toBeNull();
+ expectReview();
  expect(host.querySelector('#sale-received').value).toBe('2');
  expect(writes.map(([url])=>url)).toEqual(['/businesses/b/sales']);
- await act(async()=>button('close').click());
+ await act(async()=>button(backAction).click());
  expect(host.querySelector('#sale-method')).toBeNull();
- expect(host.querySelector('#sale-basket-heading')).toBe(basket);
+ expect(host.querySelector('[data-testid="sale-receipt"]')).toBeNull();
+ expect(host.querySelector('#sale-products-heading')).not.toBeNull();
+ expect(host.querySelector('#sale-quantity-0').value).toBe('1');
  await act(async()=>fill(host.querySelector('#sale-quantity-0'),'4'));
  expect(button('refreshSale').disabled).toBe(true);
  await act(async()=>fill(host.querySelector('#sale-quantity-0'),'2'));
@@ -296,10 +310,11 @@ test('reviews payment inside the basket, updates the same draft and retries chec
  expect(writes[1][1].method).toBe('PATCH');
  expect(host.querySelector('#sale-received').value).toBe('4');
  await act(async()=>button('completeSale').click());
- expect(host.querySelector('#sale-basket-heading')).toBe(basket);
+ expectReview();
  await act(async()=>button('completeSale').click());
  expect(writes.slice(2).map(([url])=>url)).toEqual(Array(2).fill('/businesses/b/sales/id1/checkout'));
  expect(writes[2][1].body).toEqual(writes[3][1].body);
  expect(writes[3][1].body).toMatchObject({expectedTotal:'4',revision:2,confirm:true});
  expect(button('printReceipt')).toBeDefined();
+ expect(host.querySelector('#sale-basket-heading, #sale-products-heading, #sale-method')).toBeNull();
 });

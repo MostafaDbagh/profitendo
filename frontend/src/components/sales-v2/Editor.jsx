@@ -9,7 +9,7 @@ import { Switch } from '../ui/switch';
 import { useResource } from '../business-v2/useBusinessApi';
 import {OptionalFields} from '../business-v2/Disclosure';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
-import { Barcode, ChevronDown, LockKeyhole, Pencil, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
+import { Barcode, ChevronDown, LockKeyhole, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
 import useLocationOptions from '../business-v2/useLocationOptions';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -50,8 +50,8 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const policy = useResource(api, cashier && !reviewing ? root : null);
  const priceChangesAllowed = !cashier || Boolean((policy.data?.business ?? context.business).allowCashierPriceChanges);
  const [priceEditing,setPriceEditing] = useState(()=>Boolean(doc?.lines?.some(hasManualPrice)));
- const canEditPrice = priceChangesAllowed && priceEditing && !reviewing;
- const rows = reviewing || canEditPrice ? enteredRows : enteredRows.map(atCataloguePrice);
+ const canEditPrice = priceChangesAllowed && priceEditing;
+ const rows = canEditPrice ? enteredRows : enteredRows.map(atCataloguePrice);
  function togglePrices(enabled) {
   setPriceEditing(enabled);
   if(!enabled)setRows(current=>current.some(hasManualPrice)?current.map(atCataloguePrice):current);
@@ -89,8 +89,8 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    finally{setPending(n=>n-1);}
   });
  }
- const total=reviewing?doc.total:basketTotal(rows,context.business);
- const money=currencyFormatter(lang,{style:'currency',currency:doc?.currency??context.business.baseCurrency});
+ const currency=doc?.currency??context.business.baseCurrency;
+ const money=currencyFormatter(lang,{style:'currency',currency});
  const [expandedLine,setExpandedLine]=useState(null);
  const requested=new Map();
  const available=new Map();
@@ -120,10 +120,12 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   setError(e.message);
   if(e.message==='CASHIER_PRICES_LOCKED'){togglePrices(false);policy.reload();}
  }finally{saving.current=false;setBusy(false);}}
+ if(reviewing)return checkout;
+ const total=basketTotal(rows,context.business);
  return <PageLayout as="div" className="mx-auto w-full max-w-screen-2xl"><header dir={lang==='ar'?'rtl':'ltr'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
   <h1 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
    <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShoppingCart className="h-6 w-6"/></span>
-   {doc&&!reviewing?c('saleEdit'):lang==='ar'?'بيع':'Sale'}
+   {doc?c('saleEdit'):lang==='ar'?'بيع':'Sale'}
   </h1>
   <div className="flex min-w-0 items-center gap-2">
   <DropdownMenu dir={lang==='ar'?'rtl':'ltr'}>
@@ -144,9 +146,9 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     </DropdownMenuRadioGroup>
    </DropdownMenuContent>
   </DropdownMenu>
-  {!reviewing&&<button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>}
+  <button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>
   </div>
- </header>{!reviewing&&<LocalDraftNotice {...{draft,lang,busy}}/>}<Feedback {...{c,error}}/>
+ </header><LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/>
    {!doc&&<Feedback error={shops.error} c={c} retry={shops.reload}/>}
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}
@@ -161,7 +163,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${productsOpen?'rotate-180':''}`}/>
    </button>
   </div>
-  <fieldset disabled={reviewing} className="mt-3 min-w-0 space-y-3">
+  <div className="mt-3 min-w-0 space-y-3">
    <form ref={scanner} onSubmit={scan} className="min-w-0">
     <label htmlFor="pos-barcode" className="mb-1.5 block text-xs font-medium text-slate-600">{lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}</label>
     <div className="flex gap-2"><div className="relative min-w-0 flex-1"><Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/><input id="pos-barcode" className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#047756]" placeholder={lang==='ar'?'امسح الباركود أو اكتب الرمز':'Scan barcode or enter code'} value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={!shop||busy} autoComplete="off" maxLength={128}/></div>
@@ -171,35 +173,31 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    <div id="sale-products-panel" hidden={!productsOpen} className="space-y-3">
     <SaleCatalog key={shop?.id} {...{api,root,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
    </div>
- </fieldset></section>
+ </div></section>
 
  <div className="min-w-0 space-y-4">
  <form onSubmit={save} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#047756] pb-3">
    <h2 id="sale-basket-heading" className="font-semibold">{lang==='ar'?'سلة البيع':'Sale basket'} ({rows.length})</h2>
-   {!reviewing && (priceChangesAllowed ? <div className="flex items-center gap-2">
+   {priceChangesAllowed ? <div className="flex items-center gap-2">
     <label htmlFor="sale-price-editing" className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-slate-700">{lang==='ar'?'تعديل الأسعار':'Edit prices'}</label>
     <Switch id="sale-price-editing" dir="ltr" checked={priceEditing} onCheckedChange={togglePrices} disabled={busy||pending>0}
       className="data-[state=checked]:bg-emerald-700 data-[state=unchecked]:bg-slate-400"/>
-   </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>)}
+   </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>}
   </div>
   {canEditPrice && rows.some(hasManualPrice) && <p className="text-xs text-slate-600">{lang==='ar'?'إيقاف تعديل الأسعار يعيد أسعار المنتجات المسجّلة لهذه السلة.':'Turning off price editing restores catalogue prices for this basket.'}</p>}
-  <fieldset aria-labelledby="sale-basket-heading" disabled={reviewing||busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
+  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
  {rows.map((r,i)=>{
-  const lineTotal=reviewing?doc.lines[i]?.total:basketTotal([r],context.business);
+  const lineTotal=basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
   const manualDiscount=Number(r.legacyDiscount??r.discountPercent)>0;
-  const automaticRate=reviewing ? doc.lines[i]?.priceDiscountPercent : !manualDiscount&&!belowMinimumPrice(r) ? priceDiscountPercent(r.catalogueUnitPrice,r.unitPrice) : null;
-  const hasDetails=Boolean(canEditPrice||r.sku||context.permissions['sales.discount']||automaticRate!=null);
+  const automaticRate=!manualDiscount&&!belowMinimumPrice(r) ? priceDiscountPercent(r.catalogueUnitPrice,r.unitPrice) : null;
+  const hasDetails=Boolean(r.sku||context.permissions['sales.discount']||automaticRate!=null);
   const LineHeading=hasDetails?'button':'div';
   const expanded=hasDetails&&expandedLine===r.key;
   const priceId=`sale-price-${i}`;
-  const editPriceLabel=lang==='ar'?'تعديل سعر الوحدة':'Edit unit price';
-  function editPrice(){
-   setExpandedLine(r.key);
-   requestAnimationFrame(()=>document.getElementById(priceId)?.focus());
-  }
+  const belowMinimum=belowMinimumPrice(r);
   function changePrice(value){
    const original=r.catalogueUnitPrice??r.unitPrice;
    change(r.key,{unitPrice:value,catalogueUnitPrice:original,...(priceDiscountPercent(original,value)!==null&&{discountPercent:'0'})});
@@ -216,14 +214,21 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    <div className="flex w-full flex-wrap items-center justify-between gap-2">
     <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="min-h-11 min-w-[5rem] max-w-full flex-1 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756] sm:flex-initial">
      <span className="flex items-center gap-1 text-sm font-semibold"><bdi className="break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
-     <span className="text-xs text-slate-500"><bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>{pack&&` · ${pack.name}`}</span>
+     <span className="text-xs text-slate-500">{canEditPrice
+       ? <>{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi></>
+       : <bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>}{pack&&` · ${pack.name}`}</span>
      {automaticRate!=null&&<span className="block text-xs font-semibold text-emerald-700">{lang==='ar'?'خصم':'Discount'} <bdi dir="ltr">{automaticRate}%</bdi></span>}
     </LineHeading>
-    {canEditPrice ? <button type="button" aria-label={`${editPriceLabel} · ${r.name} · ${formattedLineTotal}`} title={editPriceLabel} aria-controls={priceId} onClick={editPrice}
-      className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1 text-sm font-bold tabular-nums hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-700">
-     <bdi className="whitespace-nowrap">{formattedLineTotal}</bdi>
-     <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700"/>
-    </button> : <bdi className="whitespace-nowrap px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
+    {canEditPrice ? <label htmlFor={priceId}
+      className="flex min-h-11 w-28 cursor-text flex-col justify-center rounded-md border border-slate-200 bg-white px-2 py-1 focus-within:ring-2 focus-within:ring-emerald-700">
+     <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
+       aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
+       aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
+       className="w-full min-w-0 cursor-text bg-transparent text-sm font-semibold tabular-nums"
+       value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
+       onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
+     <span className="text-xs text-slate-500"><bdi>{currency}</bdi> / {unitLabel(r.unit,c)}</span>
+    </label> : <bdi className="whitespace-nowrap px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
     <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
      {canDecrease&&<button type="button" aria-label={removeLabel} onClick={removeLine}
        className="inline-flex h-11 w-9 items-center justify-center rounded-lg text-slate-500 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-red-500"><Trash2 aria-hidden="true" className="h-4 w-4"/></button>}
@@ -236,17 +241,13 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
      <button type="button" className="h-11 w-9 font-bold text-[#047756]" aria-label={`${lang==='ar'?'زيادة الكمية':'Increase quantity'} · ${r.name}`} disabled={!validQuantity} onClick={()=>step(10000n)}>+</button>
     </div>
    </div>
+   {canEditPrice&&belowMinimum&&<p id={`${priceId}-minimum`} className="text-xs text-red-700">{lang==='ar'?'الحد الأدنى للسعر':'Minimum price'}: <bdi>{formatQuantity(r.catalogueUnitPrice)} {currency}</bdi></p>}
  {exceedsStock(r.productId)&&<p role="alert" className="text-sm text-red-700">
   {lang==='ar'?'الكمية المطلوبة أكبر من المتاح في هذا الموقع.':'Requested quantity exceeds available stock at this location.'}{' '}
   {c('saleAvailable')}: <bdi>{formatQuantity(available.get(r.productId))}</bdi> {unitLabel(r.unit,c)}
  </p>}
    {hasDetails&&<div id={`line-details-${i}`} hidden={!expanded} onInvalidCapture={()=>setExpandedLine(r.key)}>
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
-     {canEditPrice && <Field id={priceId} label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${doc?.currency??context.business.baseCurrency})`}
-       value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
-       {...selectInputOnFocus} inputMode="decimal" dir="ltr" pattern={pricePattern.source} required
-       aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimumPrice(r)}
-       hint={belowMinimumPrice(r)?`${lang==='ar'?'الحد الأدنى للسعر':'Minimum price'}: ${formatQuantity(r.catalogueUnitPrice)}`:undefined}/>}
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
      {automaticRate!=null ? <div className="grid gap-4 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2 sm:grid-cols-2">
        <Field id={`sale-discount-${i}`} label={lang==='ar'?'خصم تلقائي (%)':'Automatic discount (%)'} value={automaticRate} readOnly dir="ltr"
@@ -258,7 +259,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   </div>;
  })}
  </fieldset>
- <fieldset disabled={reviewing||busy||pending>0} className="min-w-0 shrink-0">
+ <fieldset disabled={busy||pending>0} className="min-w-0 shrink-0">
   <OptionalFields title={[lang==='ar'?'العميل والملاحظات (اختياري)':'Customer & notes (optional)',linked&&customer].filter(Boolean).join(' · ')}>
    {context.permissions['customers.view'] ?
     <CustomerLink {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
@@ -268,8 +269,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     </div>}
    <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
   </OptionalFields>
- </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span>{!reviewing&&<button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button>}</div></form>
- {checkout}
+ </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form>
  </div></div>
  </PageLayout>;
 }

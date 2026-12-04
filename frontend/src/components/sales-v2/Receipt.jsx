@@ -7,7 +7,9 @@ export default function Receipt({doc,c,lang}) {
  const ar=lang==='ar',amount=v=>money(v,doc,lang);
  const customerName=doc.customerName?.trim();
  const date=doc.completedAt||doc.createdAt;
- const totals=[['saleSubtotal',doc.subtotal],['saleDiscount',doc.discount],...(Number(doc.taxRate??0)>0||Number(doc.tax??0)>0?[['saleTax',doc.tax??'0']]:[])];
+ const totals=[['saleSubtotal',doc.subtotal]];
+ if(Number(doc.discount)>0)totals.push(['saleDiscount',doc.discount]);
+ if(Number(doc.taxRate)>0||Number(doc.tax)>0)totals.push(['saleTax',doc.tax??'0']);
  const footer=doc.status==='CANCELLED'?(ar?'فاتورة ملغاة — لا تُستخدم للتحصيل.':'Cancelled invoice — not for collection.'):c(doc.status==='COMPLETED'?'saleReceiptHint':'saleNoStock');
  return <article className="space-y-4 break-words text-sm text-slate-900" data-testid="sale-receipt" dir={ar?'rtl':'ltr'}>
   <header className="space-y-1.5 border-b border-slate-200 pb-4 text-center">
