@@ -104,7 +104,8 @@ export function ReturnItems({source,invoice,api,c,lang,root,done,onBusy=()=>{},f
   </fieldset>
   {!rows.length?<p className={panelClass}>{ar?'أُرجعت جميع منتجات هذه الفاتورة. لا توجد كميات أخرى للإرجاع.':'All items from this sale have already been returned.'}</p>:<>
    <Field id="return-reason" label={ar?'لماذا أُرجعت المنتجات؟':'Why were the items returned?'} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy} required minLength={5} maxLength={2000}/>
-   <button className={primaryClass} disabled={busy||!rows.some(r=>r.selected)}><RotateCcw aria-hidden="true"/>{busy?c('saving'):fullReturn?(ar?'مراجعة المرتجع الكامل':'Review full return'):(ar?'مراجعة المبلغ والمخزون':'Review refund and stock')}</button>
+   <button className={fullReturn?`${buttonClass} !bg-red-700 hover:!bg-red-800 focus-visible:!ring-red-600`:primaryClass}
+    disabled={busy||!rows.some(r=>r.selected)}><RotateCcw aria-hidden="true"/>{busy?c('saving'):fullReturn?(ar?'مراجعة المرتجع الكامل':'Review full return'):(ar?'مراجعة المبلغ والمخزون':'Review refund and stock')}</button>
   </>}
  </form>;
 }
