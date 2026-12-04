@@ -1,3 +1,4 @@
+import TableStatus from '../components/page-layout/TableStatus';
 import {LoadingState} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
 import RequiredMark from '../components/RequiredMark';
@@ -150,7 +151,7 @@ export default function Employees() {
                   <td className="px-5 py-3.5">
                     <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${roleBadge[m.role] || roleBadge.EMPLOYEE}`}>{t(roleKey(m.role))}</span>
                   </td>
-                  <td className="px-5 py-3.5 text-slate-600">{m.status === "active" ? t("statusActive") : t("statusInactive")}</td>
+                  <td className="px-5 py-3.5 text-slate-600"><TableStatus status={m.status}>{m.status === "active" ? t("statusActive") : t("statusInactive")}</TableStatus></td>
                   {seeSalary && (
                     <td className="px-5 py-3.5 tabular text-slate-700">{m.salary != null ? fmtMoney(m.salary) : "—"}</td>
                   )}

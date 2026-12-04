@@ -20,11 +20,26 @@ import { Feedback,Select,buttonClass,primaryClass } from '../business-v2/UI';
 
 const scale=v=>{const [a,b='']=v.split('.');return BigInt(a||0)*10000n+BigInt(b.padEnd(4,'0'));};
 const plusOne=v=>{const n=scale(v)+10000n;return `${n/10000n}.${String(n%10000n).padStart(4,'0')}`;};
-export default function Editor({context,api,c,lang,doc,done,close}){
+function rowsFromDocument(doc) {
+ return (doc?.lines ?? []).map(line => {
+  const packs = [...(line.availablePacks ?? [])];
+  if (line.packId && !packs.some(pack => pack.id === line.packId)) {
+   packs.push({id:line.packId, name:line.packName, baseQuantity:line.factor});
+  }
+  return percentageRow({...line, packs, quantity:formatQuantity(line.quantity), key:crypto.randomUUID()});
+ });
+}
+export default function Editor({context,api,c,lang,doc,done,close,checkout}){
+ const reviewing = Boolean(checkout);
  const [linked,setLinked]=useState(doc?.customerId??null);
  const [productsOpen,setProductsOpen]=useState(true);
+ const continueButton=useRef(null), previouslyReviewing=useRef(false), saving=useRef(false);
+ useEffect(()=>{
+  if(previouslyReviewing.current && !reviewing)continueButton.current?.focus();
+  previouslyReviewing.current=reviewing;
+ },[reviewing]);
  const root=`/businesses/${context.business.id}`;
- const path=`${root}/sales`,[requestedShop,setShop]=useState(null),[rows,setRows]=useState(doc?.lines.map(l=>percentageRow({...l,quantity:formatQuantity(l.quantity),key:crypto.randomUUID(),packs:[...(l.availablePacks??[]),...(l.packId&&!l.availablePacks?.some(p=>p.id===l.packId)?[{id:l.packId,name:l.packName,baseQuantity:l.factor}]:[])]}))||[]),[customer,setCustomer]=useState(doc?.customerName||''),[customerPhone,setCustomerPhone]=useState(doc?.customerPhone||''),[notes,setNotes]=useState(doc?.notes||''),[barcode,setBarcode]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[pending,setPending]=useState(0);
+ const path=`${root}/sales`,[requestedShop,setShop]=useState(null),[rows,setRows]=useState(()=>rowsFromDocument(doc)),[customer,setCustomer]=useState(doc?.customerName||''),[customerPhone,setCustomerPhone]=useState(doc?.customerPhone||''),[notes,setNotes]=useState(doc?.notes||''),[barcode,setBarcode]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[pending,setPending]=useState(0);
  const shops=useLocationOptions(api,doc?null:`${root}/locations?state=active`);
  const availableShop=shops.items.find(item=>item.id===requestedShop?.id);
  const shop=doc?{id:doc.locationId,name:doc.locationName}:availableShop;
@@ -35,13 +50,13 @@ export default function Editor({context,api,c,lang,doc,done,close}){
  },[doc,rows.length,pending,availableShop,onlyShop,shopUnavailable]);
  const shopLocked=!!doc||rows.length>0||pending>0||busy;
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
- const draft=useLocalDraft(`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
+ const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
  const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'0',discountReason:''}];});}
  function scan(e){
   e.preventDefault();
   const value=barcode.trim();
-  if(!value||!shop)return;
+  if(!value||!shop||reviewing||busy)return;
   setBarcode('');setPending(n=>n+1);
   queue.current=queue.current.then(async()=>{
    try{
@@ -55,8 +70,8 @@ export default function Editor({context,api,c,lang,doc,done,close}){
    finally{setPending(n=>n-1);}
   });
  }
- const total=basketTotal(rows,context.business);
- const money=currencyFormatter(lang,{style:'currency',currency:context.business.baseCurrency});
+ const total=reviewing?doc.total:basketTotal(rows,context.business);
+ const money=currencyFormatter(lang,{style:'currency',currency:doc?.currency??context.business.baseCurrency});
  const [expandedLine,setExpandedLine]=useState(null);
  const requested=new Map();
  const available=new Map();
@@ -69,12 +84,19 @@ export default function Editor({context,api,c,lang,doc,done,close}){
  }
  const exceedsStock=productId=>available.has(productId)&&(requested.get(productId)??0n)>scale(String(available.get(productId)))*10000n;
  const insufficientStock=rows.some(row=>exceedsStock(row.productId));
- async function save(e){e.preventDefault();if(!shop||insufficientStock)return;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({productId:r.productId,packId:r.packId,quantity:r.quantity,...discountPayload(r),discountReason:r.discountReason}))};const fingerprint=JSON.stringify({...content,locationId:shop.id});if(request.current!==fingerprint){key.current=crypto.randomUUID();request.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:request.current});
- try{const result=await api(doc?`${path}/${doc.id}`:path,{method:doc?'PATCH':'POST',body:doc?{...content,revision:doc.revision}:{...content,locationId:shop.id,clientKey:key.current}});draft.clear();done(result);}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function save(e){e.preventDefault();if(!shop||!rows.length||insufficientStock||reviewing||pending||saving.current)return;saving.current=true;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({productId:r.productId,packId:r.packId,quantity:r.quantity,...discountPayload(r),discountReason:r.discountReason}))};const fingerprint=JSON.stringify({...content,locationId:shop.id});if(request.current!==fingerprint){key.current=crypto.randomUUID();request.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:request.current});
+ try{const result=await api(doc?`${path}/${doc.id}`:path,{method:doc?'PATCH':'POST',body:doc?{...content,revision:doc.revision}:{...content,locationId:shop.id,clientKey:key.current}});draft.clear();
+  if(result.status==='DRAFT'){
+   const availability=new Map(rows.map(row=>[row.productId,row.available]));
+   setRows(rowsFromDocument(result).map(row=>({...row,available:availability.get(row.productId)})));
+   setCustomer(result.customerName??'');setCustomerPhone(result.customerPhone??'');setLinked(result.customerId??null);
+  }
+  done(result);
+ }catch(e){setError(e.message);}finally{saving.current=false;setBusy(false);}}
  return <PageLayout as="div" className="mx-auto w-full max-w-screen-2xl"><header dir={lang==='ar'?'rtl':'ltr'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
   <h1 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
    <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShoppingCart className="h-6 w-6"/></span>
-   {doc?c('saleEdit'):lang==='ar'?'بيع':'Sale'}
+   {doc&&!reviewing?c('saleEdit'):lang==='ar'?'بيع':'Sale'}
   </h1>
   <div className="flex min-w-0 items-center gap-2">
   <DropdownMenu dir={lang==='ar'?'rtl':'ltr'}>
@@ -95,9 +117,9 @@ export default function Editor({context,api,c,lang,doc,done,close}){
     </DropdownMenuRadioGroup>
    </DropdownMenuContent>
   </DropdownMenu>
-  <button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>
+  {!reviewing&&<button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>}
   </div>
- </header><LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/>
+ </header>{!reviewing&&<LocalDraftNotice {...{draft,lang,busy}}/>}<Feedback {...{c,error}}/>
    {!doc&&<Feedback error={shops.error} c={c} retry={shops.reload}/>}
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}
@@ -112,7 +134,7 @@ export default function Editor({context,api,c,lang,doc,done,close}){
     <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${productsOpen?'rotate-180':''}`}/>
    </button>
   </div>
-  <div className="mt-3 space-y-3">
+  <fieldset disabled={reviewing} className="mt-3 min-w-0 space-y-3">
    <form ref={scanner} onSubmit={scan} className="min-w-0">
     <label htmlFor="pos-barcode" className="mb-1.5 block text-xs font-medium text-slate-600">{lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}</label>
     <div className="flex gap-2"><div className="relative min-w-0 flex-1"><Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/><input id="pos-barcode" className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#047756]" placeholder={lang==='ar'?'امسح الباركود أو اكتب الرمز':'Scan barcode or enter code'} value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={!shop||busy} autoComplete="off" maxLength={128}/></div>
@@ -122,11 +144,12 @@ export default function Editor({context,api,c,lang,doc,done,close}){
    <div id="sale-products-panel" hidden={!productsOpen} className="space-y-3">
     <SaleCatalog key={shop?.id} {...{api,root,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
    </div>
- </div></section>
+ </fieldset></section>
 
- <form onSubmit={save} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 id="sale-basket-heading" className="mb-2 border-b border-dashed border-[#047756] pb-[15px] font-semibold">{lang==='ar'?'سلة البيع':'Sale basket'} ({rows.length})</h2><fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
+ <div className="min-w-0 space-y-4">
+ <form onSubmit={save} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 id="sale-basket-heading" className="mb-2 border-b border-dashed border-[#047756] pb-[15px] font-semibold">{lang==='ar'?'سلة البيع':'Sale basket'} ({rows.length})</h2><fieldset aria-labelledby="sale-basket-heading" disabled={reviewing||busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
  {rows.map((r,i)=>{
-  const lineTotal=basketTotal([r],context.business);
+  const lineTotal=reviewing?doc.lines[i]?.total:basketTotal([r],context.business);
   const pack=r.packs.find(p=>p.id===r.packId);
   const expanded=expandedLine===r.key;
   const validQuantity=/^\d{1,14}(\.\d{1,4})?$/.test(r.quantity);
@@ -170,7 +193,7 @@ export default function Editor({context,api,c,lang,doc,done,close}){
   </div>;
  })}
  </fieldset>
- <fieldset disabled={busy||pending>0} className="min-w-0 shrink-0">
+ <fieldset disabled={reviewing||busy||pending>0} className="min-w-0 shrink-0">
   <OptionalFields title={[lang==='ar'?'العميل والملاحظات (اختياري)':'Customer & notes (optional)',linked&&customer].filter(Boolean).join(' · ')}>
    {context.permissions['customers.view'] ?
     <CustomerLink {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
@@ -180,6 +203,8 @@ export default function Editor({context,api,c,lang,doc,done,close}){
     </div>}
    <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
   </OptionalFields>
- </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form></div>
+ </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span>{!reviewing&&<button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button>}</div></form>
+ {checkout}
+ </div></div>
  </PageLayout>;
 }

@@ -119,6 +119,9 @@ pages use them. Match the closest existing operational screen.
   min-width 680px, px-5 and py-3/3.5 cells. Keep horizontal scroll contained.
 - Status badges: small bold text, pill shape, pale fill plus border; emerald
   healthy, amber warning and red problem. Include text, not color alone.
+- Use `page-layout/TableStatus` for status cells in every table. Pass the
+  record's status code and its translated label. Cancellations use light red,
+  successful outcomes use light emerald, and drafts use light slate.
 - Document forms: white sections, 1 column -> 2 at sm; line items reflow to
   compact grids on mobile and aligned columns at md. Totals use a separate
   panel with emerald emphasis. Preserve draft status and disabled saving state.

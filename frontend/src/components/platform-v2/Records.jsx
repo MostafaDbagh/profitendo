@@ -1,3 +1,4 @@
+import TableStatus from '../page-layout/TableStatus';
 import CopyableCode from '../CopyableCode';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
@@ -22,11 +23,13 @@ export function Records({ kind, api, c, lang }) {
     <Feedback error={error} notice={notice} c={c} retry={reload} />{!data && !error && <LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
     <Table showRows={!!data} searchContent={<TableSearchForm id="platform-search" label={c('search')} submitLabel={c('search')}
       placeholder={c(isBusiness ? 'businessSearch' : 'userSearch')} type="search" value={query}
-      onChange={e => setQuery(e.target.value)} maxLength={100} onSearch={() => { setSearch(query.trim()); setPage(1); }} />} headers={isBusiness ? ['business','members','status','actions'] : ['memberName','email','role','verified','status','actions']} c={c} empty={!data?.items.length}>{data?.items.map(row => <tr key={row.id}>
-      <td className="px-5 py-3 text-slate-800 font-semibold">{row.name}</td>{isBusiness ? <td className="px-5 py-3 text-slate-600">{row.memberCount}</td> : <><td className="px-5 py-3 text-slate-600"><span dir="ltr"><CopyableCode kind="email">{row.email}</CopyableCode></span></td><td className="px-5 py-3 whitespace-nowrap text-slate-600">{c(row.platformRole)}</td><td className="px-5 py-3 text-slate-600">{c(row.verified ? 'yes' : 'no')}</td></>}
-      <td className="px-5 py-3"><span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${row.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{c(row.active ? 'active' : isBusiness ? 'suspended' : 'disabled')}</span></td>
+      onChange={e => setQuery(e.target.value)} maxLength={100} onSearch={() => { setSearch(query.trim()); setPage(1); }} />} headers={isBusiness ? ['business','members','status','actions'] : ['memberName','email','role','verified','status','actions']} c={c} empty={!data?.items.length}>{data?.items.map(row => {
+      const status = row.active ? 'active' : isBusiness ? 'suspended' : 'disabled';
+      return <tr key={row.id}>
+      <td className="px-5 py-3 text-slate-800 font-semibold">{row.name}</td>{isBusiness ? <td className="px-5 py-3 text-slate-600">{row.memberCount}</td> : <><td className="px-5 py-3 text-slate-600"><span dir="ltr"><CopyableCode kind="email">{row.email}</CopyableCode></span></td><td className="px-5 py-3 whitespace-nowrap text-slate-600">{c(row.platformRole)}</td><td className="px-5 py-3 text-slate-600"><TableStatus status={row.verified ? 'verified' : 'unverified'}>{c(row.verified ? 'yes' : 'no')}</TableStatus></td></>}
+      <td className="px-5 py-3"><TableStatus status={status}>{c(status)}</TableStatus></td>
       <td className="px-5 py-3">{row.platformRole === 'SUPER_ADMIN' ? <span className="text-xs text-slate-500 whitespace-nowrap">{c('protected')}</span> : <button className={`${buttonClass} whitespace-nowrap`} onClick={event => { trigger.current = event.currentTarget; setNotice(''); setEditing(row); }}>{c(row.active ? isBusiness ? 'suspend' : 'disable' : 'reactivate')}</button>}</td>
-    </tr>)}</Table>{data && <Pager data={data} setPage={setPage} c={c} />}
+    </tr>;})}</Table>{data && <Pager data={data} setPage={setPage} c={c} />}
     {editing && <ChangeStatus row={editing} {...{ kind, api, c, lang }} returnFocus={trigger.current} close={() => setEditing(null)} done={saved => { setEditing(null); reload(); setNotice(saved ? 'saved' : ''); }} />}
   </PageLayout>;
 }

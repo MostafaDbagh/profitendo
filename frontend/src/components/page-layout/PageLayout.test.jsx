@@ -2,6 +2,7 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LanguageProvider} from '../../context/LanguageContext';
 import PageToolbar from './PageToolbar';
+import TableStatus from './TableStatus';
 import {PageLayout} from './PageLayout';
 import {EmptyState, Feedback, LoadingState, Pager} from './PageResults';
 
@@ -15,6 +16,19 @@ beforeEach(()=>{
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 const render=node=>act(()=>root.render(<LanguageProvider>{node}</LanguageProvider>));
+
+test.each([
+  ['CANCELLED', 'ملغي', 'bg-red-100'],
+  ['cancelled', 'Cancelled', 'bg-red-100'],
+  ['COMPLETED', 'مكتمل', 'bg-emerald-50'],
+  ['confirmed', 'Confirmed', 'bg-emerald-50'],
+  ['DRAFT', 'مسودة', 'bg-slate-100'],
+  ['draft', 'Draft', 'bg-slate-100'],
+])('table status %s keeps its label and shared color', (status, label, background) => {
+  render(<TableStatus status={status}>{label}</TableStatus>);
+  expect(host.firstElementChild.textContent).toBe(label);
+  expect(host.firstElementChild.classList.contains(background)).toBe(true);
+});
 
 test('optional layout slots do not add empty containers',()=>{
   render(<PageLayout title="Long page title" actions={[{id:'private',label:'Private',visible:false}]}>

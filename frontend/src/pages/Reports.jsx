@@ -1,3 +1,4 @@
+import TableStatus from '../components/page-layout/TableStatus';
 import {LoadingState} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
 import { formatQuantity } from '@/lib/quantity';
@@ -303,7 +304,7 @@ export default function Reports() {
                       <td className={`${cell} font-medium`}>{r.name}</td>
                       <td className={`${cell} tabular`}>{formatQuantity(r.stock_qty)}</td>
                       <td className={`${cell} tabular`}>{formatQuantity(r.minimum_stock_level)}</td>
-                      <td className={cell}>{t(r.status === "ok" ? "stOk" : r.status === "low" ? "stLow" : "stOut")}</td>
+                      <td className={cell}><TableStatus status={r.status}>{t(r.status === "ok" ? "stOk" : r.status === "low" ? "stLow" : "stOut")}</TableStatus></td>
                       {fin && <td className={`${cell} tabular`}>{fmtMoney(r.stock_value || 0)}</td>}
                     </tr>
                   ))}

@@ -7,7 +7,7 @@ const prefix = 'profitendo:entry:v1:';
 // confirmation flags, File objects, or a pending financial action.
 export function useLocalDraft(name, values, restore) {
   const scope = useContext(DraftScope);
-  const key = scope?.membershipId ? prefix + JSON.stringify([scope.business.id, scope.membershipId, scope.permissions, name]) : null;
+  const key = name && scope?.membershipId ? prefix + JSON.stringify([scope.business.id, scope.membershipId, scope.permissions, name]) : null;
   const serialized = useMemo(() => JSON.stringify(values), [values]);
   const latest = useRef({values, restore});
   latest.current = {values, restore};

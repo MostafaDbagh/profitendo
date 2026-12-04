@@ -1,3 +1,4 @@
+import TableStatus from '../components/page-layout/TableStatus';
 import {panelClass} from '../components/page-layout/tokens';
 import {useLegacyList, useLocalTablePage} from '../hooks/useLegacyList';
 import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
@@ -18,12 +19,6 @@ import { fmtDateTime } from "./Sales";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 
 const inputCls = "w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors bg-white";
-
-const statusBadge = {
-  ok: "bg-emerald-50 text-emerald-700 border-emerald-100",
-  low: "bg-amber-50 text-amber-700 border-amber-100",
-  out: "bg-red-50 text-red-600 border-red-100",
-};
 
 const initialAdjustment = { movement_type: "ADJUSTMENT", direction: "increase", quantity: "", notes: "" };
 
@@ -121,9 +116,9 @@ export default function Inventory() {
                   <td className="px-5 py-3.5 tabular font-bold text-slate-900" data-testid={`stock-${r.product_id}`}>{formatQuantity(r.stock_qty)}</td>
                   <td className="px-5 py-3.5 tabular text-slate-500">{formatQuantity(r.minimum_stock_level)}</td>
                   <td className="px-5 py-3.5">
-                    <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${statusBadge[r.status]}`} data-testid={`status-${r.product_id}`}>
+                    <TableStatus status={r.status} data-testid={`status-${r.product_id}`}>
                       {t(r.status === "ok" ? "stOk" : r.status === "low" ? "stLow" : "stOut")}
-                    </span>
+                    </TableStatus>
                   </td>
                   {fin && <td className="px-5 py-3.5 tabular text-slate-700">{fmtMoney(r.stock_value || 0)}</td>}
                   {can("inventory.adjust") && (

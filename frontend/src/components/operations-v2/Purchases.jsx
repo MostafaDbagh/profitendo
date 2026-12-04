@@ -63,12 +63,16 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
         {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
         {data && <>
           <Table compact tools={false} c={c} headers={['selectedSupplier', 'selectedLocation', 'documentDate', ...(showValues ? ['purchaseValue'] : []), 'status', 'actions']} numericHeaders={['purchaseValue']}
-            empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap">
+            empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap [&_th.text-end]:text-base [&_th.text-end]:font-extrabold [&_th.text-end]:text-slate-900">
             {data.items.map(doc => <tr key={doc.id}>
               <td className="px-5 py-3">{doc.supplierName || '—'}</td>
               <td className="px-5 py-3">{doc.locationName || '—'}</td>
               <td className="px-5 py-3"><bdi dir="ltr">{doc.documentDate}</bdi></td>
-              {showValues && <td className="px-5 py-3 text-end tabular-nums">{doc.totalValue != null ? <bdi dir="ltr">{displayAmount(doc.totalValue)} {doc.currency}</bdi> : '—'}</td>}
+              {showValues && <td className="px-5 py-3 text-end tabular-nums">
+                {doc.totalValue != null ? <bdi dir="ltr" className="text-base font-extrabold text-slate-900">
+                  {displayAmount(doc.totalValue)} <span className="text-sm font-semibold text-slate-600">{doc.currency}</span>
+                </bdi> : '—'}
+              </td>}
               <td className="px-5 py-3"><TableStatus status={doc.status}>{c(doc.status)}</TableStatus></td>
               <td className="px-5 py-3"><button type="button" className={rowButtonClass}
                 onClick={() => setScreen({type: 'detail', id: doc.id})}>{c('openInvoice')}</button></td>

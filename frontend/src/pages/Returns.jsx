@@ -1,3 +1,4 @@
+import {LegacyDocumentStatus} from '../components/page-layout/TableStatus';
 import {panelClass} from '../components/page-layout/tokens';
 import {useLegacyDocumentPage} from '../hooks/useLegacyList';
 import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
@@ -89,9 +90,7 @@ export default function Returns() {
                   <td className="px-5 py-3.5 text-slate-600">{t(REASON_KEYS[r.reason] || "rOther")}</td>
                   <td className="px-5 py-3.5 tabular font-semibold text-red-600">
                     {fmtMoney(r.refund_total)}
-                    {r.status === "cancelled" && (
-                      <span className="ms-2 text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{t("statusCancelled")}</span>
-                    )}
+                    <LegacyDocumentStatus status={r.status} t={t} className="ms-2"/>
                   </td>
                   <td className="px-5 py-3.5 text-end">
                     <div className="inline-flex items-center gap-1">

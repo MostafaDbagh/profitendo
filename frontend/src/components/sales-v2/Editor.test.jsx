@@ -1,6 +1,7 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import Editor from './Editor';
+import Sales from './Sales';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {DraftScope} from '../../lib/localDraft';
 jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
@@ -100,4 +101,54 @@ test('retains a failed or ambiguous scan for selection without adding a basket l
   expect(input.value).toBe(code);
   expect(host.querySelector('#sale-quantity-0')).toBeNull();
  }
+});
+
+test('reviews payment inside the basket, updates the same draft and retries checkout safely',async()=>{
+ let revision=0, failPayment=true;
+ const writes=[];
+ api.mockImplementation(async (url, options)=>{
+  if(!options?.method){
+   if(url.includes('/locations?'))return {items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25};
+   if(url.includes('/products?'))return {items:[product],total:1,page:1,pageSize:25};
+   return {items:[],total:0,page:1,pageSize:25};
+  }
+  writes.push([url,options]);
+  const checkout=url.endsWith('/checkout');
+  if(checkout&&failPayment){failPayment=false;throw Error('NETWORK_ERROR');}
+  const quantity=checkout?'2':options.body.lines[0].quantity;
+  const total=String(Number(quantity)*2);
+  return {id:'id1',revision:++revision,status:checkout?'COMPLETED':'DRAFT',locationId:'shop',locationName:'Shop',
+   reference:'SALE-1',currency:'USD',total,subtotal:total,discount:'0',
+   lines:[{id:'line',productId:product.id,name:'Milk',quantity,unitPrice:'2',unit:'PIECE',total}],
+   capabilities:{checkout:!checkout,edit:!checkout}};
+ });
+ const context={business:{id:'b',baseCurrency:'USD'},permissions:{'sales.create':true}};
+ await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} lang="en" c={k=>k} initialAction="new"/></LanguageProvider>));
+ const button=label=>[...host.querySelectorAll('button')].find(el=>el.textContent===label);
+ await act(async()=>host.querySelector('#sale-products-panel li button').click());
+ const basket=host.querySelector('#sale-basket-heading');
+ await act(async()=>button('reviewSale').click());
+ expect(host.querySelector('#sale-basket-heading')).toBe(basket);
+ expect(host.querySelector('#sale-products-heading')).not.toBeNull();
+ expect(host.querySelector('#sale-quantity-0').matches(':disabled')).toBe(true);
+ expect(host.querySelector('form form')).toBeNull();
+ expect(host.querySelector('#sale-received').value).toBe('2');
+ expect(writes.map(([url])=>url)).toEqual(['/businesses/b/sales']);
+ await act(async()=>button('close').click());
+ expect(host.querySelector('#sale-method')).toBeNull();
+ expect(host.querySelector('#sale-basket-heading')).toBe(basket);
+ await act(async()=>fill(host.querySelector('#sale-quantity-0'),'4'));
+ expect(button('refreshSale').disabled).toBe(true);
+ await act(async()=>fill(host.querySelector('#sale-quantity-0'),'2'));
+ await act(async()=>button('refreshSale').click());
+ expect(writes[1][0]).toBe('/businesses/b/sales/id1');
+ expect(writes[1][1].method).toBe('PATCH');
+ expect(host.querySelector('#sale-received').value).toBe('4');
+ await act(async()=>button('completeSale').click());
+ expect(host.querySelector('#sale-basket-heading')).toBe(basket);
+ await act(async()=>button('completeSale').click());
+ expect(writes.slice(2).map(([url])=>url)).toEqual(Array(2).fill('/businesses/b/sales/id1/checkout'));
+ expect(writes[2][1].body).toEqual(writes[3][1].body);
+ expect(writes[3][1].body).toMatchObject({expectedTotal:'4',revision:2,confirm:true});
+ expect(button('printReceipt')).toBeDefined();
 });

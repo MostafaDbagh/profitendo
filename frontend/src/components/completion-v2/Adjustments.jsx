@@ -1,3 +1,4 @@
+import TableStatus from '../page-layout/TableStatus';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import CustomerReturn,{returnCopy} from './CustomerReturn';
@@ -55,5 +56,5 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
      </SelectItem>)}
     </SelectContent>
    </StyledSelect>
-  </div>} c={c} headers={['reference','selectedLocation','status','actions']} empty={!data?.items.length}>{data?.items.map(r=><tr key={r.id}><td className="p-4"><bdi>{r.reference}</bdi></td><td className="p-4">{r.locationName}</td><td className="p-4">{c(r.status)}</td><td className="p-4"><button className={buttonClass} disabled={busy} onClick={()=>open(r.id)}>{c('openDocument')}</button></td></tr>)}</Table>{data&&<Pager {...{data,setPage,c}}/>}</PageLayout>;
+  </div>} c={c} headers={['reference','selectedLocation','status','actions']} empty={!data?.items.length}>{data?.items.map(r=><tr key={r.id}><td className="p-4"><bdi>{r.reference}</bdi></td><td className="p-4">{r.locationName}</td><td className="p-4"><TableStatus status={r.status}>{c(r.status)}</TableStatus></td><td className="p-4"><button className={buttonClass} disabled={busy} onClick={()=>open(r.id)}>{c('openDocument')}</button></td></tr>)}</Table>{data&&<Pager {...{data,setPage,c}}/>}</PageLayout>;
 }

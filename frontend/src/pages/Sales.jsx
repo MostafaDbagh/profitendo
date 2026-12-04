@@ -1,3 +1,4 @@
+import {LegacyDocumentStatus} from '../components/page-layout/TableStatus';
 import {panelClass} from '../components/page-layout/tokens';
 import {useLegacyDocumentPage} from '../hooks/useLegacyList';
 import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
@@ -114,9 +115,7 @@ export default function Sales() {
                     </td>
                   )}
                   <td className="px-5 py-3.5">
-                    <span className={`text-xs font-bold px-2 py-1 rounded-full ${s.status === "confirmed" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"}`}>
-                      {s.status === "confirmed" ? t("statusConfirmed") : t("statusCancelled")}
-                    </span>
+                    <LegacyDocumentStatus status={s.status} t={t}/>
                   </td>
                   <td className="px-5 py-3.5 text-end">
                     <div className="inline-flex items-center gap-1">

@@ -1,3 +1,4 @@
+import TableStatus from '../page-layout/TableStatus';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { useState } from 'react';
@@ -22,7 +23,7 @@ export default function Transfers({context,api,c,lang}){
  <Feedback {...{error,c}} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
  <Table showRows={!!data} searchContent={<TableSearchForm id="transfer-search" label={c('transferSearch')} submitLabel={c('search')}
   placeholder={c('transferSearchPlaceholder')} value={search} maxLength={100} onChange={e=>setSearch(e.target.value)}
-  onSearch={()=>{setQuery(search.trim());setPage(1);}} />} headers={['reference','sourceLocation','destinationLocation','status','actions']} c={c} empty={!data?.items.length} tableClassName="min-w-[640px]">{data?.items.map(doc=><tr key={doc.id}><td className="px-5 py-3 whitespace-nowrap" dir="ltr">{doc.reference}</td><td className="px-5 py-3">{doc.sourceName}</td><td className="px-5 py-3">{doc.destinationName}</td><td className="px-5 py-3">{c(`transferStatus${doc.status}`)}</td><td className="px-5 py-3"><button className={buttonClass} onClick={()=>setScreen({type:'detail',id:doc.id})}>{c('openDocument')}</button></td></tr>)}</Table>{data&&<Pager {...{data,setPage,c}}/>}
+  onSearch={()=>{setQuery(search.trim());setPage(1);}} />} headers={['reference','sourceLocation','destinationLocation','status','actions']} c={c} empty={!data?.items.length} tableClassName="min-w-[640px]">{data?.items.map(doc=><tr key={doc.id}><td className="px-5 py-3 whitespace-nowrap" dir="ltr">{doc.reference}</td><td className="px-5 py-3">{doc.sourceName}</td><td className="px-5 py-3">{doc.destinationName}</td><td className="px-5 py-3"><TableStatus status={doc.status}>{c(`transferStatus${doc.status}`)}</TableStatus></td><td className="px-5 py-3"><button className={buttonClass} onClick={()=>setScreen({type:'detail',id:doc.id})}>{c('openDocument')}</button></td></tr>)}</Table>{data&&<Pager {...{data,setPage,c}}/>}
 
  </PageLayout>;
 }

@@ -1,4 +1,5 @@
 import {formatQuantity} from '../../lib/quantity';
+import {generatedSkuPrefix} from '../../lib/productSku';
 import {unitLabel} from '../catalogue-v2/units';
 import {displayAmount} from './Totals';
 import {csvCell} from './receiptCsvUtils';
@@ -28,8 +29,9 @@ export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
     for (const item of doc.plannedItems) rows.push([item.name, formatQuantity(item.quantity), formatQuantity(item.receivedQuantity)]);
   } else {
     for (const line of doc.lines) {
+      const prefix = generatedSkuPrefix(line.sku);
       rows.push([
-        line.name, line.sku, line.barcodes?.join(' / '), unitLabel(line.unit, c),
+        line.name, prefix ? `${prefix}…` : line.sku, line.barcodes?.join(' / '), unitLabel(line.unit, c),
         ...(hasPacks ? [line.packName, formatQuantity(line.quantity), formatQuantity(line.factor)] : []),
         formatQuantity(line.baseQuantity), ...(order ? [formatQuantity(line.receivedQuantity)] : []),
         ...(showCost ? [line.unitCost, displayAmount(line.lineTotal)] : []),

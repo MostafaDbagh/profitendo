@@ -49,6 +49,25 @@ test('exports a cancelled receipt without cost columns, amounts or currency for 
  expect(csv).toContain('"Milk"');
  expect(csv).not.toMatch(/Cost per base unit|Total value|987\.6543|USD/);
 });
+test.each(['ar', 'en'])('abbreviates only automatic SKUs in the purchase document CSV (%s)', async lang => {
+ const generated = 'PRD-1AEF88E5-AD08-4F69-AB01-0123456789AB';
+ const manual = 'PRD-00123456-SUPPLIER-2026';
+ const line = doc.lines[0];
+ doc.lines = [
+  {...line, name: 'Bracelet', sku: generated, barcodes: ['001234']},
+  {...line, id: 'second', name: 'Ring', sku: manual},
+  {...line, id: 'third', name: 'Chain', sku: '000123'},
+  {...line, id: 'fourth', name: 'Charm', sku: null},
+ ];
+ await render({}, lang);
+ button(operationsCopy[lang].exportDocumentCsv).click();
+ const {csv} = downloadCsv.mock.calls[0][0];
+ expect(csv).toContain('"Bracelet","PRD-1AEF88E5…","001234"');
+ expect(csv).not.toContain(generated);
+ expect(csv).toContain(`"Ring","${manual}"`);
+ expect(csv).toContain('"Chain","000123"');
+ expect(csv).toContain('"Charm",""');
+});
 test('exports the planned quantities of an unpriced order',async()=>{
  doc={...doc,kind:'ORDER',locationId:null,reference:'PO-2',plannedItems:[{id:'p',name:'Paper',quantity:'12.5000',receivedQuantity:'1.0000'}],lines:[],totalValue:undefined};
  await render();

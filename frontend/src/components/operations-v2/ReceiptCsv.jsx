@@ -1,3 +1,4 @@
+import TableStatus from '../page-layout/TableStatus';
 import {useId,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,ChevronDown,Copy,Download,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
@@ -370,8 +371,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       const duplicate=row.status==='DUPLICATE';
       const problem=!['READY','EXISTS'].includes(row.status);
       const BadgeIcon=pending?Loader2:duplicate?Copy:problem?XCircle:CheckCircle2;
-      const badgeTone=pending?'border-slate-200 bg-slate-50 text-slate-600':duplicate?'border-amber-200 bg-amber-50 text-amber-800':
-       problem?'border-red-200 bg-red-50 text-red-700':'border-emerald-200 bg-emerald-50 text-emerald-800';
+      const badgeStatus=pending?'MATCHING':duplicate?'DUPLICATE':problem?'INVALID':'READY';
       const added=row.createdProductId&&row.createdProductId===row.product?.id&&!problem;
       const sourceSku=sheets[sheet]?.grid[row.sourceRow-1]?.[mapping.indexOf('sku')]&&row.sku;
       const title=row.name||row.product?.name||sourceSku||row.barcode||'—';
@@ -386,8 +386,8 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
        <td className="min-w-36 px-3 py-2 font-medium"><bdi>{title}</bdi>{sourceSku&&sourceSku!==title&&<bdi dir="ltr" className="block text-xs text-slate-500">{sourceSku}</bdi>}</td>
        <td className="px-3 py-2 tabular-nums"><bdi>{row.quantity||'—'}</bdi></td>
        <td className="px-3 py-2"><div className="flex items-center gap-2 whitespace-nowrap">
-        <span title={status} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${badgeTone}`}>
-         <BadgeIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/>{pill}</span>
+        <TableStatus status={badgeStatus} title={status}>
+         <BadgeIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0"/>{pill}</TableStatus>
         <button type="button" disabled={rowBusy} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-50" aria-label={`${ar?'استبعاد السطر':'Exclude row'} ${row.sourceRow}`} onClick={()=>excludeRows([index])}>{ar?'استبعاد':'Exclude'}</button>
        </div></td>
        <td className="px-3 py-2"><div className="flex items-center gap-3 whitespace-nowrap text-xs font-semibold text-emerald-800">

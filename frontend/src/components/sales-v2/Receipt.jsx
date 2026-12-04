@@ -1,3 +1,4 @@
+import TableStatus from '../page-layout/TableStatus';
 import { saleStaff } from './saleStaff';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
@@ -14,7 +15,7 @@ export default function Receipt({doc,c,lang}) {
    <p className="font-semibold"><bdi>{doc.reference}</bdi></p>
    <div className="flex flex-wrap items-center justify-center gap-2">
     <span className="text-xs text-slate-500">{ar?'فاتورة بيع':'Sales invoice'}</span>
-    <span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium ${doc.status==='COMPLETED'?'bg-emerald-50 text-emerald-700':doc.status==='CANCELLED'?'bg-red-50 text-red-700':'bg-slate-100 text-slate-600'}`}>{c(doc.status)}</span>
+    <TableStatus status={doc.status}>{c(doc.status)}</TableStatus>
    </div>
   </header>
   <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">

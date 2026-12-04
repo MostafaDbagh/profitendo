@@ -1,3 +1,4 @@
+import TableStatus from '../components/page-layout/TableStatus';
 import { useCallback, useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import {
@@ -401,7 +402,7 @@ export default function Subscription() {
                           <td className="py-2.5 tabular text-slate-400">{fmtDate(p.created_at)}</td>
                           <td className="py-2.5 text-slate-300">{t(p.plan === "yearly" ? "planYearly" : "planMonthly")}</td>
                           <td className="py-2.5 tabular text-slate-300">${p.amount}</td>
-                          <td className="py-2.5"><span className="text-xs font-semibold text-slate-300">{t(`pay_${String(p.status).toLowerCase()}`)}</span></td>
+                          <td className="py-2.5"><TableStatus status={p.status}>{t(`pay_${String(p.status).toLowerCase()}`)}</TableStatus></td>
                           <td className="py-2.5 tabular text-slate-500">{fmtDate(p.period_end)}</td>
                         </tr>
                       ))}

@@ -1,3 +1,4 @@
+import TableStatus from '../page-layout/TableStatus';
 import { formatQuantity } from '@/lib/quantity';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Upload, Download, Loader2, CheckCircle2, XCircle, AlertTriangle, FileSpreadsheet } from "lucide-react";
@@ -7,10 +8,10 @@ import { useLanguage } from "../../context/LanguageContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 
 const selectCls = "w-full px-2.5 py-2 rounded-lg border border-slate-700/50 bg-slate-800/60 text-slate-100 text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500";
-const STATUS_STYLE = {
-  new: { cls: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30", icon: CheckCircle2, key: "statusNew" },
-  duplicate: { cls: "bg-amber-500/15 text-amber-300 border border-amber-500/30", icon: AlertTriangle, key: "statusDuplicate" },
-  invalid: { cls: "bg-red-500/15 text-red-300 border border-red-500/30", icon: XCircle, key: "statusInvalid" },
+const STATUS_LABELS = {
+  new: { icon: CheckCircle2, key: "statusNew" },
+  duplicate: { icon: AlertTriangle, key: "statusDuplicate" },
+  invalid: { icon: XCircle, key: "statusInvalid" },
 };
 const REASON_KEY = {
   product_not_found: "reasonProductNotFound", invalid_price: "reasonInvalidPrice",
@@ -159,7 +160,7 @@ export function ImportPurchasesModal({ open, onClose, onImported }) {
                     </thead>
                     <tbody>
                       {rows.map((r) => {
-                        const s = STATUS_STYLE[r.status];
+                        const s = STATUS_LABELS[r.status];
                         return (
                           <tr key={r.row} className="border-b border-slate-700/30" data-testid={`purchases-import-row-${r.row}`}>
                             <td className="py-2 px-3 tabular text-slate-500">{r.row}</td>
@@ -168,9 +169,9 @@ export function ImportPurchasesModal({ open, onClose, onImported }) {
                             <td className="py-2 px-3 text-slate-200 max-w-[140px] truncate">{r.values.product || "—"}</td>
                             <td className="py-2 px-3 tabular text-slate-400">{formatQuantity(r.values.quantity ?? "—")}</td>
                             <td className="py-2 px-3">
-                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold ${s.cls}`}>
+                              <TableStatus status={r.status === "new" ? "READY" : r.status} className="!whitespace-normal">
                                 <s.icon className="w-3 h-3" /> {t(s.key)}{r.reason ? ` · ${t(REASON_KEY[r.reason])}` : ""}
-                              </span>
+                              </TableStatus>
                             </td>
                           </tr>
                         );
