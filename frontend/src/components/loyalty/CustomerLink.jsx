@@ -13,18 +13,22 @@ export default function CustomerLink({api,path,c,lang,linked,onLink,phone,setPho
    if(register)onLink(result.customer);else setFound(result.customer);
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
- return <div className="space-y-2 sm:col-span-2">
+ return <div className="space-y-2">
   <Feedback {...{c,error}}/>
   {linked?<><strong>{name}</strong> · <bdi>{phone}</bdi>
    <Card {...{api,path,c,lang,locationId}} id={linked}/>
    <button type="button" className={buttonClass} onClick={()=>{onLink(null);setFound(undefined);}}>{ar?'تغيير العميل أو إلغاء الربط':'Change or unlink customer'}</button>
   </>:<>
-   <Field id="sale-customer-phone" dir="ltr" autoComplete="tel" placeholder="0912345678" label={ar?'رقم هاتف العميل':'Customer phone'} value={phone} disabled={busy} maxLength={40} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(phone.trim()&&!busy)lookup();}}} onChange={e=>{setPhone(e.target.value);setFound(undefined);setError('');}}/>
-   <button type="button" disabled={busy||!phone.trim()} className={buttonClass} onClick={()=>lookup()}>{ar?'بحث بالهاتف':'Find by phone'}</button>
-   {found?<div className="flex items-center gap-2"><strong>{found.name}</strong><button type="button" className={buttonClass} onClick={()=>onLink(found)}>{ar?'ربط بالبيع':'Link to sale'}</button></div>:
-    <><Field id="sale-customer" label={c('saleCustomer')} value={name} onChange={e=>setName(e.target.value)} disabled={busy} maxLength={150}/>
-     {found===null&&<button type="button" disabled={busy||!name.trim()} className={buttonClass} onClick={()=>lookup(true)}>{ar?'حفظ وربط بالبيع':'Save and link to sale'}</button>}
-    </>}
+   <div className="grid grid-cols-2 items-end gap-3">
+    <Field id="sale-customer-phone" dir="ltr" autoComplete="tel" placeholder="0912345678" label={ar?'رقم هاتف العميل':'Customer phone'} value={phone} disabled={busy} maxLength={40} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(phone.trim()&&!busy)lookup();}}} onChange={e=>{setPhone(e.target.value);setFound(undefined);setError('');}}/>
+    {found ? <strong className="self-center break-words"><bdi>{found.name}</bdi></strong> :
+     <Field id="sale-customer" label={c('saleCustomer')} value={name} onChange={e=>setName(e.target.value)} disabled={busy} maxLength={150}/>}
+   </div>
+   <div className="flex flex-wrap gap-2">
+    <button type="button" disabled={busy||!phone.trim()} className={buttonClass} onClick={()=>lookup()}>{ar?'بحث بالهاتف':'Find by phone'}</button>
+    {found&&<button type="button" className={buttonClass} onClick={()=>onLink(found)}>{ar?'ربط بالبيع':'Link to sale'}</button>}
+    {found===null&&<button type="button" disabled={busy||!name.trim()} className={buttonClass} onClick={()=>lookup(true)}>{ar?'حفظ وربط بالبيع':'Save and link to sale'}</button>}
+   </div>
   </>}
  </div>;
 }

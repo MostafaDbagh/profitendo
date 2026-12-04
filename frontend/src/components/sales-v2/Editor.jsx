@@ -102,7 +102,7 @@ export default function Editor({context,api,c,lang,doc,done,close}){
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}
    {shopUnavailable&&rows.length>0&&<p role="status" className="text-sm text-slate-600">{lang==='ar'?'لم يعد موقع المسودة متاحًا. أزل أصنافها لاختيار موقع آخر.':'The draft location is no longer available. Remove its items to choose another location.'}</p>}
- <div className={`grid grid-cols-1 items-start gap-4 ${productsOpen?'lg:grid-cols-2':''}`}>
+ <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
  <section aria-labelledby="sale-products-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
   <div className="flex items-center justify-between gap-3">
    <h2 id="sale-products-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</h2>
@@ -112,15 +112,16 @@ export default function Editor({context,api,c,lang,doc,done,close}){
     <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${productsOpen?'rotate-180':''}`}/>
    </button>
   </div>
-  <div id="sale-products-panel" hidden={!productsOpen} className="mt-3 space-y-3">
-  <div><form ref={scanner} onSubmit={scan} className="min-w-0">
+  <div className="mt-3 space-y-3">
+   <form ref={scanner} onSubmit={scan} className="min-w-0">
     <label htmlFor="pos-barcode" className="mb-1.5 block text-xs font-medium text-slate-600">{lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}</label>
     <div className="flex gap-2"><div className="relative min-w-0 flex-1"><Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/><input id="pos-barcode" className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#047756]" placeholder={lang==='ar'?'امسح الباركود أو اكتب الرمز':'Scan barcode or enter code'} value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={!shop||busy} autoComplete="off" maxLength={128}/></div>
     <button className={`${buttonClass} h-12 shrink-0`} disabled={!shop||busy||!barcode.trim()}><Plus className="h-4 w-4" aria-hidden="true"/>{lang==='ar'?'إضافة':'Add'}</button></div>
    </form>
-  </div>
-  {pending>0&&<LoadingState className="text-xs text-[#047756]">{c('loading')}</LoadingState>}
- <SaleCatalog key={shop?.id} {...{api,root,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
+   {pending>0&&<LoadingState className="text-xs text-[#047756]">{c('loading')}</LoadingState>}
+   <div id="sale-products-panel" hidden={!productsOpen} className="space-y-3">
+    <SaleCatalog key={shop?.id} {...{api,root,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
+   </div>
  </div></section>
 
  <form onSubmit={save} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 id="sale-basket-heading" className="mb-2 border-b border-dashed border-[#047756] pb-[15px] font-semibold">{lang==='ar'?'سلة البيع':'Sale basket'} ({rows.length})</h2><fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
@@ -168,6 +169,17 @@ export default function Editor({context,api,c,lang,doc,done,close}){
    </div>
   </div>;
  })}
- </fieldset><fieldset disabled={busy||pending>0} className="min-w-0 shrink-0"><OptionalFields title={[lang==='ar'?'العميل والملاحظات (اختياري)':'Customer & notes (optional)',linked&&customer].filter(Boolean).join(' · ')}><div className="grid sm:grid-cols-2 gap-4">{context.permissions['customers.view']?<CustomerLink {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/>:<><Field id="sale-customer" label={c('saleCustomer')} value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/><Field id="sale-customer-phone" label={lang==='ar'?'رقم الهاتف':'Phone number'} type="tel" value={customerPhone} maxLength={40} onChange={e=>setCustomerPhone(e.target.value)}/></>}<div className="sm:col-span-2"><Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/></div></div></OptionalFields></fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form></div>
+ </fieldset>
+ <fieldset disabled={busy||pending>0} className="min-w-0 shrink-0">
+  <OptionalFields title={[lang==='ar'?'العميل والملاحظات (اختياري)':'Customer & notes (optional)',linked&&customer].filter(Boolean).join(' · ')}>
+   {context.permissions['customers.view'] ?
+    <CustomerLink {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
+    <div className="grid grid-cols-2 items-end gap-3">
+     <Field id="sale-customer-phone" label={lang==='ar'?'رقم الهاتف':'Phone number'} type="tel" value={customerPhone} maxLength={40} onChange={e=>setCustomerPhone(e.target.value)}/>
+     <Field id="sale-customer" label={c('saleCustomer')} value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/>
+    </div>}
+   <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
+  </OptionalFields>
+ </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form></div>
  </PageLayout>;
 }
