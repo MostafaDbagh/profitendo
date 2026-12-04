@@ -109,7 +109,7 @@ export default function Purchases() {
                     <div className="space-y-1">
                       {p.items.map((it, j) => {
                         const unit = specUnitLabel(it.spec_unit, t);
--٩                        return (
+                        return (
                           <div key={j} className="flex items-baseline gap-1.5 text-xs leading-5">
                             <span className="font-medium text-slate-700 truncate">{it.name}</span>
                             <span className="text-slate-400 tabular whitespace-nowrap">
