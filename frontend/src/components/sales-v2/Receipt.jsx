@@ -25,7 +25,9 @@ export default function Receipt({doc,c,lang,renderLineDetails}) {
   <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
    {customerName&&<div className="flex items-baseline gap-2"><dt className="text-slate-500">{ar?'اسم العميل':'Customer name'}</dt><dd className="font-medium text-end"><bdi>{customerName}</bdi></dd></div>}
    <div className="flex items-baseline gap-2"><dt className="text-slate-500">{saleStaff(doc,c).label}</dt><dd className="text-end"><bdi className="font-semibold text-emerald-700">{saleStaff(doc,c).name}</bdi></dd></div>
-   {date&&<div className="basis-full flex flex-wrap items-baseline gap-2"><dt className="text-slate-500">{ar?'تاريخ الفاتورة':'Invoice date'}</dt><dd><bdi>{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:doc.timezone}).format(new Date(date))}</bdi></dd></div>}
+   {date&&<div className="basis-full flex flex-wrap items-baseline gap-2"><dt className="text-slate-500">{ar?'تاريخ الفاتورة':'Invoice date'}</dt>
+    <dd><bdi><time dateTime={date}>{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi></dd>
+   </div>}
   </dl>
   <table className="w-full table-fixed text-start text-xs sm:text-sm">
    <colgroup><col/><col className="w-16 sm:w-20"/><col className="w-24 sm:w-28"/></colgroup>

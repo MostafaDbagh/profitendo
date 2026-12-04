@@ -23,23 +23,31 @@ for(const lang of ['en','ar'])test(`business settings come first and accounting 
  expect(form.compareDocumentPosition(fifo)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();expect(fifo.closest('details').open).toBe(false);
  act(()=>fifo.closest('details').querySelector('summary').click());expect(api).not.toHaveBeenCalled();
  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
- expect(api).toHaveBeenCalledTimes(1);expect(api.mock.calls[0][1].body).toMatchObject({timezone:'Asia/Dubai',revision:2,baseCurrency:'AED',salesTaxRate:'5'});
+ expect(api).toHaveBeenCalledTimes(1);expect(api.mock.calls[0][1].body).toMatchObject({revision:2,baseCurrency:'AED',salesTaxRate:'5'});
+ expect(api.mock.calls[0][1].body).not.toHaveProperty('timezone');
+ expect(host.querySelector('#business-timezone')).toBeNull();
 });
-test('searching timezone does not submit settings; selection saves only with Save',async()=>{
- await render();act(()=>host.querySelector('#business-timezone').click());
- const input=host.querySelector('#timezone-search');act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Damascus');input.dispatchEvent(new Event('input',{bubbles:true}));});
- const enter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});act(()=>input.dispatchEvent(enter));expect(enter.defaultPrevented).toBe(true);expect(api).not.toHaveBeenCalled();
- act(()=>host.querySelector('[role="dialog"] li button').click());expect(api).not.toHaveBeenCalled();expect(host.querySelector('#business-timezone').textContent).toBe('Damascus');
+test('new businesses get their accounting timezone on setup without a city picker',async()=>{
+ const context={business:{...business,timezone:'UTC',countryCode:'SY',baseCurrency:'SYP'},permissions:{'business.edit':true}};
+ const complete=jest.fn();
+ await render('ar',{context,initialSetup:true,onSetupComplete:complete});
+ expect(host.querySelector('#business-timezone')).toBeNull();
+ expect(host.querySelector('[data-testid="fifo-settings"]')).toBeNull();
  await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.mock.calls[0][1].body.timezone).toBe('Asia/Damascus');
+ expect(complete).toHaveBeenCalledTimes(1);
 });
-test('read-only access disables timezone selection and hides unavailable accounting setup',async()=>{
- await render('en',{}, {'business.edit':false,'migration.manage':false});expect(host.querySelector('#business-timezone').disabled).toBe(true);expect(host.querySelector('[data-testid="fifo-settings"]')).toBeNull();
+test('read-only access disables the settings form and hides unavailable accounting setup',async()=>{
+ await render('en',{}, {'business.edit':false,'migration.manage':false});
+ expect(host.querySelector('fieldset').disabled).toBe(true);
+ expect(host.querySelector('[data-testid="fifo-settings"]')).toBeNull();
 });
-test('initial setup omits accounting and a failed save preserves the chosen city',async()=>{
- await render('en',{initialSetup:true,onSetupComplete:()=>{}});expect(host.querySelector('[data-testid="fifo-settings"]')).toBeNull();
+test('a failed initial setup save preserves the selected country and the existing timezone',async()=>{
+ await render('en',{initialSetup:true,onSetupComplete:()=>{}});
  api.mockRejectedValueOnce(Error('NETWORK_ERROR'));await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
- expect(host.querySelector('[role="alert"]').textContent).toContain(feedbackCopy.ar.NETWORK_ERROR);expect(host.querySelector('#business-timezone').textContent).toBe('Dubai');
+ expect(host.querySelector('[role="alert"]').textContent).toContain(feedbackCopy.ar.NETWORK_ERROR);
+ expect(host.querySelector('#business-country').value).toBe('AE');
+ expect(api.mock.calls[0][1].body).not.toHaveProperty('timezone');
 });
 
 test('only a business administrator can save the cashier price setting',async()=>{

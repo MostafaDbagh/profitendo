@@ -1,7 +1,6 @@
 import Program from '../loyalty/Program';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import Disclosure, {OptionalFields} from './Disclosure';
-import TimezoneField from './TimezoneField';
 import { OwnerPinUnlock } from './OwnerPin';
 import BusinessBackup from './BusinessBackup';
 import DangerZone from './DangerZone';
@@ -20,15 +19,14 @@ const currencies = ['USD','EUR','GBP','SAR','AED','EGP','SYP','JOD','IQD','LBP',
 export default function Settings({ context, api, c, reload, onName, lang, initialSetup = false, onSetupComplete, pinLocked, onPinStatus }) {
   const { business, permissions } = context;
   const { setLang } = useLanguage();
-  const [form, setForm] = useState(() => initialSetup && business.timezone === 'UTC'
-    ? { ...business, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } : business), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [form, setForm] = useState(business), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
  const draft=useLocalDraft(`business-settings:${business.revision}`,{form},saved=>{setForm(saved.form);});
   const editable = permissions['business.edit'];
   const syria = form.countryCode === 'SY';
   const countryNames = new Intl.DisplayNames([lang === 'ar' ? 'ar' : 'en'], {type:'region'});
   const changeCountry = event => {
     const countryCode = event.target.value || null;
-    setForm(f => ({...f, countryCode, ...(countryCode === 'SY' ? {salesTaxRate:'0'} : {}), ...(initialSetup && regionalTimezones[countryCode] ? {timezone:regionalTimezones[countryCode]} : {}), ...(countryCode && (initialSetup || !['USD',countryCurrencies[countryCode]].includes(f.baseCurrency)) ? {baseCurrency:countryCurrencies[countryCode]} : {})}));
+    setForm(f => ({...f, countryCode, ...(countryCode === 'SY' ? {salesTaxRate:'0'} : {}), ...(countryCode && (initialSetup || !['USD',countryCurrencies[countryCode]].includes(f.baseCurrency)) ? {baseCurrency:countryCurrencies[countryCode]} : {})}));
   };
   const set = key => event => setForm(f => ({ ...f, [key]: event.target.value }));
   const save = async event => {
@@ -36,8 +34,12 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
     if (initialSetup && !form.countryCode) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const { revision, name, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate, countryCode } = form;
-      const updated = await api(`/businesses/${business.id}`, { method: 'PATCH', body: { revision, name, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: syria ? '0' : salesTaxRate, countryCode: countryCode ?? null, allowCashierPriceChanges: form.allowCashierPriceChanges, ...(form.actionLabels && {actionLabels:form.actionLabels}) } });
+      const { revision, name, baseCurrency, dateFormat, numberFormat, salesTaxRate, countryCode } = form;
+      const body = { revision, name, baseCurrency, dateFormat, numberFormat, salesTaxRate: syria ? '0' : salesTaxRate, countryCode: countryCode ?? null, allowCashierPriceChanges: form.allowCashierPriceChanges, ...(form.actionLabels && {actionLabels:form.actionLabels}) };
+      if (initialSetup && business.timezone === 'UTC') {
+        body.timezone = regionalTimezones[countryCode] || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      }
+      const updated = await api(`/businesses/${business.id}`, { method: 'PATCH', body });
       setForm(updated); onName(updated.name); draft.clear();setNotice('saved');
       if (initialSetup) onSetupComplete();
       else if (form.actionLabels !== business.actionLabels || updated.allowCashierPriceChanges !== business.allowCashierPriceChanges) reload();
@@ -45,7 +47,7 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
   };
   return <PageLayout as="div"><form className={`${panelClass} space-y-5 max-w-3xl`} onSubmit={save}>
     <PageHeader title={initialSetup ? (lang === 'ar' ? 'أكمل إعداد نشاطك التجاري' : 'Set up your business') : c('settings')}/>
-    {initialSetup && <p className="text-sm leading-relaxed text-slate-600">{lang === 'ar' ? 'اختر الدولة والعملة والمنطقة الزمنية لتسجيل معاملاتك. بعد الحفظ، سنساعدك على إضافة متجرك ومنتجاتك وأول عملية بيع.' : 'Choose your country, currency, and time zone for your records. Then we’ll help you add your shop, products and first sale.'}</p>}
+    {initialSetup && <p className="text-sm leading-relaxed text-slate-600">{lang === 'ar' ? 'اختر الدولة والعملة لتسجيل معاملاتك. بعد الحفظ، سنساعدك على إضافة متجرك ومنتجاتك وأول عملية بيع.' : 'Choose your country and currency for your records. Then we’ll help you add your shop, products and first sale.'}</p>}
     <div className="max-w-sm"><Select id="settings-language" label={lang === 'ar' ? 'لغة العرض' : 'Display language'} value={lang} onChange={event => setLang(event.target.value, false)}><option value="ar">العربية</option><option value="en">English</option></Select><p className="text-xs text-slate-500 mt-1.5">{lang === 'ar' ? 'تُطبّق فوراً وتُحفظ في هذا المتصفح.' : 'Applies immediately and is saved in this browser.'}</p></div>
     {!editable && <p className="text-sm text-slate-500">{c('readOnly')}</p>}
     <LocalDraftNotice {...{draft,lang,busy}}/><Feedback error={error} notice={notice} c={c} retry={reload} />
@@ -54,7 +56,6 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
       <div className="sm:col-span-2"><Select id="business-country" label={c('country')} value={form.countryCode ?? ''} onChange={changeCountry}><option value="">{c('chooseCountry')}</option>{countries.map(code=><option key={code} value={code}>{countryNames.of(code)}</option>)}</Select></div>
       <div><Select id="business-currency" label={c('currency')} value={form.baseCurrency} onChange={set('baseCurrency')}>{(form.countryCode ? [...new Set([countryCurrencies[form.countryCode],'USD'])] : currencies).map(v => <option key={v}>{v}</option>)}</Select><p className="text-xs text-slate-500 mt-1.5">{c('currencyHint')}</p></div>
       {syria ? <div className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800" role="status">{c('syriaTaxDisabled')}</div> : <div><Field id="business-tax" label={c('salesTaxRate')} type="number" dir="ltr" min="0" max="100" step="0.0001" value={form.salesTaxRate ?? '0'} onChange={set('salesTaxRate')} required aria-describedby="business-tax-hint" /><p id="business-tax-hint" className="text-xs text-slate-500 mt-1.5">{c('salesTaxHint')}</p></div>}
-      <TimezoneField value={form.timezone} onChange={timezone=>setForm(current=>({...current,timezone}))} disabled={!editable || busy || error === 'REVISION_CONFLICT'} {...{c,lang}}/>
       {initialSetup?<div className="sm:col-span-2"><OptionalFields>      <Select id="business-date" label={c('dateFormat')} value={form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></OptionalFields></div>:<>      <Select id="business-date" label={c('dateFormat')} value={form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></>}

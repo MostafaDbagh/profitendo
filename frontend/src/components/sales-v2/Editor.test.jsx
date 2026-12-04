@@ -2,6 +2,7 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import Editor from './Editor';
 import Sales from './Sales';
+import Receipt from './Receipt';
 import {businessCopy} from '../business-v2/copy';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {DraftScope} from '../../lib/localDraft';
@@ -289,6 +290,14 @@ test.each([['FULLY_RETURNED','مرتجع كامل'],['PARTIALLY_RETURNED','مر�
  expect(receipt.textContent).not.toContain('ملغي');
  expect(receipt.textContent).not.toContain('مكتمل');
  expect(host.textContent.includes('إلغاء الفاتورة')).toBe(invoiceStatus==='PARTIALLY_RETURNED');
+});
+test.each(['UTC','Asia/Dubai'])('invoice timestamps use device time when the saved shop zone is %s', timezone=>{
+ const createdAt='2026-12-04T22:19:14.623Z';
+ const doc={reference:'SALE-42',status:'DRAFT',timezone,createdAt,lines:[],currency:'SYP',subtotal:'0',total:'0'};
+ act(()=>root.render(<Receipt doc={doc} c={key=>key} lang="ar"/>));
+ const timestamp=host.querySelector('time');
+ expect(timestamp.dateTime).toBe(createdAt);
+ expect(timestamp.textContent).toBe(new Intl.DateTimeFormat('ar',{dateStyle:'medium',timeStyle:'short'}).format(new Date(createdAt)));
 });
 test('sales default to the business day and filter every page by both dates and status',async()=>{
  jest.useFakeTimers();
