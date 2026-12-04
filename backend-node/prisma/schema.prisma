@@ -771,6 +771,7 @@ model SaleLine {
   gross Decimal @db.Decimal(18,4)
   discount Decimal @db.Decimal(18,4)
   discountPercent Decimal? @map("discount_percent") @db.Decimal(7,4)
+  priceDiscountPercent Decimal? @map("price_discount_percent") @db.Decimal(7,4)
   discountReason String @default("") @map("discount_reason")
   total Decimal @db.Decimal(18,4)
   sale Sale @relation(fields:[businessId,saleId],references:[businessId,id],onDelete:Restrict)

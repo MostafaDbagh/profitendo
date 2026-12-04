@@ -12,7 +12,7 @@ import { postStock } from '../operations/inventory.js';
 import { fixed, scaled } from '../operations/decimal.js';
 import { exactProductCode } from '../catalogue/contracts.js';
 import { convertPack } from '../catalogue/packs.js';
-import { checked, exactMoney, lineGross, currencyDigits } from './money.js';
+import { checked, exactMoney, lineGross, currencyDigits, priceDiscountPercent } from './money.js';
 import type { SaleInput, SalePatch, Checkout } from './contracts.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function fail(code:string,status=409):never{throw new ApiError(status,code,code);}
@@ -58,12 +58,19 @@ export class SalesService{
    const unitPrice=entry.unitPriceOverride??listPrice;
    const catalogueUnitPrice=p.sellingPrice.equals(unitPrice)?null:listPrice;
    if(catalogueUnitPrice!==null)checkUnitPriceChange(access,p.sellingPrice.gt(unitPrice));
-   const factor=pack?.baseQuantity.toFixed(4)??'1.0000',baseQuantity=convertPack(entry.quantity,factor),gross=lineGross(baseQuantity,unitPrice,digits),reduction=entry.discountPercent===undefined?exactMoney(entry.discount,digits):scaled(exclusiveTax(gross,entry.discountPercent,digits));
-   if(reduction>0n||Number(entry.discountPercent??0)>0){if(!access.permissions['sales.discount'])fail('FORBIDDEN',403);if(entry.discountReason.length<5)fail('DISCOUNT_REASON_REQUIRED',422);}
-   if(reduction>scaled(gross))fail('DISCOUNT_EXCEEDED',422);
+   const factor=pack?.baseQuantity.toFixed(4)??'1.0000',baseQuantity=convertPack(entry.quantity,factor);
+   const agreedGross=lineGross(baseQuantity,unitPrice,digits);
+   const manualReduction=entry.discountPercent===undefined?exactMoney(entry.discount,digits):scaled(exclusiveTax(agreedGross,entry.discountPercent,digits));
+   const manualDiscount=manualReduction>0n||Number(entry.discountPercent??0)>0;
+   if(manualDiscount){if(!access.permissions['sales.discount'])fail('FORBIDDEN',403);if(entry.discountReason.length<5)fail('DISCOUNT_REASON_REQUIRED',422);}
+   if(manualReduction>scaled(agreedGross))fail('DISCOUNT_EXCEEDED',422);
+   // Explicit discounts on older negotiated drafts are relative to their agreed price.
+   const automaticRate=manualDiscount?null:priceDiscountPercent(listPrice,unitPrice);
+   const gross=automaticRate===null?agreedGross:lineGross(baseQuantity,listPrice,digits);
+   const reduction=scaled(gross)-scaled(agreedGross)+manualReduction;
    subtotal+=scaled(gross);discount+=reduction;
    const lineTax=exclusiveTax(checked(scaled(gross)-reduction),taxRate,digits);tax+=scaled(lineTax);
-   lines.push({businessId:bid,productId:p.id,packId:entry.packId,unitKey:entry.packId??'BASE',sku:p.sku,name:p.name,unit:p.unit,barcodes:p.barcodes.map(b=>b.value),packName:pack?.name??null,factor,quantity:entry.quantity,baseQuantity,unitPrice,catalogueUnitPrice,unitCost:p.purchasePrice.toFixed(4),gross,discount:checked(reduction),discountPercent:entry.discountPercent??null,discountReason:entry.discountReason,tax:lineTax,total:checked(scaled(gross)-reduction+scaled(lineTax))});
+   lines.push({businessId:bid,productId:p.id,packId:entry.packId,unitKey:entry.packId??'BASE',sku:p.sku,name:p.name,unit:p.unit,barcodes:p.barcodes.map(b=>b.value),packName:pack?.name??null,factor,quantity:entry.quantity,baseQuantity,unitPrice,catalogueUnitPrice,unitCost:p.purchasePrice.toFixed(4),gross,discount:checked(reduction),discountPercent:entry.discountPercent??(automaticRate===null?null:'0'),priceDiscountPercent:automaticRate,discountReason:entry.discountReason,tax:lineTax,total:checked(scaled(gross)-reduction+scaled(lineTax))});
   }
   const requested=new Map<string,bigint>();
   for(const line of lines)requested.set(line.productId,(requested.get(line.productId)??0n)+scaled(line.baseQuantity));
@@ -129,9 +136,9 @@ export class SalesService{
   this.edit(doc,access,input.revision);await requireLocation(this.auth,tx,ctx,bid,doc.locationId,'sales.create');await entitled(tx,bid);
   if(await tx.sale.findUnique({where:{businessId_checkoutKey:{businessId:bid,checkoutKey:input.clientKey}}}))fail('IDEMPOTENCY_CONFLICT');
   if(doc.expiresAt<=new Date())fail('QUOTE_EXPIRED');if(exactMoney(input.expectedTotal,doc.currencyDigits)!==scaled(doc.total.toFixed(4)))fail('TOTAL_CHANGED');
-  if(!access.permissions['sales.discount']&&doc.discount.gt(0))fail('FORBIDDEN',403);
   for(const line of doc.lines){
    if(line.catalogueUnitPrice!==null)checkUnitPriceChange(access,line.catalogueUnitPrice.gt(line.unitPrice));
+   if(!access.permissions['sales.discount']&&line.priceDiscountPercent===null&&(line.discount.gt(0)||line.discountPercent?.gt(0)))fail('FORBIDDEN',403);
   }
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);

@@ -1,4 +1,15 @@
+import {formatQuantity} from '../../lib/quantity';
+
+export const pricePattern = /^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$/;
 const scaled=value=>{const [whole,fraction='']=String(value??'0').split('.');return BigInt(whole||'0')*10000n+BigInt(fraction.padEnd(4,'0'));};
+
+export function priceDiscountPercent(cataloguePrice, unitPrice) {
+  if(!pricePattern.test(cataloguePrice)||!pricePattern.test(unitPrice))return null;
+  const original=scaled(cataloguePrice),difference=original-scaled(unitPrice);
+  if(difference<=0n)return null;
+  const rate=(difference*1000000n+original/2n)/original;
+  return formatQuantity(`${rate/10000n}.${String(rate%10000n).padStart(4,'0')}`);
+}
 // Retain the exact legacy amount until the user changes its rate, quantity or pack.
 // This avoids rounding old documents merely by opening and saving their editor.
 export function percentageRow(row) {

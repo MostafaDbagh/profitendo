@@ -137,7 +137,7 @@ it('keeps the negotiated base-unit price through repricing, pack checkout and re
  const pack=await db.productPack.create({data:{businessId:business,productId,name:'Pair',baseQuantity:'2'}});
  const line={productId,packId:pack.id,quantity:'2',unitPriceOverride:'10.25'};
  const sale=await draft({lines:[line]});
- expect(sale.lines[0]).toMatchObject({catalogueUnitPrice:'12',unitPrice:'10.25',gross:'41',total:'41'});
+ expect(sale.lines[0]).toMatchObject({catalogueUnitPrice:'12',unitPrice:'10.25',gross:'48',discount:'7',priceDiscountPercent:'14.5833',total:'41'});
  await db.product.update({where:{id:productId},data:{sellingPrice:'13'}});
  expect((await checkout(sale)).body.error.code).toBe('PRICE_CHANGED');
  const edited=await write('/'+sale.id,{revision:sale.revision,lines:[{...line,quantity:'3',discountPercent:'10',discountReason:'Loyal customer'}]},owner,'patch');
@@ -153,6 +153,30 @@ it('keeps the negotiated base-unit price through repricing, pack checkout and re
  expect(await stock(source,productId)).toBe('14.0000');
  expect((await db.product.findUniqueOrThrow({where:{id:productId}})).sellingPrice.toString()).toBe('13');
  expect((await get('/'+sale.id)).body.lines[0].unitPrice).toBe('10.25');
+});
+it('records the agreed price as a discount exactly once through review and checkout',async()=>{
+ const productId=await funded('8');
+ await db.product.update({where:{id:productId},data:{sellingPrice:'100000'}});
+ const line={productId,quantity:'1',unitPriceOverride:'80000',discountPercent:'0'};
+ const sale=await draft({lines:[line]});
+ expect(sale).toMatchObject({subtotal:'100000',discount:'20000',total:'80000'});
+ expect(sale.lines[0]).toMatchObject({unitPrice:'80000',catalogueUnitPrice:'100000',priceDiscountPercent:'20',discountReason:''});
+ const updated=await write('/'+sale.id,{revision:sale.revision,lines:[{...line,quantity:'2'}]},owner,'patch');
+ expect(updated.status,updated.text).toBe(200);
+ expect(updated.body).toMatchObject({subtotal:'200000',discount:'40000',total:'160000'});
+ const paid=await checkout(updated.body);
+ expect(paid.status,paid.text).toBe(200);
+ expect(paid.body.payment.amount).toBe('160000');
+ expect((await get('/'+sale.id)).body.lines[0].priceDiscountPercent).toBe('20');
+ expect((await db.product.findUniqueOrThrow({where:{id:productId}})).sellingPrice.toString()).toBe('100000');
+});
+it('uses the exact agreed amount when the displayed percentage or currency rounds',async()=>{
+ const productId=await funded();
+ await db.product.update({where:{id:productId},data:{sellingPrice:'0.335'}});
+ const quote=(unitPriceOverride:string)=>draft({lines:[{productId,quantity:'3',unitPriceOverride}]});
+ expect((await quote('0.334')).lines[0]).toMatchObject({gross:'1.01',discount:'0.01',total:'1',priceDiscountPercent:'0.2985'});
+ expect((await quote('0')).lines[0]).toMatchObject({discount:'1.01',total:'0',priceDiscountPercent:'100'});
+ for(const price of ['0.335','1'])expect((await quote(price)).lines[0]).toMatchObject({discount:'0',priceDiscountPercent:null});
 });
 it('enforces the business cashier pricing setting for drafts and at payment',async()=>{
  const configure=async(value:boolean,who=owner)=>request(app).patch('/api/businesses/'+business)
@@ -171,6 +195,7 @@ it('enforces the business cashier pricing setting for drafts and at payment',asy
   expect((await request(app).get('/api/businesses/'+business).set('Cookie',cookie(cashier))).body.business.allowCashierPriceChanges).toBe(true);
   expect((await db.business.findUniqueOrThrow({where:{id:other}})).allowCashierPriceChanges).toBe(false);
   const paid=await draft({lines:[{...line,unitPriceOverride:'8.50'}]},cashier),payment=checkoutBody(paid);
+  expect(paid.lines[0]).toMatchObject({gross:'12',discount:'3.5',priceDiscountPercent:'29.1667',total:'8.5'});
   expect((await checkout(paid,payment,cashier)).status).toBe(200);
   const negotiated=await draft({lines:[{...line,unitPriceOverride:'7'}]},cashier);
   await db.product.update({where:{id:productId},data:{sellingPrice:'0'}});

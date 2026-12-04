@@ -208,6 +208,32 @@ test('cashier pricing follows the saved business setting and turning editing off
  expect(host.querySelector('#sale-price-0').value).toBe('2');
 });
 
+test('lowering the unit price replaces a manual discount and updates the percentage from the catalogue price',async()=>{
+ const context={role:'OWNER',business:{id:'b',baseCurrency:'SYP'},permissions:{'sales.discount':true}};
+ api.mockImplementation(async(path,options)=>{
+  if(options?.method)throw new Error('NETWORK_ERROR');
+  return path.includes('/locations')?{items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25}:{items:[{...product,sellingPrice:'100000'}]};
+ });
+ await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done}} lang="ar" c={k=>k} close={()=>{}}/></LanguageProvider>));
+ act(()=>host.querySelector('#sale-products-panel li button').click());
+ act(()=>host.querySelector('#sale-price-editing').click());
+ act(()=>host.querySelector('button[aria-controls="sale-price-0"]').click());
+ const price=host.querySelector('#sale-price-0'), rate=()=>host.querySelector('#sale-discount-0');
+ act(()=>fill(rate(),'10'));
+ act(()=>fill(price,'80000'));
+ expect(rate().value).toBe('20');expect(rate().readOnly).toBe(true);
+ expect(host.querySelector('#sale-reason-0').required).toBe(false);
+ const amount=host.querySelector('button[aria-controls="sale-price-0"]');
+ expect(amount.textContent.replace(/[^0-9]/g,'')).toBe('80000');
+ await act(async()=>price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const [,opts]=api.mock.calls.find(([,opts])=>opts?.method);
+ expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'0',discountReason:''});
+ act(()=>fill(price,'70000'));expect(rate().value).toBe('30');
+ act(()=>fill(price,'0'));expect(rate().value).toBe('100');
+ act(()=>fill(price,'100000'));expect(rate().value).toBe('0');expect(rate().readOnly).toBe(false);
+ act(()=>fill(price,'110000'));expect(rate().readOnly).toBe(false);
+});
+
 test('changing the visible sales filters resets pagination and rejects reversed dates',async()=>{
  const context={business:{id:'b'},permissions:{}};
  api.mockImplementation(async path=>({items:[],page:Number(new URL(path,'https://example.test').searchParams.get('page')),pageSize:25,total:51}));

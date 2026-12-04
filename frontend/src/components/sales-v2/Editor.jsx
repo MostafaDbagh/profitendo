@@ -13,7 +13,7 @@ import { Barcode, ChevronDown, LockKeyhole, Pencil, Plus, ShoppingBasket, Shoppi
 import useLocationOptions from '../business-v2/useLocationOptions';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
-import { percentageRow, discountPayload } from './discount';
+import { percentageRow, discountPayload, priceDiscountPercent, pricePattern } from './discount';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { unitLabel } from '../catalogue-v2/units';
 import { useEffect,useRef,useState } from 'react';
@@ -22,7 +22,6 @@ import { Feedback,buttonClass,primaryClass } from '../business-v2/UI';
 
 const scale=v=>{const [a,b='']=v.split('.');return BigInt(a||0)*10000n+BigInt(b.padEnd(4,'0'));};
 const plusOne=v=>{const n=scale(v)+10000n;return `${n/10000n}.${String(n%10000n).padStart(4,'0')}`;};
-const pricePattern = /^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$/;
 const hasManualPrice = row => row.catalogueUnitPrice != null;
 function atCataloguePrice(row) {
  return hasManualPrice(row) ? {...row, unitPrice:row.catalogueUnitPrice, catalogueUnitPrice:null} : row;
@@ -190,7 +189,9 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   const lineTotal=reviewing?doc.lines[i]?.total:basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
-  const hasDetails=Boolean(canEditPrice||r.sku||context.permissions['sales.discount']);
+  const manualDiscount=Number(r.legacyDiscount??r.discountPercent)>0;
+  const automaticRate=reviewing ? doc.lines[i]?.priceDiscountPercent : !manualDiscount&&!belowMinimumPrice(r) ? priceDiscountPercent(r.catalogueUnitPrice,r.unitPrice) : null;
+  const hasDetails=Boolean(canEditPrice||r.sku||context.permissions['sales.discount']||automaticRate!=null);
   const LineHeading=hasDetails?'button':'div';
   const expanded=hasDetails&&expandedLine===r.key;
   const priceId=`sale-price-${i}`;
@@ -198,6 +199,10 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   function editPrice(){
    setExpandedLine(r.key);
    requestAnimationFrame(()=>document.getElementById(priceId)?.focus());
+  }
+  function changePrice(value){
+   const original=r.catalogueUnitPrice??r.unitPrice;
+   change(r.key,{unitPrice:value,catalogueUnitPrice:original,...(priceDiscountPercent(original,value)!==null&&{discountPercent:'0'})});
   }
   const validQuantity=/^\d{1,14}(\.\d{1,4})?$/.test(r.quantity);
   const canDecrease=validQuantity && scale(r.quantity)>10000n;
@@ -208,16 +213,17 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    change(r.key,{quantity:formatQuantity(`${next/10000n}.${String(next%10000n).padStart(4,'0')}`)});
   }
   return <div key={r.key} className="rounded-lg bg-[#047756]/[0.04] px-2 py-2 even:bg-[#047756]/[0.08] sm:px-3">
-   <div className="flex w-full items-center justify-between gap-2">
-    <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="min-h-11 min-w-0 max-w-full rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
+   <div className="flex w-full flex-wrap items-center justify-between gap-2">
+    <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="min-h-11 min-w-[5rem] max-w-full flex-1 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756] sm:flex-initial">
      <span className="flex items-center gap-1 text-sm font-semibold"><bdi className="break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
      <span className="text-xs text-slate-500"><bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>{pack&&` · ${pack.name}`}</span>
+     {automaticRate!=null&&<span className="block text-xs font-semibold text-emerald-700">{lang==='ar'?'خصم':'Discount'} <bdi dir="ltr">{automaticRate}%</bdi></span>}
     </LineHeading>
     {canEditPrice ? <button type="button" aria-label={`${editPriceLabel} · ${r.name} · ${formattedLineTotal}`} title={editPriceLabel} aria-controls={priceId} onClick={editPrice}
       className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1 text-sm font-bold tabular-nums hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-700">
-     <bdi className="break-all">{formattedLineTotal}</bdi>
+     <bdi className="whitespace-nowrap">{formattedLineTotal}</bdi>
      <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700"/>
-    </button> : <bdi className="min-w-0 break-all px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
+    </button> : <bdi className="whitespace-nowrap px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
     <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
      {canDecrease&&<button type="button" aria-label={removeLabel} onClick={removeLine}
        className="inline-flex h-11 w-9 items-center justify-center rounded-lg text-slate-500 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-red-500"><Trash2 aria-hidden="true" className="h-4 w-4"/></button>}
@@ -237,12 +243,16 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    {hasDetails&&<div id={`line-details-${i}`} hidden={!expanded} onInvalidCapture={()=>setExpandedLine(r.key)}>
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
      {canEditPrice && <Field id={priceId} label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${doc?.currency??context.business.baseCurrency})`}
-       value={r.unitPrice} onChange={e=>change(r.key,{unitPrice:e.target.value,catalogueUnitPrice:r.catalogueUnitPrice??r.unitPrice})}
+       value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
        {...selectInputOnFocus} inputMode="decimal" dir="ltr" pattern={pricePattern.source} required
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimumPrice(r)}
        hint={belowMinimumPrice(r)?`${lang==='ar'?'الحد الأدنى للسعر':'Minimum price'}: ${formatQuantity(r.catalogueUnitPrice)}`:undefined}/>}
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
- {context.permissions['sales.discount']&&<OptionalFields className="sm:col-span-2 " title={lang==='ar'?'إضافة خصم (اختياري)':'Add discount (optional)'} hasValue={Boolean(Number(r.discountPercent)||Number(r.legacyDiscount)||r.discountReason)}><div className="grid gap-4 sm:grid-cols-2"><Field id={`sale-discount-${i}`} label={`${c('saleDiscount')} (%)`} placeholder="0" value={r.discountPercent} onChange={e=>change(r.key,{discountPercent:e.target.value})} onFocus={e=>{if(Number(e.currentTarget.value)===0)e.currentTarget.select();}} inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?" hint={lang==='ar'?'نسبة من إجمالي الصنف قبل الضريبة، من 0 إلى 100%.':'Percentage of the item subtotal before tax, from 0 to 100%.'} required/><Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} required={Number(r.discountPercent)>0} minLength={Number(r.discountPercent)>0?5:undefined} maxLength={500}/></div></OptionalFields>}
+     {automaticRate!=null ? <div className="grid gap-4 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2 sm:grid-cols-2">
+       <Field id={`sale-discount-${i}`} label={lang==='ar'?'خصم تلقائي (%)':'Automatic discount (%)'} value={automaticRate} readOnly dir="ltr"
+         hint={<>{lang==='ar'?'سعر الوحدة قبل الخصم':'Original unit price'}: <bdi>{money.format(r.catalogueUnitPrice)}</bdi></>}/>
+       <Field id={`sale-reason-${i}`} label={lang==='ar'?'سبب الخصم (اختياري)':'Discount reason (optional)'} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>
+     </div> : context.permissions['sales.discount']&&<OptionalFields className="sm:col-span-2 " title={lang==='ar'?'إضافة خصم (اختياري)':'Add discount (optional)'} hasValue={Boolean(Number(r.discountPercent)||Number(r.legacyDiscount)||r.discountReason)}><div className="grid gap-4 sm:grid-cols-2"><Field id={`sale-discount-${i}`} label={`${c('saleDiscount')} (%)`} placeholder="0" value={r.discountPercent} onChange={e=>change(r.key,{discountPercent:e.target.value})} onFocus={e=>{if(Number(e.currentTarget.value)===0)e.currentTarget.select();}} inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?" hint={lang==='ar'?'نسبة من إجمالي الصنف قبل الضريبة، من 0 إلى 100%.':'Percentage of the item subtotal before tax, from 0 to 100%.'} required/><Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} required={Number(r.discountPercent)>0} minLength={Number(r.discountPercent)>0?5:undefined} maxLength={500}/></div></OptionalFields>}
     </div>
    </div>}
   </div>;

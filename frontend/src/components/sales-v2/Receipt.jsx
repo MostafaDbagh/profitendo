@@ -27,7 +27,8 @@ export default function Receipt({doc,c,lang}) {
    <colgroup><col/><col className="w-16 sm:w-20"/><col className="w-24 sm:w-28"/></colgroup>
    <thead className="bg-slate-50 text-slate-500"><tr><th scope="col" className="p-2 text-start font-medium">{ar?'الصنف':'Item'}</th><th scope="col" className="p-2 text-center font-medium">{c('quantity')}</th><th scope="col" className="p-2 text-end font-medium">{ar?'الإجمالي':'Total'}</th></tr></thead>
    <tbody className="divide-y divide-slate-100">{doc.lines.map(l=><tr key={l.id} className="align-top break-inside-avoid">
-    <td className="px-2 py-2"><span className="block truncate font-medium" title={l.name}>{l.name}</span></td>
+    <td className="px-2 py-2"><span className="block truncate font-medium" title={l.name}>{l.name}</span>
+      {l.priceDiscountPercent!=null&&<span className="text-xs text-slate-600">{ar?'خصم':'Discount'} <bdi dir="ltr">{formatQuantity(l.priceDiscountPercent)}%</bdi></span>}</td>
     <td className="whitespace-nowrap px-1 py-2 text-center tabular-nums"><bdi>{formatQuantity(l.quantity)}</bdi></td>
     <td className="whitespace-nowrap px-2 py-2 text-end font-medium tabular-nums"><bdi>{amount(l.total)}</bdi></td>
    </tr>)}</tbody>
