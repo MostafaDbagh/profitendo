@@ -20,7 +20,6 @@ export default function Receipt({doc,c,lang,renderLineDetails}) {
    <div className="flex flex-wrap items-center justify-center gap-2">
     <span className="text-xs text-slate-500">{ar?'فاتورة بيع':'Sales invoice'}</span>
     <TableStatus status={invoiceStatus}>{c(invoiceStatus)}</TableStatus>
-    {doc.status==='COMPLETED'&&invoiceStatus==='CANCELLED'&&<span className="text-xs text-slate-600">{ar?'مرتجع كامل':'Fully returned'}</span>}
    </div>
   </header>
   <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">

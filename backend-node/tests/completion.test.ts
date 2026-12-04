@@ -67,7 +67,7 @@ async function adjustment(kind:string,lines:any[],extra:object={},who=owner){if(
 const approve=(doc:any,who=owner)=>write(`/adjustments/${doc.id}/status`,{revision:doc.revision,action:'confirm',confirm:true},who);
 async function receipt(){const p=await funded('100'),supplier=await db.supplier.create({data:{businessId:business,code:`S-${randomUUID().slice(0,8).toUpperCase()}`,name:'Test supplier'}});const d=await api('/operations/purchases',{clientKey:randomUUID(),kind:'RECEIPT',locationId:source,supplierId:supplier.id,documentDate:'2026-11-11',lines:[{productId:p,quantity:'10',unitCost:'10'}]});expect(d.status,d.text).toBe(201);const pending=await api(`/operations/purchases/${d.body.id}/status`,{revision:0,action:'submit',confirm:true});expect(pending.status,pending.text).toBe(200);const done=await api(`/operations/purchases/${d.body.id}/status`,{revision:pending.body.revision,action:'confirm',confirm:true});expect(done.status,done.text).toBe(200);return done.body;}
 const pay=(kind:string,amount:string,extra:object={})=>write('/payments',{clientKey:randomUUID(),kind,locationId:source,amount,method:'CARD',reference:'Terminal record',reason:'Verified payment record',confirm:true,...extra});
-it('shows a paid invoice as cancelled only when approved returns cover every original line, even at zero value',async()=>{
+it('shows a paid invoice as fully returned only when approved returns cover every original line, even at zero value',async()=>{
  const products=[await funded(),await funded()];
  await db.product.updateMany({where:{businessId:business,id:{in:products}},data:{sellingPrice:'0'}});
  const draft=await api('/sales',{clientKey:randomUUID(),locationId:source,lines:products.map(productId=>({productId,quantity:'2'}))});
@@ -82,7 +82,7 @@ it('shows a paid invoice as cancelled only when approved returns cover every ori
  async function checkStatus(expected:string){
   const detail=await sales('/'+sale.id);
   expect(detail.body).toMatchObject({status:'COMPLETED',invoiceStatus:expected,total:sale.total,payment:{id:sale.payment.id}});
-  for(const filter of ['COMPLETED','PARTIALLY_RETURNED','CANCELLED']){
+  for(const filter of ['COMPLETED','PARTIALLY_RETURNED','FULLY_RETURNED','CANCELLED']){
    const list=await sales('?invoiceStatus='+filter);
    expect(list.status,list.text).toBe(200);
    const row=list.body.items.find((item:{id:string})=>item.id===sale.id);
@@ -99,9 +99,9 @@ it('shows a paid invoice as cancelled only when approved returns cover every ori
  await checkStatus('PARTIALLY_RETURNED');
  const last=await createReturn(1,'2');
  expect((await approve(last)).status).toBe(200);
- await checkStatus('CANCELLED');
- expect((await sales('?invoiceStatus=CANCELLED',unassigned)).body.items).toEqual([]);
- expect((await sales('?invoiceStatus=CANCELLED',foreign)).status).toBe(403);
+ await checkStatus('FULLY_RETURNED');
+ expect((await sales('?invoiceStatus=FULLY_RETURNED',unassigned)).body.items).toEqual([]);
+ expect((await sales('?invoiceStatus=FULLY_RETURNED',foreign)).status).toBe(403);
 });
 it('scopes returns/counts/payments/reports and migration to tenant and assigned location',async()=>{
  for(const path of ['/adjustments?kind=COUNT','/payments','/reports?from=2026-01-01&to=2026-12-31','/migration'])expect((await get(path,admin)).status).toBe(403);

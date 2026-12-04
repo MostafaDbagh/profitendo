@@ -31,12 +31,13 @@ function mayManageSale(actorId:string,access:Pick<Access,'user'|'permissions'>){
 }
 function invoiceStatus(status:string,returns:{fullyReturned:boolean}|null){
  if(status!=='COMPLETED'||!returns)return status;
- return returns.fullyReturned?'CANCELLED':'PARTIALLY_RETURNED';
+ return returns.fullyReturned?'FULLY_RETURNED':'PARTIALLY_RETURNED';
 }
 function invoiceStatusFilter(status:string):Prisma.SaleWhereInput{
  if(status==='COMPLETED')return {status,returnState:null};
- if(status==='PARTIALLY_RETURNED')return {status:'COMPLETED',returnState:{is:{fullyReturned:false}}};
- if(status==='CANCELLED')return {OR:[{status},{status:'COMPLETED',returnState:{is:{fullyReturned:true}}}]};
+ if(status==='PARTIALLY_RETURNED'||status==='FULLY_RETURNED'){
+  return {status:'COMPLETED',returnState:{is:{fullyReturned:status==='FULLY_RETURNED'}}};
+ }
  return {status};
 }
 function present(doc:Sale,access:Access){

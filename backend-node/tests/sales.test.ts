@@ -80,7 +80,10 @@ it('quotes idempotently without stock and restricts edits to creator or manager'
  expect((await write('',{...input,notes:'changed'},cashier)).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
  const d=rows[0]!.body;expect(await stock(source)).toBe(before);expect((await checkout(d,checkoutBody(d),secondCashier)).status).toBe(403);
  const update={revision:d.revision,lines:[{productId:product,quantity:'3'}]};expect((await write(`/${d.id}`,update,cashier,'patch')).status).toBe(200);expect((await write(`/${d.id}`,update,cashier,'patch')).body.error.code).toBe('REVISION_CONFLICT');
- expect((await write(`/${d.id}/cancel`,{revision:1,confirm:true},owner)).body.status).toBe('CANCELLED');expect(await stock(source)).toBe(before);
+ expect((await write(`/${d.id}/cancel`,{revision:1,confirm:true},owner)).body).toMatchObject({status:'CANCELLED',invoiceStatus:'CANCELLED'});
+ expect((await get('?invoiceStatus=CANCELLED')).body.items).toContainEqual(expect.objectContaining({id:d.id}));
+ expect((await get('?invoiceStatus=FULLY_RETURNED')).body.items).not.toContainEqual(expect.objectContaining({id:d.id}));
+ expect(await stock(source)).toBe(before);
 });
 it('filters and paginates invoice dates in the business timezone together with status and location access',async()=>{
  const template=await db.sale.findUniqueOrThrow({where:{id:(await draft()).id}});

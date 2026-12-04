@@ -21,7 +21,7 @@ function SaleDetail({canViewCustomers,canRedeem,doc,setDoc,path,api,c,lang,edit,
  async function cancelDraft(){setBusy(true);setError('');try{setDoc(await api(`${path}/${doc.id}/cancel`,{method:'POST',body:{revision:doc.revision,confirm:true}}));setCancel(null);}catch(e){setError(e.message);setCancel(null);}finally{setBusy(false);}}
  const titleKey=doc.status==='DELETED'?'saleDeletedReceipt':doc.status==='COMPLETED'?'saleReceipt':'saleQuote';
  const gridClass=doc.capabilities.checkout?'lg:grid-cols-2':'grid-cols-1 max-w-2xl mx-auto w-full';
- return <PageLayout as="div"><PageHeader title={c(titleKey)} accessory={<>{doc.status==='COMPLETED'&&onReturn&&doc.invoiceStatus!=='CANCELLED'&&<>
+ return <PageLayout as="div"><PageHeader title={c(titleKey)} accessory={<>{doc.status==='COMPLETED'&&onReturn&&doc.invoiceStatus!=='FULLY_RETURNED'&&<>
    <button type="button" className={buttonClass} onClick={()=>onReturn('partial')}>{lang==='ar'?'إرجاع منتجات':'Return items'}</button>
    <button type="button" data-action="cancel" className={buttonClass} onClick={()=>onReturn('full')}>{lang==='ar'?'إلغاء الفاتورة':'Cancel invoice'}</button>
   </>}{doc.status==='COMPLETED'&&<button type="button" className={primaryClass} onClick={()=>window.print()}>{c('printReceipt')}</button>}<button className={buttonClass} disabled={busy} onClick={close}>{c('close')}</button></>}/><Feedback {...{c,error}}/><div className={`grid gap-5 items-start ${gridClass}`}><div className={`${panelClass} ${doc.capabilities.checkout?'order-2 lg:order-1':''}`} data-print-invoice={doc.status==='COMPLETED'?true:undefined}><Receipt {...{doc,c,lang}}/></div><div className="space-y-5 order-1 lg:order-2">
@@ -92,7 +92,7 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
   <Field id="sales-date" type="date" wrapperClassName="min-w-0" label={c('saleDate')} value={day} onChange={e=>chooseDay(e.target.value)}/>
   <Select id="sales-status" label={c('saleStatus')} value={status} onChange={e=>changeFilters({status:e.target.value})}>
    <option value="">{c('saleAll')}</option>
-   {['DRAFT','COMPLETED','PARTIALLY_RETURNED','CANCELLED','DELETED'].map(s=><option key={s} value={s}>{c(s)}</option>)}
+   {['DRAFT','COMPLETED','PARTIALLY_RETURNED','FULLY_RETURNED','CANCELLED','DELETED'].map(s=><option key={s} value={s}>{c(s)}</option>)}
   </Select>
  </div>
  <Feedback c={c} error={openFailure?.message || resource.error} retry={openFailure ? () => open(openFailure.id) : resource.reload}/>

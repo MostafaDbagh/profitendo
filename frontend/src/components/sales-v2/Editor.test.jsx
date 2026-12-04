@@ -275,7 +275,7 @@ test('a product with a zero catalogue price keeps its manual discount as the ent
  expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'5'});
 });
 
-test.each([['CANCELLED','ملغي'],['PARTIALLY_RETURNED','مرتجع جزئي']])('shows the approved return status %s in sales history and on the original receipt',async(invoiceStatus,label)=>{
+test.each([['FULLY_RETURNED','مرتجع كامل'],['PARTIALLY_RETURNED','مرتجع جزئي']])('shows the approved return status %s in sales history and on the original receipt',async(invoiceStatus,label)=>{
  const doc={id:'s',reference:'SALE-42',status:'COMPLETED',invoiceStatus,currency:'SYP',currencyDigits:0,total:'0',subtotal:'0',locationName:'Shop',lines:[],capabilities:{}};
  const context={business:{id:'b'},permissions:{'returns.create':true,'returns.view':true}};
  api.mockImplementation(async path=>path.endsWith('/s')?doc:{items:[doc],page:1,pageSize:25,total:1});
@@ -285,7 +285,8 @@ test.each([['CANCELLED','ملغي'],['PARTIALLY_RETURNED','مرتجع جزئي']
  expect(row.textContent).not.toContain('مكتمل');
  await act(async()=>row.querySelector('button').click());
  const receipt=host.querySelector('[data-testid="sale-receipt"]');
- expect(receipt.textContent).toContain(label);
+ expect(receipt.querySelector('header .rounded-full').textContent).toBe(label);
+ expect(receipt.textContent).not.toContain('ملغي');
  expect(receipt.textContent).not.toContain('مكتمل');
  expect(host.textContent.includes('إلغاء الفاتورة')).toBe(invoiceStatus==='PARTIALLY_RETURNED');
 });
