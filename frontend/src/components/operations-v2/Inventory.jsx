@@ -2,6 +2,7 @@ import TableStatus from '../page-layout/TableStatus';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { Boxes, ChevronDown, Info, Store } from 'lucide-react';
+import { currencyFormatter } from '@/lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
@@ -37,11 +38,9 @@ function MovementDetails({row, location, timezone, c, lang, close, returnFocus})
   </dl>
  </Modal>;
 }
-function StockRows({context,api,c,lang,location,view,page,setPage}){
- const [search,setSearch]=useState(''),[query,setQuery]=useState('');
+function StockRows({context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}){
  const [movement,setMovement]=useState(null),movementTrigger=useRef(null);
- const {data,error,reload}=useResource(api,`/businesses/${context.business.id}/operations/inventory?locationId=${location.id}&view=${view}&page=${page}&search=${encodeURIComponent(query)}`);
- useLiveSearch(search,query,setQuery,setPage);
+ const {data,error,reload}=resource;
  const currentResults=query===search.trim();
  const products=data&&currentResults
   ? {items:[...new Map(data.items.map(({productId,product})=>[productId,{...product,id:productId}])).values()]}
@@ -54,7 +53,9 @@ function StockRows({context,api,c,lang,location,view,page,setPage}){
  return <div className="space-y-4"><Feedback {...{error,c}} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
  <><Table showRows={!!data} searchContent={<ProductTableSearch id="stock-search" {...{c,lang}}
    value={search} onChange={setSearch} onSearch={searchStock} results={products} failed={currentResults&&Boolean(error)}
-   onSelect={product=>searchStock(product.sku||product.name)}/>} c={c} headers={view==='balances'?['productName','barcodes','unit','onHand','reserved','available','status']:['date','productName','barcodes','movement','quantity','unit','reference']} empty={!data?.items.length} tableClassName="min-w-[880px]">{data?.items.map(row=><tr key={row.id}>{view==='movements'&&<td className="px-5 py-3 whitespace-nowrap text-start"><bdi>{new Date(row.createdAt).toLocaleString(lang==='ar'?'ar-AE':'en-GB',{timeZone:context.business.timezone})}</bdi></td>}<td className="px-5 py-3 font-semibold">{row.product.name}<span className="block text-xs text-slate-500"><CopyableCode>{row.product.sku}</CopyableCode></span></td><td className="px-5 py-3 text-start">{row.product.barcodes?.length?row.product.barcodes.map(b=><span className="block" key={b.value}><CopyableCode kind="barcode">{b.value}</CopyableCode></span>):'—'}</td>{view==='balances'?<><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td>{['onHand','reserved','available'].map(k=><td key={k} className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row[k])}</bdi></td>)}<td className="px-5 py-3">{row.lowStock?<TableStatus status="LOW">{c('lowStock')}</TableStatus>:'—'}</td></>:<><td className="px-5 py-3"><div className="flex items-center gap-2">
+   onSelect={product=>searchStock(product.sku||product.name)}/>} c={c} numericHeaders={['stockValue']} headers={view==='balances'?['productName','barcodes','unit','onHand','reserved','available',...(valuation?['stockValue']:[]),'status']:['date','productName','barcodes','movement','quantity','unit','reference']} empty={!data?.items.length} tableClassName="min-w-[880px]">{data?.items.map(row=><tr key={row.id}>{view==='movements'&&<td className="px-5 py-3 whitespace-nowrap text-start"><bdi>{new Date(row.createdAt).toLocaleString(lang==='ar'?'ar-AE':'en-GB',{timeZone:context.business.timezone})}</bdi></td>}<td className="px-5 py-3 font-semibold">{row.product.name}<span className="block text-xs text-slate-500"><CopyableCode>{row.product.sku}</CopyableCode></span></td><td className="px-5 py-3 text-start">{row.product.barcodes?.length?row.product.barcodes.map(b=><span className="block" key={b.value}><CopyableCode kind="barcode">{b.value}</CopyableCode></span>):'—'}</td>{view==='balances'?<><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td>{['onHand','reserved','available'].map(k=><td key={k} className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row[k])}</bdi></td>)}
+ {valuation&&<td className="whitespace-nowrap px-5 py-3 text-end font-semibold tabular-nums"><bdi>{formatValue(row.stockValue)}</bdi></td>}
+ <td className="px-5 py-3">{row.lowStock?<TableStatus status="LOW">{c('lowStock')}</TableStatus>:'—'}</td></>:<><td className="px-5 py-3"><div className="flex items-center gap-2">
  <span>{c(row.type)}</span>
  <button type="button" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500"
   aria-label={`${lang==='ar'?'تفاصيل حركة المخزون':'Stock movement details'}: ${row.product.name}`}
@@ -82,7 +83,15 @@ function InventorySelect({id,label,value,disabled,onChange,icon:Icon,display,bad
 export default function Inventory({context,api,c,lang}){
  const [location,setLocation]=useState(null);
  const [view,setView]=useState('balances'),[page,setPage]=useState(1);
+ const [search,setSearch]=useState(''),[query,setQuery]=useState('');
+ useLiveSearch(search,query,setQuery,setPage);
+ const resource=useResource(api,location?`/businesses/${context.business.id}/operations/inventory?locationId=${location.id}&view=${view}&page=${page}&search=${encodeURIComponent(query)}`:null);
+ const valuation=context.permissions?.['catalogue.cost']&&resource.data?.stockValuation;
+ const formatter=valuation&&currencyFormatter(lang,{style:'currency',currency:valuation.currency,maximumFractionDigits:4});
+ const formatValue=value=>value==null?c('stockValueUnavailable'):formatter.format(value);
  const selectLocation=useCallback(next=>{
+  setSearch('');
+  setQuery('');
   setLocation(next);
   setView('balances');
   setPage(1);
@@ -90,10 +99,16 @@ export default function Inventory({context,api,c,lang}){
  const ar=lang==='ar';
  return <PageLayout>
   <header dir={ar?'rtl':'ltr'} className="space-y-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
    <h2 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Boxes aria-hidden="true" className="h-6 w-6"/></span>
     {c('inventory')}
    </h2>
+   {valuation&&<div className="flex flex-wrap items-baseline gap-x-2 border-s border-slate-200 ps-4 text-sm">
+    <span className="text-slate-600">{c('totalStockValue')}</span>
+    <bdi className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{formatValue(valuation.total)}</bdi>
+   </div>}
+   </div>
    <div className="grid max-w-2xl gap-3 md:grid-cols-2">
     <LocationChips {...{context,api,c,lang}} value={location} onChange={selectLocation} all defaultSingle renderSelector={({options,selected,soleOption})=>
      <InventorySelect id="stock-location" label={c('chooseLocation')} value={selected?.id||''} disabled={options.length<2}
@@ -108,6 +123,6 @@ export default function Inventory({context,api,c,lang}){
     </InventorySelect>
    </div>
   </header>
- {location&&<StockRows key={location.id} {...{context,api,c,lang,location,view,page,setPage}}/>}
+ {location&&<StockRows key={location.id} {...{context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}}/>}
  </PageLayout>;
 }

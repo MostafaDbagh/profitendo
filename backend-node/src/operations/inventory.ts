@@ -1,5 +1,6 @@
 import {addLayers,takeLayers,costOf,fifoLayerData,type CostSlice} from './fifo.js';
 import {currencyDigits} from '../sales/money.js';
+import {Prisma} from '../generated/prisma/client.js';
 import { randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { requireLocation } from '../locations/access.js';
@@ -80,12 +81,34 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  if(layers.length)await tx.fifoLayer.createMany({data:layers});
  await tx.stockMovement.createMany({data:moves});
 }
+async function stockValues(tx:Tx,businessId:string,locationId:string,currency:string,fifo:boolean,balanceIds:string[]){
+ const source=fifo?Prisma.sql`
+  SELECT b.id, CASE WHEN b.on_hand=COALESCE(l.qty,0) THEN COALESCE(l.cost,0) END AS value
+  FROM stock_balances b LEFT JOIN (
+   SELECT product_id,SUM(remaining) AS qty,SUM(remaining_cost) AS cost FROM fifo_layers
+   WHERE business_id=${businessId}::uuid AND location_id=${locationId}::uuid AND remaining>0 GROUP BY product_id
+  ) l ON l.product_id=b.product_id`:Prisma.sql`
+  SELECT b.id,ROUND(b.on_hand*p.purchase_price,${currencyDigits(currency)}::int) AS value
+  FROM stock_balances b JOIN products p ON p.business_id=b.business_id AND p.id=b.product_id`;
+ // Sum the same per-product values shown in the table, including off-page stock.
+ // An unreconciled FIFO quantity has an unknown cost, including in the total.
+ const [result]=await tx.$queryRaw<{total:string|null;byId:Record<string,string|null>}[]>`
+  WITH valued AS (${source} WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid)
+  SELECT CASE WHEN COUNT(*)=COUNT(value) THEN COALESCE(SUM(value),0)::text END AS total,
+   COALESCE(jsonb_object_agg(id,value::text) FILTER (WHERE id=ANY(${balanceIds}::uuid[])), '{}'::jsonb) AS "byId"
+  FROM valued`;
+ return result!;
+}
 export class InventoryService{
  constructor(readonly auth:AuthService){}
  async list(ctx:AuthContext,businessId:string,locationId:string,page:number,search:string,movements:boolean){
   return this.auth.transaction(async tx=>{
    const access=await requireLocation(this.auth,tx,ctx,businessId,locationId,'inventory.view',false);
    const where={businessId,locationId,...(search?{product:{OR:[{name:{contains:search,mode:'insensitive' as const}},{sku:{contains:search,mode:'insensitive' as const}},{barcodes:{some:{value:search}}}]}}:{})};
+   const balances=movements?[]:await tx.stockBalance.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true,minimumStock:true}}},skip:(page-1)*25,take:25,orderBy:[{product:{name:'asc'}},{productId:'asc'},{locationId:'asc'}]});
+   const currency=access.business.baseCurrency;
+   const values=access.permissions['catalogue.cost']?await stockValues(tx,businessId,locationId,currency,!!access.business.fifoStartedAt,balances.map(r=>r.id)):null;
+   const summary=values?{stockValuation:{currency,total:values.total}}:{};
    if(movements){const rows=await tx.stockMovement.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true}}},skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
     const transferIds=rows.filter(row=>['TRANSFER_OUT','TRANSFER_IN','TRANSFER_RETURN'].includes(row.type)).map(row=>row.sourceId);
     const receiptIds=rows.filter(row=>row.type==='PURCHASE_RECEIPT').map(row=>row.sourceId);
@@ -101,7 +124,7 @@ export class InventoryService{
     const locationNames=new Map(locations.map(location=>[location.id,location.name]));
     const transferById=new Map(transfers.map(doc=>[doc.id,doc]));
     const supplierByReceipt=new Map(receipts.map(doc=>[doc.id,doc.supplier?.name]));
-    return {page,pageSize:25,total:await tx.stockMovement.count({where}),items:rows.map(({costAmount,costLayers,...row})=>{
+    return {...summary,page,pageSize:25,total:await tx.stockMovement.count({where}),items:rows.map(({costAmount,costLayers,...row})=>{
      const outgoing=row.quantity.isNegative();
      let from=outgoing?access.location.name:null;
      let to=outgoing?null:access.location.name;
@@ -115,8 +138,7 @@ export class InventoryService{
      }
      return {...row,quantity:row.quantity.toFixed(4),from,to};
     })};}
-   const rows=await tx.stockBalance.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true,minimumStock:true}}},skip:(page-1)*25,take:25,orderBy:[{product:{name:'asc'}},{productId:'asc'},{locationId:'asc'}]});
-   return {page,pageSize:25,total:await tx.stockBalance.count({where}),items:rows.map(r=>({...r,onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
+   return {...summary,page,pageSize:25,total:await tx.stockBalance.count({where}),items:balances.map(r=>({...r,...(values?{stockValue:values.byId[r.id]}:{}),onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
   });
  }
 }

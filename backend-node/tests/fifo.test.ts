@@ -44,6 +44,8 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{
  await db.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT set_config('profitlens.reset_business', ${business}, true)`;
+  await tx.moneyEntry.deleteMany({where:{businessId:business}});
   await tx.$executeRawUnsafe('ALTER TABLE stock_movements DISABLE TRIGGER stock_history_immutable');
   await tx.stockMovement.deleteMany({where:{businessId:{in:bids}}});
   await tx.$executeRawUnsafe('ALTER TABLE stock_movements ENABLE TRIGGER stock_history_immutable');
@@ -94,6 +96,9 @@ it('uses oldest costs across receipts, snapshots COGS, and hides costs from cash
  expect((await checkout(d,input,cashier)).status).toBe(200);expect(await stock(source)).toBe('5.0000');
  const today=new Date().toISOString().slice(0,10),summary=await apiGet(`/workflows/reports?view=summary&from=${today}&to=${today}`);expect(summary.body.estimatedCost).toBe('5035.0000');
  const stockReport=await apiGet(`/workflows/reports?view=stock&from=${today}&to=${today}`);expect(stockReport.body.items[0].estimatedValue).toBe('35.0000');
+ const balances=await apiGet(`/operations/inventory?locationId=${source}`);
+ expect(balances.body.stockValuation).toEqual({currency:'USD',total:'35.0000'});
+ expect(balances.body.items.find((row:{productId:string})=>row.productId===product).stockValue).toBe('35.0000');
  const movements=await apiGet(`/operations/inventory?view=movements&locationId=${source}`);expect(movements.text).not.toContain('costLayers');
 });
 it('restores original FIFO costs on partial returns and ignores later catalogue price changes',async()=>{

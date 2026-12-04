@@ -370,6 +370,29 @@ it('all operation types includes both orders and receipts without crossing tenan
  const receipts=await get('/purchases?kind=RECEIPT');expect(receipts.body.items.every((row:any)=>row.kind==='RECEIPT')).toBe(true);
 });
 
+it('values all on-hand stock in the selected location across pages and product searches',async()=>{
+ const site=await db.location.create({data:{businessId:business,name:'Valuation test',code:'STOCK-VALUE',kind:'SHOP'}});
+ const path='/inventory?view=balances&locationId='+site.id;
+ expect((await get(path)).body.stockValuation).toEqual({currency:'USD',total:'0'});
+ const products=Array.from({length:26},(_,i)=>({id:randomUUID(),businessId:business,sku:'VALUE-'+i,name:'Value '+String(i).padStart(2,'0'),unit:'PIECE',purchasePrice:'2.01',sellingPrice:'10'}));
+ await db.product.createMany({data:products});
+ await db.stockBalance.createMany({data:products.map(p=>({businessId:business,locationId:site.id,productId:p.id,onHand:'0.5',reserved:'0.1'}))});
+ await db.stockBalance.create({data:{businessId:business,locationId:hiddenLocation,productId:products[0]!.id,onHand:'10'}});
+ for(const suffix of ['','&page=2','&search=VALUE-25','&search=absent']){
+  const result=await get(path+suffix);
+  expect(result.status,result.text).toBe(200);
+  expect(result.body.stockValuation).toEqual({currency:'USD',total:'26.26'});
+  expect(result.body.items.every((r:{stockValue:string})=>r.stockValue==='1.01')).toBe(true);
+ }
+ expect((await get(path+'&page=2')).body.items).toHaveLength(1);
+ expect((await get(path,foreign,other)).status).toBe(404);
+ const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:staff.user.id}}});
+ await db.locationAssignment.create({data:{businessId:business,locationId:site.id,membershipId:member.id}});
+ const restricted=await get(path,staff);
+ expect(restricted.status).toBe(200);
+ expect(restricted.body).not.toHaveProperty('stockValuation');
+ expect(restricted.text).not.toContain('"stockValue"');
+});
 it('posts bulk FIFO receipts exactly once and rolls back every line on balance overflow',async()=>{
  const makeProduct=(sku:string)=>db.product.create({data:{businessId:business,sku,name:sku,unit:'PIECE',purchasePrice:'0',sellingPrice:'0'}});
  const [a,b]=await Promise.all([makeProduct('BULK-FIFO-A'),makeProduct('BULK-FIFO-B')]);
