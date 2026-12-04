@@ -45,7 +45,7 @@ try{
  const shop=await db.location.create({data:{businessId:business.id,code:'SHOP',name:'Downtown shop',kind:'SHOP'}});
  const product=await db.product.create({data:{businessId:business.id,sku:'MILK-001',name:'Fresh milk 1 litre',unit:'LITRE',purchasePrice:'9.8765',sellingPrice:'12'}});
  await db.productBarcode.create({data:{businessId:business.id,productId:product.id,value:'001234567890'}});
- const pack=await db.productPack.create({data:{businessId:business.id,productId:product.id,name:'Six bottles',baseQuantity:'6'}});
+ await db.productPack.create({data:{businessId:business.id,productId:product.id,name:'Six bottles',baseQuantity:'6'}});
  const owner=await actor('OWNER',business.id),page=owner.page,cashier=(await actor('CASHIER',business.id,shop.id)).page;primaryPage=page;
  await auth.transaction(tx=>postStock(tx,{businessId:business.id,locationId:shop.id,productId:product.id,delta:'100',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));
  await page.goto(settings.appOrigin+'/business-v2?tab=settings');await page.getByTestId('fifo-settings').getByRole('button').click();
@@ -55,7 +55,16 @@ try{
  await page.getByRole('dialog').locator('button[type=submit]').click();await page.getByRole('dialog').getByRole('alert').waitFor();assert(!await page.getByRole('dialog').getByRole('checkbox').isChecked());await shot(page,'fifo-stale-review');
  const refreshed=page.waitForResponse(r=>r.url().endsWith('/operations/fifo-review')&&r.status()===200);await page.getByRole('dialog').getByRole('button',{name:'Reload latest',exact:true}).click();await refreshed;await page.getByRole('dialog').locator('input[id^=fifo-cost-]').waitFor();await page.getByRole('dialog').locator('input[id^=fifo-cost-]').fill('5.0000');await page.getByRole('dialog').getByRole('checkbox').check();await shot(page,'fifo-reviewed-opening');await page.getByRole('dialog').locator('button[type=submit]').click();await page.getByRole('dialog').waitFor({state:'hidden'});
  assert((await db.business.findUniqueOrThrow({where:{id:business.id}})).fifoStartedAt);assert.equal(await db.authAudit.count({where:{businessId:business.id,action:'inventory.fifo_activated'}}),1);assert.equal((await db.fifoLayer.findFirstOrThrow({where:{businessId:business.id}})).totalCost.toFixed(2),'500.00');
- await start(page);await scan(page);await scan(page);await page.waitForFunction(()=>((document.querySelector('#sale-quantity-0') as HTMLInputElement)?.value)==='2.0000');await page.locator('#sale-pack-0').selectOption(pack.id);await scan(page);await page.locator('#sale-quantity-1').waitFor();await page.locator('#sale-discount-0').fill('4');await page.locator('#sale-reason-0').fill('Approved weekend promotion');
+ await start(page);await scan(page);await scan(page);
+ await page.waitForFunction(()=>Number((document.querySelector('#sale-quantity-0') as HTMLInputElement)?.value)===2);
+ await page.locator('#sale-quantity-0').fill('13');
+ await page.locator('button[aria-controls="line-details-0"]').click();
+ const line=page.locator('#line-details-0');
+ assert.equal(await line.getByRole('combobox').count(),0);
+ await line.getByText('Add discount (optional)',{exact:true}).click();
+ // Apply a $4 discount to 13 base units at $12 each, rounded to cents.
+ await page.locator('#sale-discount-0').fill((4 / (13 * 12) * 100).toFixed(4));
+ await page.locator('#sale-reason-0').fill('Approved weekend promotion');
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){
   if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();await page.setViewportSize({width,height:width<768?844:1100});await shot(page,`new-${lang}-${width}-editor`);
  }
@@ -71,7 +80,7 @@ try{
  await cashier.goto(settings.appOrigin+'/business-v2?tab=dashboard');await cashier.getByTestId('my-sales-day').waitFor();const mine=await cashier.getByTestId('my-sales-day').innerText();assert(mine.includes('$12.00'));assert(!mine.includes('$152.00'));await shot(cashier,'cashier-real-day');
  const today=new Date().toISOString().slice(0,10);const summary=await page.request.get(`http://localhost:4304/api/businesses/${business.id}/workflows/reports?view=summary&from=${today}&to=${today}`);assert(summary.ok());const totals=await summary.json();assert.equal(totals.estimatedCost,'70.0000');assert.equal(totals.estimatedProfit,'94.0000');const stock=await page.request.get(`http://localhost:4304/api/businesses/${business.id}/workflows/reports?view=stock&from=${today}&to=${today}`);assert.equal((await stock.json()).items[0].estimatedValue,'430.0000');
  await page.evaluate(()=>localStorage.setItem('profitlens_lang','en'));await page.goto(settings.appOrigin+'/business-v2?tab=payments');await page.getByRole('button',{name:'Daily cash closing',exact:true}).click();await choose(page,'Choose location','Downtown shop');await page.locator('#cash-opening').fill('0');await page.locator('#cash-counted').fill('152');await page.getByRole('status').filter({hasText:'Cash balanced'}).waitFor();await page.getByRole('button',{name:'Review & close day',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});const closed=await db.cashClose.findFirstOrThrow({where:{businessId:business.id}});assert.equal(closed.expected.toFixed(2),'152.00');assert.equal(closed.variance.toFixed(2),'0.00');await shot(page,'real-cash-close');
- assert.equal(errors.length,0,errors.join('; '));console.log('PASS: real FIFO opening review, stale review rejection, activation, cashier daily totals, report costs/profit/stock value, balanced cash closing, repeated scans, mixed packs, owner discounts, cashier restrictions, draft stock unchanged, cash change, stock failure, external card record, print layout, AR/EN 320/390/768/1024/1440 and focus restore.');
+ assert.equal(errors.length,0,errors.join('; '));console.log('PASS: real FIFO opening review, stale review rejection, activation, cashier daily totals, report costs/profit/stock value, balanced cash closing, repeated scans, base-unit sales, owner discounts, cashier restrictions, draft stock unchanged, cash change, stock failure, external card record, print layout, AR/EN 320/390/768/1024/1440 and focus restore.');
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 finally{
  await browser.close();await new Promise<void>(resolve=>server.close(()=>resolve()));

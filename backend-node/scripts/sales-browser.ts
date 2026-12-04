@@ -45,10 +45,19 @@ try{
  const shop=await db.location.create({data:{businessId:business.id,code:'SHOP',name:'Downtown shop',kind:'SHOP'}});
  const product=await db.product.create({data:{businessId:business.id,sku:'MILK-001',name:'Fresh milk 1 litre',unit:'LITRE',purchasePrice:'9.8765',sellingPrice:'12'}});
  await db.productBarcode.create({data:{businessId:business.id,productId:product.id,value:'001234567890'}});
- const pack=await db.productPack.create({data:{businessId:business.id,productId:product.id,name:'Six bottles',baseQuantity:'6'}});
+ await db.productPack.create({data:{businessId:business.id,productId:product.id,name:'Six bottles',baseQuantity:'6'}});
  const owner=await actor('OWNER',business.id),page=owner.page,cashier=(await actor('CASHIER',business.id,shop.id)).page;primaryPage=page;
  await auth.transaction(tx=>postStock(tx,{businessId:business.id,locationId:shop.id,productId:product.id,delta:'100',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));
- await start(page);await scan(page);await scan(page);await page.waitForFunction(()=>((document.querySelector('#sale-quantity-0') as HTMLInputElement)?.value)==='2.0000');await page.locator('#sale-pack-0').selectOption(pack.id);await scan(page);await page.locator('#sale-quantity-1').waitFor();await page.locator('#sale-discount-0').fill('4');await page.locator('#sale-reason-0').fill('Approved weekend promotion');
+ await start(page);await scan(page);await scan(page);
+ await page.waitForFunction(()=>Number((document.querySelector('#sale-quantity-0') as HTMLInputElement)?.value)===2);
+ await page.locator('#sale-quantity-0').fill('13');
+ await page.locator('button[aria-controls="line-details-0"]').click();
+ const line=page.locator('#line-details-0');
+ assert.equal(await line.getByRole('combobox').count(),0);
+ await line.getByText('Add discount (optional)',{exact:true}).click();
+ // Apply a $4 discount to 13 base units at $12 each, rounded to cents.
+ await page.locator('#sale-discount-0').fill((4 / (13 * 12) * 100).toFixed(4));
+ await page.locator('#sale-reason-0').fill('Approved weekend promotion');
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){
   if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();await page.setViewportSize({width,height:width<768?844:1100});await shot(page,`new-${lang}-${width}-editor`);
  }
@@ -61,7 +70,7 @@ try{
  await cashier.getByRole('button',{name:'Edit / refresh draft',exact:true}).click();await cashier.locator('#sale-quantity-0').fill('1');await cashier.getByRole('button',{name:'Update prices & review',exact:true}).click();await cashier.locator('#sale-method').selectOption('CARD');await cashier.locator('#sale-payment-reference').fill('Terminal 004521');await shot(cashier,'new-en-card-checkout');await cashier.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await cashier.getByRole('link',{name:'Open printable receipt',exact:true}).waitFor();
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);await open(page,lang);await shot(page,`new-${lang}-${width}-list`);await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).first().click();await page.getByTestId('sale-receipt').waitFor();await shot(page,`new-${lang}-${width}-receipt`);}
  await start(page,'ar');await scan(page);await page.getByRole('button',{name:'مراجعة البيع',exact:true}).click();await page.getByRole('button',{name:'إلغاء المسودة',exact:true}).click();await shot(page,'new-ar-cancel-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent==='إلغاء المسودة');
- assert.equal(errors.length,0,errors.join('; '));console.log('PASS: repeated scans, mixed packs, owner discounts, cashier restrictions, draft stock unchanged, cash change, stock failure, external card record, print layout, AR/EN 320/390/768/1024/1440 and focus restore.');
+ assert.equal(errors.length,0,errors.join('; '));console.log('PASS: repeated scans, base-unit sales, owner discounts, cashier restrictions, draft stock unchanged, cash change, stock failure, external card record, print layout, AR/EN 320/390/768/1024/1440 and focus restore.');
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 finally{
  await browser.close();await new Promise<void>(resolve=>server.close(()=>resolve()));

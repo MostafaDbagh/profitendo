@@ -64,7 +64,7 @@ test('decreasing the cart quantity from two to one replaces minus with an enable
 
 test('shows the shop’s available base quantity and unit for every catalogue row', async () => {
  const items = [
-  {...product, available: '11.0000'},
+  {...product, available: '11.0000', packs:[{id:'box',name:'Box',baseQuantity:'6'}]},
   {...product, id: 'spice', unit: 'KG', available: '2.7500'},
   {...product, id: 'empty', available: '0.0000'},
  ];
@@ -79,6 +79,37 @@ test('shows the shop’s available base quantity and unit for every catalogue ro
  expect(stockLabels[1]).toBe('2.75 كيلوغرام');
  expect(stockLabels[2]).toBe('0 قطعة · نفد المخزون');
  expect(rows[2].disabled).toBe(true);
+ act(()=>rows[0].click());
+ act(()=>host.querySelector('[aria-controls="line-details-0"]').click());
+ const details=host.querySelector('#line-details-0');
+ expect(details.querySelector('select')).toBeNull();
+ expect(details.textContent).not.toContain('إجمالي الكمية المتاحة في الموقع');
+ expect(details.querySelector('button[aria-label*="حذف"],button[aria-label*="إزالة"]')).toBeNull();
+ const quantity=host.querySelector('#sale-quantity-0');
+ act(()=>fill(quantity,'3'));
+ const remove=quantity.parentElement.querySelector('button[aria-label^="'+businessCopy.ar.saleRemove+'"]');
+ expect(remove).not.toBeNull();
+ act(()=>remove.click());
+ expect(host.querySelector('#sale-quantity-0')).toBeNull();
+
+});
+
+test('editing a saved pack line retains its unit and total without a unit picker',async()=>{
+ const doc={id:'old-sale',revision:2,locationId:'shop',locationName:'Shop',currency:'USD',
+  lines:[{productId:'p',name:'Milk',sku:'001',unit:'PIECE',packId:'pack',packName:'Six bottles',factor:'6.0000',
+   unitPrice:'2',quantity:'2',discountPercent:'0',discountReason:''}]};
+ const context={business:{id:'b',baseCurrency:'USD'},permissions:{}};
+ await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done,doc}} lang="en" c={k=>k} close={()=>{}}/></LanguageProvider>));
+ act(()=>host.querySelector('[aria-controls="line-details-0"]').click());
+ expect(host.querySelector('#line-details-0 select')).toBeNull();
+ expect(host.querySelector('[aria-controls="line-details-0"]').textContent).toContain('Six bottles');
+ const quantity=host.querySelector('#sale-quantity-0');
+ act(()=>fill(quantity,'3'));
+ expect(quantity.form.textContent).toContain('36.00');
+ await act(async()=>quantity.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api).toHaveBeenCalledWith('/businesses/b/sales/old-sale',expect.objectContaining({method:'PATCH',body:expect.objectContaining({
+  lines:[expect.objectContaining({packId:'pack',quantity:'3'})],
+ })}));
 });
 
 test.each(['en','ar'])('hides only the catalog and can still add a barcode to the basket (%s)',async lang=>{

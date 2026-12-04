@@ -18,7 +18,7 @@ import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { unitLabel } from '../catalogue-v2/units';
 import { useEffect,useRef,useState } from 'react';
 import { Field } from '../auth-v2/Fields';
-import { Feedback,Select,buttonClass,primaryClass } from '../business-v2/UI';
+import { Feedback,buttonClass,primaryClass } from '../business-v2/UI';
 
 const scale=v=>{const [a,b='']=v.split('.');return BigInt(a||0)*10000n+BigInt(b.padEnd(4,'0'));};
 const plusOne=v=>{const n=scale(v)+10000n;return `${n/10000n}.${String(n%10000n).padStart(4,'0')}`;};
@@ -71,7 +71,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const shopLocked=!!doc||rows.length>0||pending>0||busy;
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
  const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
- const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','packId','unitPrice'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
+ const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'0',discountReason:''}];});}
  function scan(e){
   e.preventDefault();
@@ -190,7 +190,9 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   const lineTotal=reviewing?doc.lines[i]?.total:basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
-  const expanded=expandedLine===r.key;
+  const hasDetails=Boolean(canEditPrice||r.sku||context.permissions['sales.discount']);
+  const LineHeading=hasDetails?'button':'div';
+  const expanded=hasDetails&&expandedLine===r.key;
   const priceId=`sale-price-${i}`;
   const editPriceLabel=lang==='ar'?'تعديل سعر الوحدة':'Edit unit price';
   function editPrice(){
@@ -198,7 +200,8 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    requestAnimationFrame(()=>document.getElementById(priceId)?.focus());
   }
   const validQuantity=/^\d{1,14}(\.\d{1,4})?$/.test(r.quantity);
-  const lastUnit=validQuantity && scale(r.quantity)===10000n;
+  const canDecrease=validQuantity && scale(r.quantity)>10000n;
+  const removeLabel=`${c('saleRemove')} · ${r.name}`;
   function removeLine(){setRows(old=>old.filter(line=>line.key!==r.key));}
   function step(delta){
    const next=scale(r.quantity)+delta;
@@ -206,20 +209,22 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   }
   return <div key={r.key} className="rounded-lg bg-[#047756]/[0.04] px-2 py-2 even:bg-[#047756]/[0.08] sm:px-3">
    <div className="flex w-full items-center justify-between gap-2">
-    <button type="button" aria-expanded={expanded} aria-controls={`line-details-${i}`} onClick={()=>setExpandedLine(expanded?null:r.key)} className="min-h-11 min-w-0 max-w-full rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
-     <span className="flex items-center gap-1 text-sm font-semibold"><bdi className="break-words">{r.name}</bdi><ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/></span>
+    <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="min-h-11 min-w-0 max-w-full rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
+     <span className="flex items-center gap-1 text-sm font-semibold"><bdi className="break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
      <span className="text-xs text-slate-500"><bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>{pack&&` · ${pack.name}`}</span>
-    </button>
+    </LineHeading>
     {canEditPrice ? <button type="button" aria-label={`${editPriceLabel} · ${r.name} · ${formattedLineTotal}`} title={editPriceLabel} aria-controls={priceId} onClick={editPrice}
       className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1 text-sm font-bold tabular-nums hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-700">
      <bdi className="break-all">{formattedLineTotal}</bdi>
      <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700"/>
     </button> : <bdi className="min-w-0 break-all px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
     <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
+     {canDecrease&&<button type="button" aria-label={removeLabel} onClick={removeLine}
+       className="inline-flex h-11 w-9 items-center justify-center rounded-lg text-slate-500 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-red-500"><Trash2 aria-hidden="true" className="h-4 w-4"/></button>}
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
-       aria-label={`${lastUnit?c('saleRemove'):lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`}
-       disabled={!validQuantity||scale(r.quantity)<10000n} onClick={lastUnit?removeLine:()=>step(-10000n)}>
-       {lastUnit?<Trash2 aria-hidden="true" className="h-4 w-4"/>:'−'}
+       aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
+       onClick={canDecrease?()=>step(-10000n):removeLine}>
+       {canDecrease?'−':<Trash2 aria-hidden="true" className="h-4 w-4"/>}
      </button>
      <input id={`sale-quantity-${i}`} {...selectInputOnFocus} aria-label={`${c('saleQuantity')} · ${r.name}`} className="sale-quantity-input h-10 w-12 min-w-0 rounded text-center text-sm font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-[#047756]" value={r.quantity} onChange={e=>change(r.key,{quantity:e.target.value})} inputMode="decimal" pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" required/>
      <button type="button" className="h-11 w-9 font-bold text-[#047756]" aria-label={`${lang==='ar'?'زيادة الكمية':'Increase quantity'} · ${r.name}`} disabled={!validQuantity} onClick={()=>step(10000n)}>+</button>
@@ -229,7 +234,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   {lang==='ar'?'الكمية المطلوبة أكبر من المتاح في هذا الموقع.':'Requested quantity exceeds available stock at this location.'}{' '}
   {c('saleAvailable')}: <bdi>{formatQuantity(available.get(r.productId))}</bdi> {unitLabel(r.unit,c)}
  </p>}
-   <div id={`line-details-${i}`} hidden={!expanded} onInvalidCapture={()=>setExpandedLine(r.key)}>
+   {hasDetails&&<div id={`line-details-${i}`} hidden={!expanded} onInvalidCapture={()=>setExpandedLine(r.key)}>
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
      {canEditPrice && <Field id={priceId} label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${doc?.currency??context.business.baseCurrency})`}
        value={r.unitPrice} onChange={e=>change(r.key,{unitPrice:e.target.value,catalogueUnitPrice:r.catalogueUnitPrice??r.unitPrice})}
@@ -237,13 +242,9 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimumPrice(r)}
        hint={belowMinimumPrice(r)?`${lang==='ar'?'الحد الأدنى للسعر':'Minimum price'}: ${formatQuantity(r.catalogueUnitPrice)}`:undefined}/>}
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
- <Select id={`sale-pack-${i}`} label={c('salePack')} value={r.packId||''} onChange={e=>{const packId=e.target.value||null;if(rows.some(x=>x.key!==r.key&&x.productId===r.productId&&x.packId===packId)){setError('VALIDATION_ERROR');return;}change(r.key,{packId});}}><option value="">{unitLabel(r.unit,c)}</option>{r.packs.map(p=><option key={p.id} value={p.id}>{p.name} ({formatQuantity(p.baseQuantity)} {unitLabel(r.unit,c)})</option>)}</Select> {available.has(r.productId)&&<span className="block text-xs text-slate-600">
-  {lang==='ar'?'إجمالي الكمية المتاحة في الموقع':'Total available quantity at this location'}: <bdi className="font-semibold">{formatQuantity(available.get(r.productId))}</bdi> {unitLabel(r.unit,c)}
- </span>}
- <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-red-500 " aria-label={`${c('saleRemove')}: ${r.name}`} onClick={removeLine}><Trash2 className="h-4 w-4" aria-hidden="true"/></button>
  {context.permissions['sales.discount']&&<OptionalFields className="sm:col-span-2 " title={lang==='ar'?'إضافة خصم (اختياري)':'Add discount (optional)'} hasValue={Boolean(Number(r.discountPercent)||Number(r.legacyDiscount)||r.discountReason)}><div className="grid gap-4 sm:grid-cols-2"><Field id={`sale-discount-${i}`} label={`${c('saleDiscount')} (%)`} placeholder="0" value={r.discountPercent} onChange={e=>change(r.key,{discountPercent:e.target.value})} onFocus={e=>{if(Number(e.currentTarget.value)===0)e.currentTarget.select();}} inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?" hint={lang==='ar'?'نسبة من إجمالي الصنف قبل الضريبة، من 0 إلى 100%.':'Percentage of the item subtotal before tax, from 0 to 100%.'} required/><Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} required={Number(r.discountPercent)>0} minLength={Number(r.discountPercent)>0?5:undefined} maxLength={500}/></div></OptionalFields>}
     </div>
-   </div>
+   </div>}
   </div>;
  })}
  </fieldset>
