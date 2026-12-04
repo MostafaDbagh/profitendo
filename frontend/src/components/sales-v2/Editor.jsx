@@ -7,7 +7,7 @@ import {DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadi
 import SaleCatalog from './SaleCatalog';
 import {OptionalFields} from '../business-v2/Disclosure';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
-import { Barcode, ChevronDown, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
+import { Barcode, ChevronDown, Pencil, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
 import useLocationOptions from '../business-v2/useLocationOptions';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -20,6 +20,7 @@ import { Feedback,Select,buttonClass,primaryClass } from '../business-v2/UI';
 
 const scale=v=>{const [a,b='']=v.split('.');return BigInt(a||0)*10000n+BigInt(b.padEnd(4,'0'));};
 const plusOne=v=>{const n=scale(v)+10000n;return `${n/10000n}.${String(n%10000n).padStart(4,'0')}`;};
+const pricePattern = /^(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?$/;
 function rowsFromDocument(doc) {
  return (doc?.lines ?? []).map(line => {
   const packs = [...(line.availablePacks ?? [])];
@@ -51,7 +52,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const shopLocked=!!doc||rows.length>0||pending>0||busy;
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
  const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
- const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
+ const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','packId','unitPrice'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'0',discountReason:''}];});}
  function scan(e){
   e.preventDefault();
@@ -84,7 +85,12 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  }
  const exceedsStock=productId=>available.has(productId)&&(requested.get(productId)??0n)>scale(String(available.get(productId)))*10000n;
  const insufficientStock=rows.some(row=>exceedsStock(row.productId));
- async function save(e){e.preventDefault();if(!shop||!rows.length||insufficientStock||reviewing||pending||saving.current)return;saving.current=true;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({productId:r.productId,packId:r.packId,quantity:r.quantity,...discountPayload(r),discountReason:r.discountReason}))};const fingerprint=JSON.stringify({...content,locationId:shop.id});if(request.current!==fingerprint){key.current=crypto.randomUUID();request.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:request.current});
+ const belowMinimumPrice=row=>!context.permissions['sales.discount']&&row.catalogueUnitPrice!=null&&pricePattern.test(row.unitPrice)&&scale(String(row.unitPrice))<scale(String(row.catalogueUnitPrice));
+ const invalidPrice=rows.some(row=>!pricePattern.test(row.unitPrice)||belowMinimumPrice(row));
+ async function save(e){e.preventDefault();if(!shop||!rows.length||insufficientStock||invalidPrice||reviewing||pending||saving.current)return;saving.current=true;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({
+  productId:r.productId,packId:r.packId,quantity:r.quantity,...discountPayload(r),discountReason:r.discountReason,
+  ...(r.catalogueUnitPrice!=null&&formatQuantity(r.unitPrice)!==formatQuantity(r.catalogueUnitPrice)?{unitPriceOverride:r.unitPrice}:{}),
+ }))};const fingerprint=JSON.stringify({...content,locationId:shop.id});if(request.current!==fingerprint){key.current=crypto.randomUUID();request.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:request.current});
  try{const result=await api(doc?`${path}/${doc.id}`:path,{method:doc?'PATCH':'POST',body:doc?{...content,revision:doc.revision}:{...content,locationId:shop.id,clientKey:key.current}});draft.clear();
   if(result.status==='DRAFT'){
    const availability=new Map(rows.map(row=>[row.productId,row.available]));
@@ -150,8 +156,15 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  <form onSubmit={save} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 id="sale-basket-heading" className="mb-2 border-b border-dashed border-[#047756] pb-[15px] font-semibold">{lang==='ar'?'سلة البيع':'Sale basket'} ({rows.length})</h2><fieldset aria-labelledby="sale-basket-heading" disabled={reviewing||busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
  {rows.map((r,i)=>{
   const lineTotal=reviewing?doc.lines[i]?.total:basketTotal([r],context.business);
+  const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
   const expanded=expandedLine===r.key;
+  const priceId=`sale-price-${i}`;
+  const editPriceLabel=lang==='ar'?'تعديل سعر الوحدة':'Edit unit price';
+  function editPrice(){
+   setExpandedLine(r.key);
+   requestAnimationFrame(()=>document.getElementById(priceId)?.focus());
+  }
   const validQuantity=/^\d{1,14}(\.\d{1,4})?$/.test(r.quantity);
   const lastUnit=validQuantity && scale(r.quantity)===10000n;
   function removeLine(){setRows(old=>old.filter(line=>line.key!==r.key));}
@@ -163,9 +176,13 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    <div className="flex w-full items-center justify-between gap-2">
     <button type="button" aria-expanded={expanded} aria-controls={`line-details-${i}`} onClick={()=>setExpandedLine(expanded?null:r.key)} className="min-h-11 min-w-0 max-w-full rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
      <span className="flex items-center gap-1 text-sm font-semibold"><bdi className="break-words">{r.name}</bdi><ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/></span>
-     <span className="text-xs text-slate-500"><bdi>{r.quantity||'—'} × {money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1))}</bdi>{pack&&` · ${pack.name}`}</span>
+     <span className="text-xs text-slate-500"><bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>{pack&&` · ${pack.name}`}</span>
     </button>
-    <bdi className="shrink-0 text-center text-sm font-bold tabular-nums">{lineTotal===null?'—':money.format(lineTotal)}</bdi>
+    <button type="button" aria-label={`${editPriceLabel} · ${r.name} · ${formattedLineTotal}`} title={editPriceLabel} aria-controls={priceId} onClick={editPrice}
+      className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md px-1 text-sm font-bold tabular-nums hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-700">
+     <bdi className="break-all">{formattedLineTotal}</bdi>
+     {!reviewing&&<Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700"/>}
+    </button>
     <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
        aria-label={`${lastUnit?c('saleRemove'):lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`}
@@ -182,6 +199,11 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  </p>}
    <div id={`line-details-${i}`} hidden={!expanded} onInvalidCapture={()=>setExpandedLine(r.key)}>
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
+     <Field id={priceId} label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${doc?.currency??context.business.baseCurrency})`}
+       value={r.unitPrice} onChange={e=>change(r.key,{unitPrice:e.target.value,catalogueUnitPrice:r.catalogueUnitPrice??r.unitPrice})}
+       {...selectInputOnFocus} inputMode="decimal" dir="ltr" pattern={pricePattern.source} required
+       aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimumPrice(r)}
+       hint={belowMinimumPrice(r)?`${lang==='ar'?'الحد الأدنى للسعر':'Minimum price'}: ${formatQuantity(r.catalogueUnitPrice)}`:undefined}/>
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
  <Select id={`sale-pack-${i}`} label={c('salePack')} value={r.packId||''} onChange={e=>{const packId=e.target.value||null;if(rows.some(x=>x.key!==r.key&&x.productId===r.productId&&x.packId===packId)){setError('VALIDATION_ERROR');return;}change(r.key,{packId});}}><option value="">{unitLabel(r.unit,c)}</option>{r.packs.map(p=><option key={p.id} value={p.id}>{p.name} ({formatQuantity(p.baseQuantity)} {unitLabel(r.unit,c)})</option>)}</Select> {available.has(r.productId)&&<span className="block text-xs text-slate-600">
   {lang==='ar'?'إجمالي الكمية المتاحة في الموقع':'Total available quantity at this location'}: <bdi className="font-semibold">{formatQuantity(available.get(r.productId))}</bdi> {unitLabel(r.unit,c)}
@@ -203,7 +225,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     </div>}
    <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
   </OptionalFields>
- </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span>{!reviewing&&<button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button>}</div></form>
+ </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span>{!reviewing&&<button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button>}</div></form>
  {checkout}
  </div></div>
  </PageLayout>;

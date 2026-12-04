@@ -764,6 +764,7 @@ model SaleLine {
   quantity Decimal @db.Decimal(18,4)
   baseQuantity Decimal @map("base_quantity") @db.Decimal(18,4)
   unitPrice Decimal @map("unit_price") @db.Decimal(18,4)
+  catalogueUnitPrice Decimal? @map("catalogue_unit_price") @db.Decimal(18,4)
   unitCost Decimal @map("unit_cost") @db.Decimal(18,4)
   tax Decimal @default(0) @db.Decimal(18,4)
   gross Decimal @db.Decimal(18,4)

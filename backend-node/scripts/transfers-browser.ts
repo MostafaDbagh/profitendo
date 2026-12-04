@@ -34,7 +34,7 @@ async function actor(role:'OWNER'|'WAREHOUSE_STAFF',businessId:string,locationId
 }
 async function open(page:Page,lang='en'){await page.goto(`${settings.appOrigin}/business-v2`);await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'تحويلات المخزون':'Stock transfers',exact:true}).click();await page.getByRole('table').waitFor();}
 async function choose(page:Page,label:string,name:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
-async function detail(page:Page,reference:string,lang='en'){await open(page,lang);await page.getByRole('row').filter({hasText:reference}).getByRole('button',{name:lang==='ar'?'فتح المستند':'Open document',exact:true}).click();await page.getByRole('table').waitFor();}
+async function detail(page:Page,reference:string,lang='en'){await open(page,lang);await page.getByRole('row').filter({hasText:reference}).getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).click();await page.getByRole('table').waitFor();}
 async function action(page:Page,label:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 async function record(page:Page,label:string,quantity:string,reason=''){
  await page.getByRole('button',{name:label,exact:true}).click();await page.getByLabel('Quantity',{exact:true}).fill(quantity);
@@ -80,7 +80,7 @@ try{
  assert.equal((await db.transferLine.findFirstOrThrow({where:{transferId:doc.id}})).lost.toFixed(4),'1.0000');
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){
   await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);
-  await open(page,lang);await shot(page,`new-${lang}-${width}-list`);await page.getByRole('button',{name:lang==='ar'?'فتح المستند':'Open document',exact:true}).click();await page.getByRole('table').waitFor();await page.getByRole('heading',{name:lang==='ar'?'سجل الوصول والفروقات':'Arrival & discrepancy history',exact:true}).waitFor();await page.getByText('One bottle broken in transit; checked with driver',{exact:true}).waitFor();await shot(page,`new-${lang}-${width}-history`);
+  await open(page,lang);await shot(page,`new-${lang}-${width}-list`);await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).click();await page.getByRole('table').waitFor();await page.getByRole('heading',{name:lang==='ar'?'سجل الوصول والفروقات':'Arrival & discrepancy history',exact:true}).waitFor();await page.getByText('One bottle broken in transit; checked with driver',{exact:true}).waitFor();await shot(page,`new-${lang}-${width}-history`);
   await open(page,lang);await page.getByRole('button',{name:lang==='ar'?'تحويل جديد':'New transfer',exact:true}).click();await choose(page,lang==='ar'?'اختيار موقع الإرسال':'Choose source location','Main warehouse');await choose(page,lang==='ar'?'اختيار موقع الاستلام':'Choose destination location','Downtown shop');
   const localScan=page.getByLabel(lang==='ar'?'امسح الباركود أو أدخله':'Scan or enter a barcode',{exact:true});await localScan.fill('001234567890');await localScan.press('Enter');await page.getByLabel(lang==='ar'?'الكمية':'Quantity',{exact:true}).waitFor();await shot(page,`new-${lang}-${width}-editor`);
  }

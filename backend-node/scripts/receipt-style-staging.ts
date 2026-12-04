@@ -12,7 +12,7 @@ const folder='../tmp/tab-order-design';await mkdir(folder,{recursive:true});
 try {
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});
  await page.goto(origin+'/auth-v2',{waitUntil:'domcontentloaded',timeout:60000});await page.locator('#v2-email').fill('owner-trial@demo.example.test');await page.locator('#v2-password').fill(process.env.SEED_PASSWORD!);await page.locator('[data-testid="auth-v2-form"] button[type="submit"]').click();await page.locator('#v2-code').fill('123456');await page.locator('[data-testid="auth-v2-form"] button[type="submit"]').click();await page.getByTestId('business-dashboard').waitFor();
- await page.goto(origin+'/business-v2?tab=sales');await page.getByRole('button',{name:'Open document',exact:true}).first().click();await page.getByTestId('sale-receipt').waitFor();
+ await page.goto(origin+'/business-v2?tab=sales');await page.getByRole('button',{name:'Open invoice',exact:true}).first().click();await page.getByTestId('sale-receipt').waitFor();
 
  for(const lang of ['en','ar']){
   if(lang==='ar')await page.getByRole('button',{name:'العربية',exact:true}).click();

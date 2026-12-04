@@ -60,6 +60,25 @@ test('decreasing the cart quantity from two to one replaces minus with an enable
  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='reviewSale').disabled).toBe(true);
 });
 
+test('shows the shop’s available base quantity and unit for every catalogue row', async () => {
+ const items = [
+  {...product, available: '12.0000'},
+  {...product, id: 'spice', unit: 'KG', available: '2.7500'},
+  {...product, id: 'empty', available: '0.0000'},
+ ];
+ api.mockImplementation(async path => path.includes('/locations')
+  ? {items: [{id: 'shop', name: 'Shop'}], total: 1, page: 1, pageSize: 25}
+  : {items, total: items.length, page: 1, pageSize: 25});
+ await render('ar');
+ expect(api.mock.calls.some(([path]) => path.includes('/products?locationId=shop&'))).toBe(true);
+ const rows = [...host.querySelectorAll('#sale-products-panel li button')];
+ const stockLabels = rows.map(row => row.querySelector('small').textContent);
+ expect(stockLabels[0]).toContain('12 PIECE');
+ expect(stockLabels[1]).toContain('2.75 KG');
+ expect(stockLabels[2]).toContain('0 PIECE · نفد المخزون');
+ expect(rows[2].disabled).toBe(true);
+});
+
 test.each(['en','ar'])('hides only the catalog and can still add a barcode to the basket (%s)',async lang=>{
  await render(lang);
  const toggle=host.querySelector('button[aria-controls="sale-products-panel"]');
@@ -101,6 +120,49 @@ test('retains a failed or ambiguous scan for selection without adding a basket l
   expect(input.value).toBe(code);
   expect(host.querySelector('#sale-quantity-0')).toBeNull();
  }
+});
+
+test('edits a basket price, validates it against cashier permissions and can restore catalogue pricing',async()=>{
+ await render('en');
+ await act(async()=>host.querySelector('#sale-products-panel li button').click());
+ const edit=host.querySelector('button[aria-controls="sale-price-0"]');
+ const review=[...host.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
+ act(()=>edit.click());
+ const price=host.querySelector('#sale-price-0');
+ expect(price.closest('[hidden]')).toBeNull();
+ for(const value of ['', '-1', '0.99', '2.00001']){
+  act(()=>fill(price,value));
+  expect(review.disabled).toBe(true);
+ }
+ act(()=>fill(price,'3.50'));
+ expect(edit.textContent).toContain('3.50');
+ await act(async()=>review.click());
+ const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
+ expect(writes()[0][1].body.lines[0].unitPriceOverride).toBe('3.50');
+ act(()=>fill(price,'2.0000'));
+ await act(async()=>review.click());
+ expect(writes()[1][1].body.lines[0]).not.toHaveProperty('unitPriceOverride');
+ expect(writes()[1][1].body.clientKey).not.toBe(writes()[0][1].body.clientKey);
+});
+
+test('changing the visible sales filters resets pagination and rejects reversed dates',async()=>{
+ const context={business:{id:'b'},permissions:{}};
+ api.mockImplementation(async path=>({items:[],page:Number(new URL(path,'https://example.test').searchParams.get('page')),pageSize:25,total:51}));
+ await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} c={key=>key} lang="en"/></LanguageProvider>));
+ expect(host.querySelector('input:not([type=date])')).toBeNull();
+ const next=[...host.querySelectorAll('button')].find(el=>el.textContent==='next');
+ await act(async()=>next.click());
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/b/sales?page=2');
+ const from=host.querySelector('#sales-from'),to=host.querySelector('#sales-to'),status=host.querySelector('#sales-status');
+ await act(async()=>fill(from,'2026-12-01'));
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/b/sales?page=1&from=2026-12-01');
+ const calls=api.mock.calls.length;
+ await act(async()=>fill(to,'2026-11-30'));
+ expect(host.querySelector('#sales-date-error')).not.toBeNull();
+ expect(api).toHaveBeenCalledTimes(calls);
+ await act(async()=>fill(to,'2026-12-04'));
+ await act(async()=>{status.value='CANCELLED';status.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/b/sales?page=1&from=2026-12-01&to=2026-12-04&status=CANCELLED');
 });
 
 test('reviews payment inside the basket, updates the same draft and retries checkout safely',async()=>{

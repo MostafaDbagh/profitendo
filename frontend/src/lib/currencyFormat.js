@@ -6,10 +6,13 @@ export function currencyFormatter(locale, options) {
   if (formatters.has(key)) return formatters.get(key);
   const formatter = new Intl.NumberFormat(locale, options);
   const currency = options?.currency;
+  const symbolOverride = currency === 'USD' ? '$' : currency === 'SYP' ? 'SYP' : undefined;
   const result = {
+    symbol: symbolOverride ?? (options?.style === 'currency'
+      ? formatter.formatToParts(0).find(part => part.type === 'currency')?.value : undefined),
     format(value) {
       return formatter.formatToParts(value).map(part => part.type === 'currency'
-        ? currency === 'USD' ? '$' : currency === 'SYP' ? 'SYP' : part.value
+        ? symbolOverride ?? part.value
         : part.value).join('');
     },
   };

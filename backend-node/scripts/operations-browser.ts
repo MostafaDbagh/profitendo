@@ -72,7 +72,7 @@ try{
   await section(page,lang==='ar'?'المخزون':'Inventory');await choose(page,lang==='ar'?'اختيار الموقع':'Choose location','Main warehouse');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-stock`);
   await page.getByLabel(lang==='ar'?'المخزون':'Inventory',{exact:true}).selectOption('movements');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-movements`);
   await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-documents`);
-  await page.getByRole('button',{name:lang==='ar'?'فتح الفاتورة':'Open invoice',exact:true}).first().click();await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-receipt`);
+  await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).first().click();await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-receipt`);
   await section(page,lang==='ar'?'الموردون':'Suppliers');await page.getByRole('button',{name:lang==='ar'?'تعديل المورد':'Edit supplier',exact:true}).click();await page.getByRole('dialog').waitFor();await shot(page,`new-${lang}-${width}-supplier-form`);await page.keyboard.press('Escape');
   await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('button',{name:lang==='ar'?'استلام جديد':'New receiving',exact:true}).click();
   await choose(page,lang==='ar'?'اختيار الموقع':'Choose location','Main warehouse');await choose(page,lang==='ar'?'اختيار المورد':'Choose supplier','Gulf Food Supplies');

@@ -14,11 +14,21 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
   const [categoriesOpen,setCategoriesOpen]=useState(false);
   const references=useResource(api,`${path}/references`);
   const categories=references.data?.items.filter(r=>r.kind==='CATEGORY'&&r.active)||[];
-  const [form,setForm]=useState(product ? {...product,minimumStock:formatQuantity(product.minimumStock).replace(/^0$/, ''),barcodes:product.barcodes.join('\n')} : {name:initialName,sku:initialSku,unit:initialUnit,category:'',brand:'',description:'',purchasePrice:initialPurchasePrice,sellingPrice:initialSellingPrice,minimumStock:'',active:true,barcodes:initialBarcodes});
+  function prepareFields(values) {
+    const fields = {...values, minimumStock:formatQuantity(values.minimumStock).replace(/^0$/, '')};
+    if (product) {
+      for (const key of ['sellingPrice', 'purchasePrice']) {
+        // Only format prices from the saved product. Keep an unfinished draft edit verbatim.
+        if (values[key] === product[key]) fields[key] = formatQuantity(values[key] ?? '');
+      }
+    }
+    return fields;
+  }
+  const [form,setForm]=useState(()=>product ? {...prepareFields(product),barcodes:product.barcodes.join('\n')} : {name:initialName,sku:initialSku,unit:initialUnit,category:'',brand:'',description:'',purchasePrice:initialPurchasePrice,sellingPrice:initialSellingPrice,minimumStock:'',active:true,barcodes:initialBarcodes});
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const pendingCreate=useRef(null);
   const submitting=useRef(false);
- const draft=useLocalDraft(`product:${product?.id||'new'}:${product?.revision||0}${draftScope?`:${draftScope}`:''}`,{form},saved=>{pendingCreate.current=saved.form.pendingCreate||null;setForm({...saved.form,minimumStock:formatQuantity(saved.form.minimumStock).replace(/^0$/, '')});});
+ const draft=useLocalDraft(`product:${product?.id||'new'}:${product?.revision||0}${draftScope?`:${draftScope}`:''}`,{form},saved=>{pendingCreate.current=saved.form.pendingCreate||null;setForm(prepareFields(saved.form));});
   const set=key=>e=>setForm(f=>({...f,[key]:e.target.value}));
   async function save(e){
     e.preventDefault();e.stopPropagation();if(submitting.current)return;submitting.current=true;setBusy(true);setError('');
@@ -44,7 +54,7 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
       <fieldset disabled={busy||error==='REVISION_CONFLICT'} className="grid sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2"><Field id="product-name" label={c('productName')} placeholder={c('productNamePlaceholder')} value={form.name} onChange={set('name')} required minLength={2} maxLength={160}/></div>
         {!product && <><Select id="product-unit" label={`${c('unit')} (${lang==='ar'?'اختياري':'optional'})`} value={form.unit} onChange={set('unit')}>{[...['PIECE','BOX','CARTON','KG','GRAM','LITRE','METRE'],...(references.data?.items.filter(r=>r.kind==='UNIT'&&r.active).map(r=>r.code)||[])].map(v=><option key={v} value={v}>{references.data?.items.find(r=>r.kind==='UNIT'&&r.code===v)?.name||c(v)}</option>)}</Select></>}
-        {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder={k==='minimumStock'?'0':'0.0000'} value={form[k]} onChange={set(k)} dir="ltr" inputMode="decimal" required={k==='purchasePrice'} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
+        {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} onChange={set(k)} dir="ltr" inputMode="decimal" required={k==='purchasePrice'} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
 
         <OptionalFields className="sm:col-span-2" hasValue={Boolean(form.category||form.brand||form.description||form.barcodes||Number(form.minimumStock)||(!product&&form.sku))}><div className="grid gap-4 sm:grid-cols-2">{!product&&<Field id="product-sku" label={c('sku')} placeholder="MILK-001" dir="ltr" value={form.sku} onChange={set('sku')} minLength={2} maxLength={60}/>}
         <Popover open={categoriesOpen} onOpenChange={setCategoriesOpen}>

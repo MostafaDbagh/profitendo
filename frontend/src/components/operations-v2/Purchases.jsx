@@ -10,6 +10,7 @@ import DocumentEditor from './DocumentEditor';
 import PlannedOrderEditor from './PlannedOrderEditor';
 import DocumentDetail from './DocumentDetail';
 import { displayAmount } from './Totals';
+import { currencyFormatter } from '../../lib/currencyFormat';
 
 export default function Purchases({context, api, c, lang, initialSupplier, initialAction, onSection}) {
   const [page, setPage] = useState(1);
@@ -63,14 +64,14 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
         {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
         {data && <>
           <Table compact tools={false} c={c} headers={['selectedSupplier', 'selectedLocation', 'documentDate', ...(showValues ? ['purchaseValue'] : []), 'status', 'actions']} numericHeaders={['purchaseValue']}
-            empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap [&_th.text-end]:text-base [&_th.text-end]:font-extrabold [&_th.text-end]:text-slate-900">
+            empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap">
             {data.items.map(doc => <tr key={doc.id}>
               <td className="px-5 py-3">{doc.supplierName || '—'}</td>
               <td className="px-5 py-3">{doc.locationName || '—'}</td>
               <td className="px-5 py-3"><bdi dir="ltr">{doc.documentDate}</bdi></td>
               {showValues && <td className="px-5 py-3 text-end tabular-nums">
-                {doc.totalValue != null ? <bdi dir="ltr" className="text-base font-extrabold text-slate-900">
-                  {displayAmount(doc.totalValue)} <span className="text-sm font-semibold text-slate-600">{doc.currency}</span>
+                {doc.totalValue != null ? <bdi dir="ltr" className="font-semibold">
+                  {displayAmount(doc.totalValue)} {doc.currency && currencyFormatter(lang, {style: 'currency', currency: doc.currency}).symbol}
                 </bdi> : '—'}
               </td>}
               <td className="px-5 py-3"><TableStatus status={doc.status}>{c(doc.status)}</TableStatus></td>

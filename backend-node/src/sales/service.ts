@@ -49,12 +49,16 @@ export class SalesService{
   for(const entry of input){
    const p=await tx.product.findFirst({where:{businessId:bid,id:entry.productId,active:true},include:{barcodes:true,packs:true}});if(!p)fail('PRODUCT_INACTIVE');
    const pack=entry.packId?p.packs.find(p=>p.id===entry.packId&&!p.retiredAt):null;if(entry.packId&&!pack)fail('PACK_NOT_FOUND',404);
-   const factor=pack?.baseQuantity.toFixed(4)??'1.0000',baseQuantity=convertPack(entry.quantity,factor),gross=lineGross(baseQuantity,p.sellingPrice.toFixed(4),digits),reduction=entry.discountPercent===undefined?exactMoney(entry.discount,digits):scaled(exclusiveTax(gross,entry.discountPercent,digits));
+   const listPrice=p.sellingPrice.toFixed(4);
+   const unitPrice=entry.unitPriceOverride??listPrice;
+   if(p.sellingPrice.gt(unitPrice)&&!access.permissions['sales.discount'])fail('FORBIDDEN',403);
+   const catalogueUnitPrice=p.sellingPrice.equals(unitPrice)?null:listPrice;
+   const factor=pack?.baseQuantity.toFixed(4)??'1.0000',baseQuantity=convertPack(entry.quantity,factor),gross=lineGross(baseQuantity,unitPrice,digits),reduction=entry.discountPercent===undefined?exactMoney(entry.discount,digits):scaled(exclusiveTax(gross,entry.discountPercent,digits));
    if(reduction>0n||Number(entry.discountPercent??0)>0){if(!access.permissions['sales.discount'])fail('FORBIDDEN',403);if(entry.discountReason.length<5)fail('DISCOUNT_REASON_REQUIRED',422);}
    if(reduction>scaled(gross))fail('DISCOUNT_EXCEEDED',422);
    subtotal+=scaled(gross);discount+=reduction;
    const lineTax=exclusiveTax(checked(scaled(gross)-reduction),taxRate,digits);tax+=scaled(lineTax);
-   lines.push({businessId:bid,productId:p.id,packId:entry.packId,unitKey:entry.packId??'BASE',sku:p.sku,name:p.name,unit:p.unit,barcodes:p.barcodes.map(b=>b.value),packName:pack?.name??null,factor,quantity:entry.quantity,baseQuantity,unitPrice:p.sellingPrice.toFixed(4),unitCost:p.purchasePrice.toFixed(4),gross,discount:checked(reduction),discountPercent:entry.discountPercent??null,discountReason:entry.discountReason,tax:lineTax,total:checked(scaled(gross)-reduction+scaled(lineTax))});
+   lines.push({businessId:bid,productId:p.id,packId:entry.packId,unitKey:entry.packId??'BASE',sku:p.sku,name:p.name,unit:p.unit,barcodes:p.barcodes.map(b=>b.value),packName:pack?.name??null,factor,quantity:entry.quantity,baseQuantity,unitPrice,catalogueUnitPrice,unitCost:p.purchasePrice.toFixed(4),gross,discount:checked(reduction),discountPercent:entry.discountPercent??null,discountReason:entry.discountReason,tax:lineTax,total:checked(scaled(gross)-reduction+scaled(lineTax))});
   }
   const requested=new Map<string,bigint>();
   for(const line of lines)requested.set(line.productId,(requested.get(line.productId)??0n)+scaled(line.baseQuantity));
@@ -73,11 +77,19 @@ export class SalesService{
    return {page:q.page,pageSize:25,total:await tx.product.count({where}),items:products.map(({balances,...p})=>({...p,available:fixed(balances.reduce((sum,b)=>sum+scaled(b.onHand.toFixed(4))-scaled(b.reserved.toFixed(4)),0n))}))};
   });
  }
- async list(ctx:AuthContext,bid:string,q:{page:number;locationId?:string;status?:string}){
+ async list(ctx:AuthContext,bid:string,q:{page:number;locationId?:string;status?:string;from?:string;to?:string}){
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');if(!access.permissions['locations.view'])fail('FORBIDDEN',403);
    if(q.locationId)await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.view',false);
-   const where={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
+   const where:Prisma.SaleWhereInput={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
+   if(q.from||q.to){
+    const [bounds]=await tx.$queryRaw<[{start:Date|null;end:Date|null}]>`SELECT
+     (${q.from??null}::date)::timestamp AT TIME ZONE ${access.business.timezone} AS start,
+     (${q.to??null}::date + 1)::timestamp AT TIME ZONE ${access.business.timezone} AS end`;
+    const range={...(bounds.start&&{gte:bounds.start}),...(bounds.end&&{lt:bounds.end})};
+    // Use the same invoice date as the receipt: completion time when paid, creation time otherwise.
+    where.OR=[{completedAt:range},{completedAt:null,createdAt:range}];
+   }
    const items=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true}});
    return {items,page:q.page,pageSize:25,total:await tx.sale.count({where})};
   });
@@ -112,12 +124,12 @@ export class SalesService{
   this.edit(doc,access,input.revision);await requireLocation(this.auth,tx,ctx,bid,doc.locationId,'sales.create');await entitled(tx,bid);
   if(await tx.sale.findUnique({where:{businessId_checkoutKey:{businessId:bid,checkoutKey:input.clientKey}}}))fail('IDEMPOTENCY_CONFLICT');
   if(doc.expiresAt<=new Date())fail('QUOTE_EXPIRED');if(exactMoney(input.expectedTotal,doc.currencyDigits)!==scaled(doc.total.toFixed(4)))fail('TOTAL_CHANGED');
-  if(doc.discount.gt(0)&&!access.permissions['sales.discount'])fail('FORBIDDEN',403);
+  if(!access.permissions['sales.discount']&&(doc.discount.gt(0)||doc.lines.some(line=>line.catalogueUnitPrice?.gt(line.unitPrice))))fail('FORBIDDEN',403);
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
   for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
-   const p=await tx.product.findFirst({where:{businessId:bid,id:line.productId,active:true}});if(!p)fail('PRODUCT_INACTIVE');if(!p.sellingPrice.equals(line.unitPrice))fail('PRICE_CHANGED');
+   const p=await tx.product.findFirst({where:{businessId:bid,id:line.productId,active:true}});if(!p)fail('PRODUCT_INACTIVE');if(!p.sellingPrice.equals(line.catalogueUnitPrice??line.unitPrice))fail('PRICE_CHANGED');
    const movement=await postStock(tx,{businessId:bid,locationId:doc.locationId,productId:line.productId,delta:fixed(-scaled(line.baseQuantity.toFixed(4))),type:'SALE',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes});
    if(movement.costAmount!==null)await tx.saleLine.update({where:{id:line.id},data:{costAmount:movement.costAmount}});
   }

@@ -7,7 +7,7 @@ import {DraftScope} from '../../lib/localDraft';
 import ProductForm from './ProductForm';
 
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }), { virtual: true });
-jest.mock('@/lib/quantity', () => ({ formatQuantity: value => String(value ?? '') }), { virtual: true });
+jest.mock('@/lib/quantity', () => jest.requireActual('../../lib/quantity'), { virtual: true });
 jest.mock('@/lib/utils', () => jest.requireActual('../../lib/utils'), { virtual: true });
 jest.mock('@/components/CopyableCode', () => ({ __esModule: true, default: ({ children }) => <span>{children}</span> }), { virtual: true });
 jest.mock('../ui/dialog', () => ({
@@ -196,6 +196,37 @@ test.each(['ar','en'])('compact catalogue keeps prices, additional barcodes and 
  await render(lang,false);
  expect(host.querySelector('thead').textContent).not.toContain(businessCopy[lang].purchasePrice);
  expect(host.querySelector('tbody').textContent).not.toContain('50.00');
+});
+
+test.each([
+ ['20000.0000','11.0000','20000','11'],
+ ['99999999999999.0100','0.0001','99999999999999.01','0.0001'],
+ ['0.0000','1.2300','0','1.23'],
+])('opens the product editor with exact, unpadded prices for %s and %s', async (sellingPrice,purchasePrice,sale,cost) => {
+ const api=jest.fn(async()=>({items:[]}));
+ const product={...milk,revision:2,sellingPrice,purchasePrice};
+ await act(async()=>root.render(<LanguageProvider><ProductForm product={product} cost path="/products" api={api}
+   lang="ar" c={key=>key} close={()=>{}} done={()=>{}}/></LanguageProvider>));
+ const saleInput=host.querySelector('#product-sellingPrice');
+ expect(saleInput.value).toBe(sale);
+ expect(host.querySelector('#product-purchasePrice').value).toBe(cost);
+ await act(async()=>saleInput.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api).toHaveBeenCalledWith('/products/milk',{method:'PATCH',body:expect.objectContaining({
+  revision:2,sellingPrice:sale,purchasePrice:cost,
+ })});
+});
+
+test('restoring an edit draft preserves the price being typed and formats the untouched price', async () => {
+ const context={business:{id:'shop'},membershipId:'owner',permissions:{}};
+ const product={...milk,revision:2};
+ const key='profitendo:entry:v1:'+JSON.stringify(['shop','owner',{},'product:milk:2']);
+ localStorage.setItem(key,JSON.stringify({version:1,values:{form:{...product,barcodes:'',sellingPrice:'9.'}}}));
+ await act(async()=>root.render(<LanguageProvider><DraftScope.Provider value={context}>
+   <ProductForm product={product} cost path="/products" api={async()=>({items:[]})}
+     lang="en" c={key=>key} close={()=>{}} done={()=>{}}/>
+ </DraftScope.Provider></LanguageProvider>));
+ expect(host.querySelector('#product-sellingPrice').value).toBe('9.');
+ expect(host.querySelector('#product-purchasePrice').value).toBe('50');
 });
 
 test('a restored product form reuses its submission key after an unknown response', async () => {

@@ -14,10 +14,15 @@ export function salesRouter(auth:AuthService){
  router.use((req,_res,next)=>{if(!z.uuid().safeParse(bid(req)).success)throw new ApiError(400,'INVALID_ID','Invalid business');next();});
  router.param('id',(_req,_res,next,value)=>{if(!z.uuid().safeParse(value).success)throw new ApiError(400,'INVALID_ID','Invalid sale');next();});
  const page=z.coerce.number().int().min(1).max(10000).default(1);
+ const date=z.iso.date().refine(day=>day>='0001-01-01');
+ const listFilters=z.object({
+  page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED']).optional(),
+  from:date.optional(),to:date.optional(),
+ }).strict().refine(q=>!q.from||!q.to||q.from<=q.to);
  router.use('/loyalty',loyaltyRouter(auth));
  router.get('/my-day',async(req,res)=>{if(Object.keys(req.query).length)throw new ApiError(422,'VALIDATION_ERROR','No filters are accepted');res.json(await mySalesDay(auth,ctx(res),bid(req)));});
  router.get('/products',async(req,res)=>{const q=z.object({locationId:z.uuid(),page,search:z.string().trim().max(128).default(''),barcode:z.string().min(1).max(128).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid search');res.json(await service.products(ctx(res),bid(req),q.data));});
- router.get('/',async(req,res)=>{const q=z.object({page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED']).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');res.json(await service.list(ctx(res),bid(req),q.data));});
+ router.get('/',async(req,res)=>{const q=listFilters.safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');res.json(await service.list(ctx(res),bid(req),q.data));});
  router.get('/:id',async(req,res)=>res.json(await service.read(ctx(res),bid(req),id(req))));
  router.post('/',validateBody(saleSchema),async(req,res)=>res.status(201).json(await service.create(ctx(res),bid(req),req.body)));
  router.patch('/:id',validateBody(salePatch),async(req,res)=>res.json(await service.update(ctx(res),bid(req),id(req),req.body)));

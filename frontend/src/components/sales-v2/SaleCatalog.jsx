@@ -5,6 +5,7 @@ import {useResource} from '../business-v2/useBusinessApi';
 import ProductForm from '../catalogue-v2/ProductForm';
 import {unitLabel} from '../catalogue-v2/units';
 import {currencyFormatter} from '../../lib/currencyFormat';
+import {formatQuantity} from '../../lib/quantity';
 
 export default function SaleCatalog({api,root,path,text,shop,context,c,lang,add,busy,clear}) {
   const ar = lang === 'ar';
@@ -24,7 +25,15 @@ export default function SaleCatalog({api,root,path,text,shop,context,c,lang,add,
   return <>
     {data.items.length ? <ul className="divide-y divide-slate-100">{data.items.map(p=><li key={p.id}>
       <button type="button" disabled={busy||Number(p.available)<=0} onClick={()=>add(p)} className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-lg px-3 py-2 text-start hover:bg-[#047756]/5 focus-visible:ring-2 focus-visible:ring-[#047756] disabled:opacity-60">
-        <span className="min-w-0"><strong className="block break-words">{p.name}</strong><small className="text-slate-500">{unitLabel(p.unit,c)}{Number(p.available)<=0&&(ar?' · نفد المخزون':' · Out of stock')}</small></span>
+        <span className="min-w-0">
+          <strong className="block break-words">{p.name}</strong>
+          <small className="text-slate-500">
+            {!ar && <>{unitLabel(p.unit,c)} · </>}
+            {c('available')}: <bdi className="font-semibold tabular-nums">{formatQuantity(p.available)}</bdi>
+            {ar && <> {unitLabel(p.unit,c)}</>}
+            {Number(p.available)<=0 && (ar?' · نفد المخزون':' · Out of stock')}
+          </small>
+        </span>
         <bdi>{money.format(p.sellingPrice)}</bdi><Plus aria-hidden="true" className="h-4 w-4 text-[#047756]"/>
       </button></li>)}</ul> : <div className="flex min-h-48 flex-col items-center justify-center gap-4 text-center lg:min-h-80">
       <PackageOpen aria-hidden="true" className="h-16 w-16 text-[#047756]" strokeWidth={1.3}/>

@@ -82,6 +82,37 @@ it('quotes idempotently without stock and restricts edits to creator or manager'
  const update={revision:d.revision,lines:[{productId:product,quantity:'3'}]};expect((await write(`/${d.id}`,update,cashier,'patch')).status).toBe(200);expect((await write(`/${d.id}`,update,cashier,'patch')).body.error.code).toBe('REVISION_CONFLICT');
  expect((await write(`/${d.id}/cancel`,{revision:1,confirm:true},owner)).body.status).toBe('CANCELLED');expect(await stock(source)).toBe(before);
 });
+it('filters and paginates invoice dates in the business timezone together with status and location access',async()=>{
+ const template=await db.sale.findUniqueOrThrow({where:{id:(await draft()).id}});
+ const original=await db.business.findUniqueOrThrow({where:{id:business},select:{timezone:true}});
+ const localDay='2025-03-09'; // New York switches to daylight saving time on this day.
+ const start=new Date('2025-03-09T05:00:00.000Z'),end=new Date('2025-03-10T04:00:00.000Z');
+ function sale(at:Date, locationId=source){
+  return {...template,id:randomUUID(),reference:randomUUID(),clientKey:randomUUID(),locationId,createdAt:at};
+ }
+ const before=sale(new Date(+start-1)),after=sale(end),last=sale(new Date(+end-1));
+ const completed={...sale(before.createdAt),status:'COMPLETED',completedAt:start,completedBy:owner.user.id,checkoutKey:randomUUID(),checkoutHash:'test'};
+ const completedLater={...completed,id:randomUUID(),reference:randomUUID(),clientKey:randomUUID(),checkoutKey:randomUUID(),createdAt:start,completedAt:end};
+ await db.sale.createMany({data:[before,after,last,completed,completedLater,sale(start,destination),...Array.from({length:25},()=>sale(start))]});
+ await db.business.update({where:{id:business},data:{timezone:'America/New_York'}});
+ try{
+  const range='?from='+localDay+'&to='+localDay;
+  const page=await get(range+'&status=DRAFT',cashier);
+  expect(page.status,page.text).toBe(200);
+  expect(page.body.total).toBe(26);
+  expect(page.body.items).toHaveLength(25);
+  expect(page.body.items[0].id).toBe(last.id);
+  expect((await get(range+'&status=DRAFT&page=2',cashier)).body.items).toHaveLength(1);
+  expect((await get(range+'&status=COMPLETED',cashier)).body.items.map((row:{id:string})=>row.id)).toEqual([completed.id]);
+  expect((await get(range,cashier)).body.total).toBe(27);
+  expect((await get('?to='+localDay+'&status=DRAFT',cashier)).body.total).toBe(27);
+  expect((await get('?from=2025-03-10&status=COMPLETED',cashier)).body.items.map((row:{id:string})=>row.id)).toContain(completedLater.id);
+  expect((await get(range+'&locationId='+destination,cashier)).status).toBe(404);
+  for(const invalid of ['?from=2025-02-30','?to=0000-01-01','?from=2025-03-10&to=2025-03-08']){
+   expect((await get(invalid)).status).toBe(422);
+  }
+ }finally{await db.business.update({where:{id:business},data:original});}
+});
 it('commits mixed pack/base quantities, cash change and exactly one payment on replay',async()=>{
  const p=await funded('30'),pack=await db.productPack.create({data:{businessId:business,productId:p,name:'Six pack',baseQuantity:'6'}});
  const d=await draft({lines:[{productId:p,packId:pack.id,quantity:'2'},{productId:p,quantity:'1.5'}]});expect(d.total).toBe('162');
@@ -100,6 +131,47 @@ it('rounds server line totals exactly and accepts currency precision only',async
  expect((await checkout(d,checkoutBody(d,{payment:{method:'CASH',received:'1.001'}}))).body.error.code).toBe('MONEY_PRECISION');
  expect((await checkout(d,checkoutBody(d,{expectedTotal:'0.99'}))).body.error.code).toBe('TOTAL_CHANGED');
  expect((await checkout(d)).status).toBe(200);
+});
+it('keeps the negotiated base-unit price through repricing, pack checkout and receipt replay',async()=>{
+ const productId=await funded('20');
+ const pack=await db.productPack.create({data:{businessId:business,productId,name:'Pair',baseQuantity:'2'}});
+ const line={productId,packId:pack.id,quantity:'2',unitPriceOverride:'10.25'};
+ const sale=await draft({lines:[line]});
+ expect(sale.lines[0]).toMatchObject({catalogueUnitPrice:'12',unitPrice:'10.25',gross:'41',total:'41'});
+ await db.product.update({where:{id:productId},data:{sellingPrice:'13'}});
+ expect((await checkout(sale)).body.error.code).toBe('PRICE_CHANGED');
+ const edited=await write('/'+sale.id,{revision:sale.revision,lines:[{...line,quantity:'3',discountPercent:'10',discountReason:'Loyal customer'}]},owner,'patch');
+ expect(edited.status,edited.text).toBe(200);
+ expect(edited.body).toMatchObject({subtotal:'61.5',discount:'6.15',total:'55.35'});
+ expect(edited.body.lines[0]).toMatchObject({catalogueUnitPrice:'13',unitPrice:'10.25',baseQuantity:'6'});
+ const payment=checkoutBody(edited.body);
+ for(let attempt=0;attempt<2;attempt++) {
+  const paid=await checkout(edited.body,payment);
+  expect(paid.status,paid.text).toBe(200);
+  expect(paid.body.payment.amount).toBe('55.35');
+ }
+ expect(await stock(source,productId)).toBe('14.0000');
+ expect((await db.product.findUniqueOrThrow({where:{id:productId}})).sellingPrice.toString()).toBe('13');
+ expect((await get('/'+sale.id)).body.lines[0].unitPrice).toBe('10.25');
+});
+it('lets a cashier price a zero-priced item and enforces discount access for negotiated reductions',async()=>{
+ const productId=await funded('4');
+ await db.product.update({where:{id:productId},data:{sellingPrice:'0'}});
+ const priced=await draft({lines:[{productId,quantity:'2',unitPriceOverride:'5.125'}]},cashier);
+ expect(priced.lines[0]).toMatchObject({catalogueUnitPrice:'0',unitPrice:'5.125',gross:'10.25'});
+ expect((await checkout(priced,checkoutBody(priced),cashier)).status).toBe(200);
+ const lines=[{productId:product,quantity:'1',unitPriceOverride:'0'}];
+ expect((await write('',body({lines}),cashier)).status).toBe(403);
+ const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:cashier.user.id}}});
+ await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'sales.discount':true}}});
+ let reduced;
+ try { reduced=await draft({lines},cashier); }
+ finally { await db.membership.update({where:{id:member.id},data:{permissionOverrides:{}}}); }
+ expect((await checkout(reduced,checkoutBody(reduced),cashier)).status).toBe(403);
+ expect(reduced.total).toBe('0');
+ for(const unitPriceOverride of ['-1','1.00001','1e3','']){
+  expect((await write('',body({lines:[{productId:product,quantity:'1',unitPriceOverride}]}))).status).toBe(422);
+ }
 });
 it('requires sufficient payment and a reference for manually recorded card/transfer payments',async()=>{
  const d=await draft();for(const payment of [{method:'CASH',received:'1'},{method:'CARD',received:d.total},{method:'TRANSFER',received:'100',reference:'Bank 123'}])expect((await checkout(d,checkoutBody(d,{payment}))).body.error.code).toBe('PAYMENT_INVALID');

@@ -61,7 +61,7 @@ test.each(['ar','en'])('shows document values and replaces the count with purcha
   renderPurchases({lang, context: {business: {id: 'b'}, permissions: {'catalogue.cost': true}}});
   const c = businessCopy[lang];
   expect([...host.querySelectorAll('th')].map(th => th.textContent)).toContain(c.purchaseValue);
-  expect([...host.querySelectorAll('tbody tr td:nth-child(4)')].map(td => td.textContent)).toEqual(['0.00 USD', '—']);
+  expect([...host.querySelectorAll('tbody tr td:nth-child(4)')].map(td => td.textContent)).toEqual(['0.00 $', '—']);
   expect(host.textContent).toContain(c.totalPurchaseValue);
   expect(host.textContent).toContain('1234.50 USD');
   expect(host.textContent).toContain('2.4224 AED');
