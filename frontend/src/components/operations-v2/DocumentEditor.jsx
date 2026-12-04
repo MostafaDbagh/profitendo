@@ -20,12 +20,16 @@ import SupplierSearch from './SupplierSearch';
 import './receipt-line.css';
 const scaled=v=>{const [w,f='']=v.split('.');return BigInt(w)*10000n+BigInt(f.padEnd(4,'0'));};
 const fixed=n=>`${n/10000n}.${String(n%10000n).padStart(4,'0')}`;
+const amountPattern=/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
+function formatUnitCost(value) {
+ return amountPattern.test(value) ? formatQuantity(value) : value ?? '';
+}
 export default function DocumentEditor({context,api,c,lang,kind,document:doc,seed,close,done,embedded=false,onBusyChange}){
  const formId=useId(),productSearchRef=useRef(null);
  const cost=context.permissions['catalogue.cost'],root=`/businesses/${context.business.id}`,source=doc||seed;
  const [clientKey,setClientKey]=useState(()=>crypto.randomUUID()),[location,setLocation]=useState(source?.locationId?{id:source.locationId,name:source.locationName}:null),[supplier,setSupplier]=useState(source?.supplierId?{id:source.supplierId,name:source.supplierName}:null);
  const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
- const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:l.unitCost??''})).filter(l=>scaled(l.quantity)>0n)||[]);
+ const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
  const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [addingSupplier,setAddingSupplier]=useState(false);
  const [importing,setImporting]=useState(false);
@@ -35,11 +39,19 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [focusProduct,setFocusProduct]=useState('');
  const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
- const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,date,reference,notes,lines,scan},saved=>{setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setLines(saved.lines.map(l=>({...l,quantity:formatQuantity(l.quantity)})));setScan(saved.scan);});
+ const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,date,reference,notes,lines,scan},saved=>{
+  setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);
+  setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setScan(saved.scan);
+  setLines(saved.lines.map(line=>({
+   ...line,quantity:formatQuantity(line.quantity),
+   // Older drafts may contain a padded database cost. Keep shorter edits such as "0.00" editable.
+   unitCost:/\.\d{4}$/.test(line.unitCost)?formatUnitCost(line.unitCost):(line.unitCost??''),
+  })));
+ });
  function add(product){
   setError('');setNotice('lineAdded');
   setLines(old=>{if(old.some(line=>line.productId===product.id))return old;
-   return [...old,{productId:product.id,name:product.name,sku:product.sku,unit:product.unit,quantity:'1',unitCost:product.purchasePrice||''}];});
+   return [...old,{productId:product.id,name:product.name,sku:product.sku,unit:product.unit,quantity:'1',unitCost:formatUnitCost(product.purchasePrice)}];});
   setFocusProduct(product.id);
  }
  function addPlannedProduct(item, product) {
@@ -51,7 +63,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   setLines(current => [...current, {
    productId: product.id, plannedItemId: item.id, name: product.name, sku: product.sku, unit: product.unit,
    quantity: formatQuantity(fixed(scaled(item.quantity) - scaled(item.receivedQuantity))),
-   unitCost: product.purchasePrice ?? '',
+   unitCost: formatUnitCost(product.purchasePrice),
   }]);
   setFocusProduct(product.id);
  }
@@ -68,6 +80,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   }}finally{scanLock.current=false;setScanning(false);}
  }
  function edit(index,key,value){setLines(old=>old.map((l,i)=>i===index?{...l,[key]:value}:l));}
+ function importLines(items) {
+  setLines(previous=>[
+   ...previous,
+   ...items.filter(item=>!previous.some(line=>line.productId===item.productId))
+    .map(item=>({...item,unitCost:formatUnitCost(item.unitCost)})),
+  ]);
+ }
  async function save(e){e.preventDefault();if(busy||scanning||importing)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
   try{const common={documentDate:date,supplierReference:reference,notes,lines:lines.map(l=>({productId:l.productId,quantity:l.quantity,...(l.plannedItemId?{plannedItemId:l.plannedItemId}:{}),...(cost?{unitCost:l.unitCost}:{} )}))};
    const result=await api(doc?`${root}/operations/purchases/${doc.id}`:`${root}/operations/purchases`,{method:doc?'PATCH':'POST',body:doc?{...common,revision:doc.revision}:{...common,clientKey,kind,locationId:location?.id,supplierId:supplier?.id,...(seed?{orderId:seed.id}:{})}});
@@ -89,7 +108,6 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   const received=new Set(items.map(item=>item.productId));
   setLines(previous=>previous.filter(item=>!received.has(item.productId)));
  }
- const amountPattern=/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/;
  const lineTotal=line=>{
   if(!amountPattern.test(line.quantity)||!amountPattern.test(line.unitCost))return '—';
   const value=scaled(line.quantity)*scaled(line.unitCost);
@@ -127,7 +145,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   {!embedded&&<PageHeader title={c(kind==='ORDER'?'newOrder':'newReceipt')}/>}
   {navigationAction}
  </header>}
- {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={items=>setLines(previous=>[...previous,...items.filter(item=>!previous.some(line=>line.productId===item.productId))])}/>}
+ {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
  <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,12fr)_minmax(0,7fr)]">
  <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:order-last lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
@@ -170,7 +188,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  {notice&&<p role="status" className="text-sm text-emerald-700">{c(notice)}</p>}<LocalDraftNotice {...{draft,lang}} busy={busy||importing}/><Feedback {...{error,c}}/>
  <form id={formId} onSubmit={save} className="space-y-5">
  {lines.length>0&&<p className="text-xs text-slate-500">{c('quantitiesBase')} · {context.business.baseCurrency}</p>}
- {lines.length>0?<ul className="receipt-items space-y-3">
+ {lines.length>0?<ul className="space-y-3">
   {lines.map((line,index)=><li key={line.productId} data-cost={cost?'visible':'hidden'} className="receipt-line grid items-start gap-x-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
    <div className="receipt-line-product min-w-0">
     <h4 className="break-words font-semibold">{line.name}</h4>
@@ -184,8 +202,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
      onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(scannedProduct.current===line.productId)productSearchRef.current?.focus();else if(cost)document.getElementById(`line-cost-${index}`)?.focus();}}}/>
    </div>
    {cost&&<>
-    <Field wrapperClassName="receipt-line-field [grid-area:cost]" id={`line-cost-${index}`} label={c('unitCost')} placeholder={c('costPlaceholder')} dir="ltr" inputMode="decimal"
-     pattern={validNumber} required value={line.unitCost} disabled={busy||importing} onChange={e=>edit(index,'unitCost',e.target.value)}/>
+    <Field wrapperClassName="receipt-line-field [grid-area:cost]" id={`line-cost-${index}`} {...selectInputOnFocus} label={c('unitCost')} placeholder={c('costPlaceholder')} dir="ltr" inputMode="decimal"
+     pattern={validNumber} required value={line.unitCost} disabled={busy||importing} onChange={e=>edit(index,'unitCost',e.target.value)}
+     onBlur={event=>{
+      selectInputOnFocus.onBlur(event);
+      const value=event.currentTarget.value,formatted=formatUnitCost(value);
+      if(formatted!==value)edit(index,'unitCost',formatted);
+     }}/>
     <div className="receipt-line-total min-w-0 text-sm">
      <p className="text-slate-500">{c('total')}</p>
      <p className="flex min-h-[var(--page-control-height)] items-center break-all font-bold tabular-nums"><bdi dir="ltr">{lineTotal(line)} {context.business.baseCurrency}</bdi></p>

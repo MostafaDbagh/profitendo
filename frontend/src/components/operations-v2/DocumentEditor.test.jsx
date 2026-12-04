@@ -5,7 +5,7 @@ import DocumentEditor from './DocumentEditor';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {operationsCopy} from './copy';
 import {businessCopy} from '../business-v2/copy';
-jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
+jest.mock('@/lib/quantity',()=>jest.requireActual('../../lib/quantity'),{virtual:true});
 jest.mock('@/lib/utils',()=>jest.requireActual('../../lib/utils'),{virtual:true});
 jest.mock('@/components/CopyableCode',()=>({__esModule:true,default:({children})=><span>{children}</span>}),{virtual:true});
 jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
@@ -62,6 +62,26 @@ test('quantity can be cleared and replaced; Enter moves to cost without opening 
  act(()=>{quantity.focus();fill(quantity,'');});expect(quantity.value).toBe('');expect(quantity.validity.valueMissing).toBe(true);
  act(()=>{fill(quantity,'12');quantity.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
  expect(quantity.value).toBe('12');expect(document.activeElement.id).toBe('line-cost-0');expect(host.querySelector('#receipt-scan').closest('details')).toBeNull();
+});
+test.each(['en','ar'])('edits a prefilled receipt cost without padding or losing precision (%s)',async lang=>{
+ const padded={...doc,lines:[{...product,unitCost:'11.0000'}]};
+ await render(lang,{}, {document:padded});
+ const cost=host.querySelector('#line-cost-0');
+ expect(cost.value).toBe('11');
+ act(()=>cost.focus());
+ expect([cost.selectionStart,cost.selectionEnd]).toEqual([0,2]);
+ act(()=>fill(cost,''));
+ expect(cost.validity.valueMissing).toBe(true);
+ act(()=>fill(cost,'8.'));
+ expect(cost.value).toBe('8.');
+ act(()=>fill(cost,'8.7500'));
+ expect(cost.value).toBe('8.7500');
+ act(()=>cost.blur());
+ expect(cost.value).toBe('8.75');
+ act(()=>{cost.focus();fill(cost,'99999999999999.9999');cost.blur();});
+ expect(cost.value).toBe('99999999999999.9999');
+ await act(async()=>cost.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.mock.calls.at(-1)[1].body.lines[0].unitCost).toBe('99999999999999.9999');
 });
 test('scanner still adds products and transfers focus to their quantity',async()=>{
  api.mockResolvedValue({product});await render();const scanner=host.querySelector('#receipt-scan');
