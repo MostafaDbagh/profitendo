@@ -14,7 +14,7 @@ import AdjustmentDetail from './AdjustmentDetail';
 
 export function returnCopy(c,lang){
  const ar=lang==='ar';
- const labels={chooseSource:ar?'اختر فاتورة البيع الأصلية':'Choose the original sale',chooseSourceHint:ar?'اختر الفاتورة التي تحتوي على المنتجات التي يعيدها الزبون.':'Choose the sale containing the items the customer is returning.',returnCredit:ar?'مبلغ الإرجاع':'Return amount',stockChange:ar?'التغيير في المخزون القابل للبيع':'Change in sellable stock',RESTOCK:ar?'سليم — يعود للمخزون':'Sellable — put back in stock',DAMAGED:ar?'تالف — لا يعود للمخزون':'Damaged — keep out of stock',approveRecord:ar?'تأكيد الإرجاع':'Confirm return',approveRecordHint:ar?'سيُحدّث المخزون ويُسجّل المبلغ المستحق للزبون. دفع المال للزبون يُسجّل بشكل منفصل.':'This updates stock and records the amount owed to the customer. Record the actual refund separately.'};
+ const labels={chooseSource:ar?'اختر فاتورة البيع الأصلية':'Choose the original sale',chooseSourceHint:ar?'اختر الفاتورة التي تحتوي على المنتجات التي يعيدها الزبون.':'Choose the sale containing the items the customer is returning.',returnCredit:ar?'مبلغ الإرجاع':'Return amount',stockChange:ar?'التغيير في المخزون القابل للبيع':'Change in sellable stock',RESTOCK:ar?'سليم — يعود للمخزون':'Sellable — put back in stock',DAMAGED:ar?'تالف — لا يعود للمخزون':'Damaged — keep out of stock',approveRecord:ar?'تأكيد الإرجاع':'Confirm return',approveRecordHint:ar?'عند التأكيد، يُحدَّث المخزون ويُخصم مرتجع الفاتورة النقدية من صندوق المتجر.':'Confirming updates stock. For a cash sale, the refund is deducted from this store’s drawer.'};
  return key=>labels[key]||c(key);
 }
 export function OriginalSaleReceipt({api,root,saleId,c,lang}){
@@ -36,7 +36,7 @@ export default function CustomerReturn({context,api,c:parentCopy,lang,close,init
  if(doc)return <AdjustmentDetail {...{doc,api,c,lang,close}} done={setDoc}>
   {doc.status==='COMPLETED'?<OriginalSaleReceipt {...{api,root,c,lang}} saleId={sale.id}/>:invoice&&<div className={panelClass}><Receipt {...{c,lang}} doc={invoice}/></div>}
  </AdjustmentDetail>;
- return <PageLayout as="div" className="mx-auto w-full max-w-3xl">
+ return <PageLayout as="div" className={embedded?'w-full':'mx-auto w-full max-w-3xl'}>
   <PageHeader title={embedded?originalTitle:fullReturn?(ar?'إلغاء الفاتورة':'Cancel invoice'):(ar?'إرجاع منتجات من الزبون':'Customer return')} accessory={<>
    {!initialSale&&<button type="button" className={buttonClass} disabled={busy} onClick={e=>setPicker(e.currentTarget)}>{sale?(ar?'اختيار فاتورة أخرى':'Choose another sale'):c('chooseSource')}</button>}
    {!embedded&&<button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('back')}</button>}

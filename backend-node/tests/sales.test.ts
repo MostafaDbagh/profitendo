@@ -96,20 +96,25 @@ it('filters and paginates invoice dates in the business timezone together with s
  const before=sale(new Date(+start-1)),after=sale(end),last=sale(new Date(+end-1));
  const completed={...sale(before.createdAt),status:'COMPLETED',completedAt:start,completedBy:owner.user.id,checkoutKey:randomUUID(),checkoutHash:'test'};
  const completedLater={...completed,id:randomUUID(),reference:randomUUID(),clientKey:randomUUID(),checkoutKey:randomUUID(),createdAt:start,completedAt:end};
- await db.sale.createMany({data:[before,after,last,completed,completedLater,sale(start,destination),...Array.from({length:25},()=>sale(start))]});
+ const branchSale={...completed,id:randomUUID(),reference:randomUUID(),clientKey:randomUUID(),checkoutKey:randomUUID(),locationId:destination,currency:'KWD',currencyDigits:3};
+ await db.sale.createMany({data:[before,after,last,completed,completedLater,branchSale,sale(start,destination),...Array.from({length:25},()=>sale(start))]});
  await db.business.update({where:{id:business},data:{timezone:'America/New_York'}});
  try{
   const range='?from='+localDay+'&to='+localDay;
   const page=await get(range+'&status=DRAFT',cashier);
   expect(page.status,page.text).toBe(200);
   expect(page.body.total).toBe(26);
+  expect(page.body.salesTotals).toEqual([{currency:'USD',currencyDigits:2,value:'0'}]);
   expect(page.body.items).toHaveLength(25);
   expect(page.body.items[0].id).toBe(last.id);
   expect((await get(range+'&status=DRAFT&page=2',cashier)).body.items).toHaveLength(1);
   const paidPage=await get(range+'&status=COMPLETED',cashier);
   expect(paidPage.body.items).toHaveLength(1);
   expect(paidPage.body.items[0]).toMatchObject({id:completed.id,completedAt:start.toISOString(),createdAt:before.createdAt.toISOString()});
-  expect((await get(range,cashier)).body.total).toBe(27);
+  const cashierTotals=[{currency:completed.currency,currencyDigits:completed.currencyDigits,value:completed.total.toFixed()}];
+  expect((await get(range,cashier)).body).toMatchObject({total:27,salesTotals:cashierTotals});
+  expect((await get(range+'&page=2',cashier)).body.salesTotals).toEqual(cashierTotals);
+  expect((await get(range,owner)).body.salesTotals).toEqual([{currency:'KWD',currencyDigits:3,value:branchSale.total.toFixed()},...cashierTotals]);
   expect((await get('?to='+localDay+'&status=DRAFT',cashier)).body.total).toBe(27);
   expect((await get('?from=2025-03-10&status=COMPLETED',cashier)).body.items.map((row:{id:string})=>row.id)).toContain(completedLater.id);
   expect((await get(range+'&locationId='+destination,cashier)).status).toBe(404);

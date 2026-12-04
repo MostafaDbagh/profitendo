@@ -1,4 +1,5 @@
 import {businessDateRange} from '../businesses/date-range.js';
+import {lockCash} from '../finance/cash.js';
 import {reverseReturnedVisit} from '../loyalty/service.js';
 import {originalLayers,sliceCosts,sliceCostAmount,type CostSlice} from '../operations/fifo.js';
 import {randomUUID} from 'node:crypto';
@@ -102,7 +103,21 @@ export class WorkflowService{
     }
     await tx.adjustmentLine.update({where:{id:l.id},data:{amount,tax,costAmount}});total+=scaled(amount);
    }
-   await tx.adjustment.update({where:{id},data:{total:checked(total),status:'COMPLETED',revision:{increment:1},completedBy:ctx.user.id,completedName:ctx.user.name,completedAt:new Date()}});
+   let completedAt=new Date();
+   if(d.kind==='CUSTOMER_RETURN'&&d.sourceId&&total>0n){
+    const payment=await tx.salePayment.findUnique({where:{businessId_saleId:{businessId:bid,saleId:d.sourceId}},select:{method:true}});
+    if(payment?.method==='CASH'){
+     if(d.currency!==a.business.baseCurrency)fail('PAYMENT_CURRENCY_MISMATCH');
+     completedAt=(await lockCash(tx,bid,d.locationId,a.business.timezone)).at;
+     const refund=await tx.moneyEntry.create({data:{
+      businessId:bid,locationId:d.locationId,sourceId:id,kind:'CUSTOMER_REFUND',method:'CASH',
+      amount:checked(total),currency:d.currency,reference:d.sourceReference,reason:d.reason,
+      clientKey:randomUUID(),requestHash:hash({cashReturn:id}),actorId:ctx.user.id,actorName:ctx.user.name,createdAt:completedAt,
+     }});
+     await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'payment.recorded',targetId:refund.id,changes:{kind:'CUSTOMER_REFUND',returnId:id}}});
+    }
+   }
+   await tx.adjustment.update({where:{id},data:{total:checked(total),status:'COMPLETED',revision:{increment:1},completedBy:ctx.user.id,completedName:ctx.user.name,completedAt}});
    if(d.kind==='CUSTOMER_RETURN'&&d.sourceId)await reverseReturnedVisit(tx,bid,d.sourceId);
   }else await tx.adjustment.update({where:{id},data:{status:'CANCELLED',revision:{increment:1}}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:`adjustment.${input.action}`,targetId:id,changes:{kind:d.kind}}});return present(await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);

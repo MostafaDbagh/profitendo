@@ -211,7 +211,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
      }}/>
     <div className="receipt-line-total min-w-0 text-sm">
      <p className="text-slate-500">{c('total')}</p>
-     <p className="flex min-h-[var(--page-control-height)] items-center break-all font-bold tabular-nums"><bdi dir="ltr">{lineTotal(line)} {context.business.baseCurrency}</bdi></p>
+     <p className="flex min-h-[var(--page-control-height)] items-center font-bold tabular-nums [overflow-wrap:anywhere]"><bdi dir="ltr">{lineTotal(line)} {context.business.baseCurrency}</bdi></p>
     </div>
    </>}
    <button type="button" className="[grid-area:remove] inline-flex size-[var(--page-control-height)] items-center justify-center justify-self-end self-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50"

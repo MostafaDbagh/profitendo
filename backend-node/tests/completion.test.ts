@@ -359,10 +359,40 @@ it('treasury: cash sales contribute sale value after giving change, not cash ten
  const paid=await api(`/sales/${sale.body.id}/checkout`,{clientKey:randomUUID(),revision:0,expectedTotal:'24.00',payment:{method:'CASH',received:'50'},confirm:true});expect(paid.status,paid.text).toBe(200);
  expect((await db.salePayment.findUniqueOrThrow({where:{businessId_saleId:{businessId:business,saleId:sale.body.id}}})).change.toFixed(2)).toBe('26.00');
  expect((await get(`/cash?locationId=${locationId}&day=${await treasuryDay()}`)).body).toMatchObject({inflow:'24.0000',outflow:'0.0000'});
- const line=paid.body.lines[0],returned=await adjustment('CUSTOMER_RETURN',[{productId:p,sourceLineId:line.id,quantity:'1'}],{locationId,sourceId:sale.body.id});expect((await approve(returned)).status).toBe(200);
- expect((await pay('CUSTOMER_REFUND','12',{locationId,sourceId:returned.id,method:'CASH'})).status).toBe(201);
+ const line=paid.body.lines[0],returned=await adjustment('CUSTOMER_RETURN',[{productId:p,sourceLineId:line.id,quantity:'1'}],{locationId,sourceId:sale.body.id});
+ const approvals=await Promise.all([approve(returned),approve(returned)]);
+ expect(approvals.map(r=>r.status)).toEqual([200,200]);
+ const entries=await db.moneyEntry.findMany({where:{businessId:business,locationId,sourceId:returned.id}});
+ expect(entries).toHaveLength(1);
+ expect(entries[0]).toMatchObject({kind:'CUSTOMER_REFUND',method:'CASH',createdAt:new Date(approvals[0]!.body.completedAt)});
+ expect((await get('/balances/'+returned.id+'?kind=CUSTOMER')).body.outstanding).toBe('0.0000');
+ expect((await pay('CUSTOMER_REFUND','12',{locationId,sourceId:returned.id,method:'CASH'})).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');
  expect((await get(`/cash?locationId=${locationId}&day=${await treasuryDay()}`)).body).toMatchObject({inflow:'24.0000',outflow:'12.0000'});
+ const another=await adjustment('CUSTOMER_RETURN',[{productId:p,sourceLineId:line.id,quantity:'1'}],{locationId,sourceId:sale.body.id});
+ const day=await treasuryDay();
+ expect((await write('/cash',{locationId,day,opening:'0',counted:'12',expected:'12',confirm:true})).status).toBe(200);
+ const stockBefore=await stock(locationId,p);
+ expect((await approve(another)).body.error.code).toBe('CASH_DAY_CLOSED');
+ expect((await get('/adjustments/'+another.id)).body.status).toBe('DRAFT');
+ expect(await db.moneyEntry.count({where:{businessId:business,sourceId:another.id}})).toBe(0);
+ expect(await stock(locationId,p)).toBe(stockBefore);
 
+});
+it('fully returning a 20,000 cash sale brings the open drawer back to zero',async()=>{
+ const locationId=await treasuryLocation(),day=await treasuryDay(),p=await funded();
+ await auth.transaction(tx=>postStock(tx,{businessId:business,locationId,productId:p,delta:'2',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'Cash return stock',actorId:owner.user.id,notes:''}));
+ await db.product.update({where:{id:p},data:{sellingPrice:'10000'}});
+ const draft=await api('/sales',{clientKey:randomUUID(),locationId,lines:[{productId:p,quantity:'2'}]});
+ const paid=await api('/sales/'+draft.body.id+'/checkout',{clientKey:randomUUID(),revision:0,expectedTotal:'20000',payment:{method:'CASH',received:'20000'},confirm:true});
+ expect(paid.status,paid.text).toBe(200);
+ const lines=[{productId:p,sourceLineId:paid.body.lines[0].id,quantity:'1'}],sourceDoc={locationId,sourceId:paid.body.id};
+ const first=await adjustment('CUSTOMER_RETURN',lines,sourceDoc);
+ const second=await adjustment('CUSTOMER_RETURN',lines,sourceDoc);
+ expect((await approve(first)).status).toBe(200);
+ expect((await approve(second)).status).toBe(200);
+ const cash=await get('/cash?locationId='+locationId+'&day='+day);
+ expect(cash.body).toMatchObject({inflow:'20000.0000',outflow:'20000.0000',breakdown:{sales:'20000.0000',refunds:'20000.0000'}});
+ expect((await write('/cash',{locationId,day,opening:'0',counted:'0',expected:'0',confirm:true})).body.variance).toBe('0');
 });
 it('treasury: closing rejects stale totals and future dates; concurrent closing is repeat-safe',async()=>{
  const locationId=await treasuryLocation(),day=await treasuryDay(),input={locationId,day,opening:'20',counted:'20',expected:'20',confirm:true};
@@ -551,8 +581,8 @@ it('one owner account enables cashier mode, sells, returns stock and closes its 
  const {businessDay}=await import('../src/finance/cash.js');
  const b=await db.business.findUniqueOrThrow({where:{id:business}}),day=businessDay(new Date(),b.timezone);
  const cash=await get(`/cash?locationId=${location.id}&day=${day}`,person);
- expect(cash.status,cash.text).toBe(200);expect(cash.body.inflow).toBe('24.0000');
- const close=await write('/cash',{locationId:location.id,day,opening:'0',counted:'24',expected:'24',reason:'Owner counted drawer',confirm:true},person);
+ expect(cash.status,cash.text).toBe(200);expect(cash.body).toMatchObject({inflow:'24.0000',outflow:'12.0000'});
+ const close=await write('/cash',{locationId:location.id,day,opening:'0',counted:'12',expected:'12',reason:'Owner counted drawer',confirm:true},person);
  expect(close.status,close.text).toBe(200);expect(close.body.variance).toBe('0');
  expect((await get(`/reports?from=${day}&to=${day}&locationId=${location.id}`,person)).status).toBe(200);
  expect((await preference(false)).status).toBe(200);

@@ -296,11 +296,16 @@ test('sales default to the business day and filter every page by both dates and 
   jest.setSystemTime(new Date('2026-12-04T21:00:00Z'));
   const context={business:{id:'b',timezone:'Asia/Dubai'},permissions:{}};
   const row={id:'s',reference:'SALE-42',currency:'USD',total:'10',status:'COMPLETED',createdAt:'2026-12-03T18:00:00Z',completedAt:'2026-12-04T20:15:00Z'};
-  api.mockImplementation(async path=>({items:[row],page:Number(new URL(path,'https://example.test').searchParams.get('page')),pageSize:25,total:51}));
+  api.mockImplementation(async path=>{
+   const query=new URL(path,'https://example.test').searchParams;
+   return {items:[row],page:Number(query.get('page')),pageSize:25,total:51,salesTotals:[{currency:'USD',currencyDigits:2,value:query.get('invoiceStatus')==='DRAFT'?'0':'510'}]};
+  });
   await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} c={key=>key} lang="en"/></LanguageProvider>));
   const from=host.querySelector('#sales-from'),to=host.querySelector('#sales-to'),status=host.querySelector('#sales-status');
   const lastPath=()=>api.mock.calls.at(-1)[0];
   expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-05&to=2026-12-05');
+  const headerAmount=()=>host.querySelector('header bdi')?.textContent;
+  expect(headerAmount()).toBe('$510.00');
   expect(from.value).toBe('2026-12-05');
   expect(to.value).toBe(from.value);
   expect(host.querySelector('time').textContent).toBe(to.value);
@@ -314,10 +319,12 @@ test('sales default to the business day and filter every page by both dates and 
   await act(async()=>{status.value='DRAFT';status.dispatchEvent(new Event('change',{bubbles:true}));});
   await act(async()=>next());
   expect(lastPath()).toBe('/businesses/b/sales?page=2&from=2026-12-01&to=2026-12-03&invoiceStatus=DRAFT');
+  expect(headerAmount()).toBe('$0.00');
   const requestCount=api.mock.calls.length;
   await act(async()=>fill(to,'2026-11-30'));
   expect(api.mock.calls).toHaveLength(requestCount);
   expect(host.querySelector('#sales-date-error')).not.toBeNull();
+  expect(headerAmount()).toBeUndefined();
   expect(host.querySelector('tbody tr time')).toBeNull();
   await act(async()=>fill(to,''));
   expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-01&invoiceStatus=DRAFT');

@@ -118,7 +118,18 @@ export class SalesService{
    }
    const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true}});
    const items=rows.map(({actorId,returnState,...row})=>({...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
-   return {items,page:q.page,pageSize:25,total:await tx.sale.count({where})};
+   const totals=await tx.sale.groupBy({
+    by:['currency'],where:{AND:[where,{status:'COMPLETED'}]},orderBy:{currency:'asc'},
+    _sum:{total:true},_max:{currencyDigits:true},
+   });
+   const salesTotals=totals.map(row=>({
+    currency:row.currency,currencyDigits:row._max.currencyDigits??currencyDigits(row.currency),value:row._sum.total?.toFixed()??'0',
+   }));
+   if(!salesTotals.length){
+    const currency=access.business.baseCurrency;
+    salesTotals.push({currency,currencyDigits:currencyDigits(currency),value:'0'});
+   }
+   return {items,page:q.page,pageSize:25,total:await tx.sale.count({where}),salesTotals};
   });
  }
  async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{const {doc,access}=await this.document(tx,ctx,bid,id);return present(doc,access);});}
