@@ -22,6 +22,7 @@ const scale=v=>{const [a,b='']=v.split('.');return BigInt(a||0)*10000n+BigInt(b.
 const plusOne=v=>{const n=scale(v)+10000n;return `${n/10000n}.${String(n%10000n).padStart(4,'0')}`;};
 export default function Editor({context,api,c,lang,doc,done,close}){
  const [linked,setLinked]=useState(doc?.customerId??null);
+ const [productsOpen,setProductsOpen]=useState(true);
  const root=`/businesses/${context.business.id}`;
  const path=`${root}/sales`,[requestedShop,setShop]=useState(null),[rows,setRows]=useState(doc?.lines.map(l=>percentageRow({...l,quantity:formatQuantity(l.quantity),key:crypto.randomUUID(),packs:[...(l.availablePacks??[]),...(l.packId&&!l.availablePacks?.some(p=>p.id===l.packId)?[{id:l.packId,name:l.packName,baseQuantity:l.factor}]:[])]}))||[]),[customer,setCustomer]=useState(doc?.customerName||''),[customerPhone,setCustomerPhone]=useState(doc?.customerPhone||''),[notes,setNotes]=useState(doc?.notes||''),[barcode,setBarcode]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[pending,setPending]=useState(0);
  const shops=useLocationOptions(api,doc?null:`${root}/locations?state=active`);
@@ -101,9 +102,17 @@ export default function Editor({context,api,c,lang,doc,done,close}){
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}
    {shopUnavailable&&rows.length>0&&<p role="status" className="text-sm text-slate-600">{lang==='ar'?'لم يعد موقع المسودة متاحًا. أزل أصنافها لاختيار موقع آخر.':'The draft location is no longer available. Remove its items to choose another location.'}</p>}
- <div className="grid items-start gap-4 lg:grid-cols-2"><section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
- <div className="space-y-3 p-4 sm:p-5">
-  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</div>
+ <div className={`grid grid-cols-1 items-start gap-4 ${productsOpen?'lg:grid-cols-2':''}`}>
+ <section aria-labelledby="sale-products-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+  <div className="flex items-center justify-between gap-3">
+   <h2 id="sale-products-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</h2>
+   <button type="button" aria-expanded={productsOpen} aria-controls="sale-products-panel" onClick={()=>setProductsOpen(open=>!open)}
+    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
+    {productsOpen?(lang==='ar'?'إخفاء المنتجات':'Hide products'):(lang==='ar'?'إظهار المنتجات':'Show products')}
+    <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${productsOpen?'rotate-180':''}`}/>
+   </button>
+  </div>
+  <div id="sale-products-panel" hidden={!productsOpen} className="mt-3 space-y-3">
   <div><form ref={scanner} onSubmit={scan} className="min-w-0">
     <label htmlFor="pos-barcode" className="mb-1.5 block text-xs font-medium text-slate-600">{lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}</label>
     <div className="flex gap-2"><div className="relative min-w-0 flex-1"><Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/><input id="pos-barcode" className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#047756]" placeholder={lang==='ar'?'امسح الباركود أو اكتب الرمز':'Scan barcode or enter code'} value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={!shop||busy} autoComplete="off" maxLength={128}/></div>

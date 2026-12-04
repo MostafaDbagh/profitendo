@@ -53,6 +53,26 @@ test('paging a supplier’s history keeps the supplier scope and both document k
   expect(useResource.mock.calls.at(-1)[1]).toBe('/businesses/b/operations/purchases?kind=ALL&page=2&supplierId=supplier');
 });
 
+test.each(['ar','en'])('shows document values and replaces the count with purchase totals by currency (%s)', lang => {
+  const data = {page: 1, pageSize: 25, total: 30, items: [
+    {...rows[0], totalValue: '0.00000000', currency: 'USD'}, rows[1],
+  ], purchaseTotals: [{currency: 'USD', value: '1234.50000000'}, {currency: 'AED', value: '2.42240000'}]};
+  useResource.mockReturnValue({data, reload: jest.fn()});
+  renderPurchases({lang, context: {business: {id: 'b'}, permissions: {'catalogue.cost': true}}});
+  const c = businessCopy[lang];
+  expect([...host.querySelectorAll('th')].map(th => th.textContent)).toContain(c.purchaseValue);
+  expect([...host.querySelectorAll('tbody tr td:nth-child(4)')].map(td => td.textContent)).toEqual(['0.00 USD', '—']);
+  expect(host.textContent).toContain(c.totalPurchaseValue);
+  expect(host.textContent).toContain('1234.50 USD');
+  expect(host.textContent).toContain('2.4224 AED');
+  expect(host.textContent).not.toContain(c.page+' 1');
+  act(() => button(c.next).click());
+  expect(useResource.mock.calls.at(-1)[1]).toContain('page=2&includeValues=true');
+  renderPurchases({lang});
+  expect(host.textContent).not.toContain(c.purchaseValue);
+  expect(host.textContent).not.toContain('1234.50 USD');
+});
+
 test('supplier orders keep the purchase workflow switcher', () => {
   renderPurchases();
   act(() => button('طلب من المورد').click());

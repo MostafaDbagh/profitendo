@@ -1,4 +1,4 @@
-import { formatQuantity } from '@/lib/quantity';
+import { formatQuantity } from '../../lib/quantity';
 import { unitLabel } from '../catalogue-v2/units';
 // Exact decimal display, matching the API's four-decimal quantities/costs.
 // Group quantities by base unit; never add kilograms to pieces.

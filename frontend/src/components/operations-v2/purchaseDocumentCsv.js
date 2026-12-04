@@ -1,0 +1,43 @@
+import {formatQuantity} from '../../lib/quantity';
+import {unitLabel} from '../catalogue-v2/units';
+import {displayAmount} from './Totals';
+import {csvCell} from './receiptCsvUtils';
+
+export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
+  const order = doc.kind === 'ORDER';
+  const planned = order && !doc.locationId;
+  const showCost = canViewCost && !planned && doc.totalValue != null;
+  const rows = [
+    [c('reference'), doc.reference],
+    [c('operationType'), c(doc.kind)],
+    [c('status'), c(doc.status)],
+    ...fields.map(([key, value]) => [c(key), value]),
+  ];
+  if (doc.orderId) rows.push([c('linkedOrder'), doc.orderId]);
+  if (doc.notes) rows.push([c('notes'), doc.notes]);
+  if (showCost) rows.push([c('documentCurrency'), doc.currency], [c('totalValue'), displayAmount(doc.totalValue)]);
+
+  const hasPacks = !planned && doc.lines.some(line => line.packName);
+  const headers = planned ? ['productName', 'quantity', 'receivedQuantity'] : [
+    'productName', 'sku', 'barcodes', 'unit',
+    ...(hasPacks ? ['packName', 'quantity', 'unitsPerPack'] : []), 'baseQuantity',
+    ...(order ? ['receivedQuantity'] : []), ...(showCost ? ['unitCost', 'totalValue'] : []),
+  ];
+  rows.push([], headers.map(c));
+  if (planned) {
+    for (const item of doc.plannedItems) rows.push([item.name, formatQuantity(item.quantity), formatQuantity(item.receivedQuantity)]);
+  } else {
+    for (const line of doc.lines) {
+      rows.push([
+        line.name, line.sku, line.barcodes?.join(' / '), unitLabel(line.unit, c),
+        ...(hasPacks ? [line.packName, formatQuantity(line.quantity), formatQuantity(line.factor)] : []),
+        formatQuantity(line.baseQuantity), ...(order ? [formatQuantity(line.receivedQuantity)] : []),
+        ...(showCost ? [line.unitCost, displayAmount(line.lineTotal)] : []),
+      ]);
+    }
+  }
+  return {
+    filename: `${doc.reference || doc.id}.csv`,
+    csv: rows.map(row => headers.map((_, index) => csvCell(row[index])).join(',')).join('\r\n'),
+  };
+}

@@ -59,6 +59,28 @@ test('decreasing the cart quantity from two to one replaces minus with an enable
  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='reviewSale').disabled).toBe(true);
 });
 
+test.each(['en','ar'])('hides and restores the products panel while preserving the search and basket (%s)',async lang=>{
+ await render(lang);
+ const toggle=host.querySelector('button[aria-controls="sale-products-panel"]');
+ const panel=host.querySelector('#sale-products-panel');
+ const input=panel.querySelector('#pos-barcode');
+ const hide=lang==='ar'?'إخفاء المنتجات':'Hide products';
+ const show=lang==='ar'?'إظهار المنتجات':'Show products';
+ expect(toggle.textContent).toBe(hide);
+ act(()=>panel.querySelector('li button').click());
+ act(()=>fill(input,'001'));
+ act(()=>toggle.click());
+ expect(panel.hidden).toBe(true);
+ expect(toggle.getAttribute('aria-expanded')).toBe('false');
+ expect(toggle.textContent).toBe(show);
+ expect(host.querySelector('#sale-quantity-0').value).toBe('1');
+ act(()=>toggle.click());
+ expect(toggle.getAttribute('aria-expanded')).toBe('true');
+ expect(panel.hidden).toBe(false);
+ expect(input.value).toBe('001');
+ expect(host.querySelector('#sale-quantity-0').value).toBe('1');
+});
+
 test('retains a failed or ambiguous scan for selection without adding a basket line',async()=>{
  await render('en');
  const input=host.querySelector('#pos-barcode');

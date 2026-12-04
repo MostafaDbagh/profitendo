@@ -329,6 +329,38 @@ it('receives goods without a supplier, preserving review and stock posting',asyn
  const withoutField=await draft({supplierId:undefined});expect(withoutField.supplierId).toBeNull();
  const invalid=await write('/purchases',input({supplierId:randomUUID()}));expect(invalid.status).toBe(409);
 });
+it('shows exact document values and totals completed receipts across pages within the permitted supplier and location scope',async()=>{
+ const vendor=await db.supplier.create({data:{businessId:business,code:'HISTORY',name:'History supplier'}});
+ const first=await draft({supplierId:vendor.id,lines:[{productId:product,quantity:'2',packId:pack,unitCost:'0.1001'},{productId:secondProduct,quantity:'1',unitCost:'0.02'}]});
+ expect((await receiveDirect(first)).status).toBe(200);
+ const second=await draft({supplierId:vendor.id,locationId:hiddenLocation});
+ await db.purchaseDocument.update({where:{id:second.id},data:{currency:'AED'}});
+ expect((await receiveDirect(second)).status).toBe(200);
+ const cancelled=await draft({supplierId:vendor.id});
+ expect((await write(`/purchases/${cancelled.id}/status`,{revision:0,action:'cancel',confirm:true})).status).toBe(200);
+ await draft({supplierId:vendor.id,kind:'ORDER'});
+ const plan=await write('/purchases',{kind:'ORDER',clientKey:randomUUID(),documentDate:'2026-11-20',supplierId:vendor.id,plannedItems:[{name:'Unpriced item',quantity:'2'}]});
+ expect(plan.status).toBe(201);
+ const path=`/purchases?kind=ALL&includeValues=true&supplierId=${vendor.id}`;
+ const result=await get(path);
+ expect(result.status,result.text).toBe(200);
+ expect(result.body.items.find((row:{id:string})=>row.id===first.id)).toMatchObject({totalValue:first.totalValue,currency:'USD'});
+ expect(result.body.items.find((row:{id:string})=>row.id===cancelled.id)).toMatchObject({totalValue:cancelled.totalValue,status:'CANCELLED'});
+ expect(result.body.items.find((row:{id:string})=>row.id===plan.body.id)).not.toHaveProperty('totalValue');
+ const usd={currency:'USD',value:'2.42240000'};
+ expect(result.body.purchaseTotals).toEqual([{currency:'AED',value:'6.17250000'},usd]);
+ expect((await get(path+'&page=2')).body).toMatchObject({items:[],purchaseTotals:result.body.purchaseTotals});
+ expect((await get(path+'&locationId='+location)).body.purchaseTotals).toEqual([usd]);
+ const restricted=await actor('WAREHOUSE_STAFF');
+ const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:restricted.user.id}}});
+ await db.locationAssignment.create({data:{businessId:business,locationId:location,membershipId:member.id}});
+ const blind=await get(path,restricted);
+ expect(blind.status).toBe(200);
+ expect(blind.text).not.toMatch(/purchaseTotals|totalValue|unitCost/);
+ await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'catalogue.cost':true}}});
+ expect((await get(path,restricted)).body.purchaseTotals).toEqual([usd]);
+ expect((await get(path,foreign,other)).body).toMatchObject({items:[],purchaseTotals:[{currency:'USD',value:'0.00000000'}]});
+});
 it('all operation types includes both orders and receipts without crossing tenants',async()=>{
  const receipt=await draft(),order=await draft({kind:'ORDER'});
  const all=await get('/purchases?kind=ALL');expect(all.status,all.text).toBe(200);

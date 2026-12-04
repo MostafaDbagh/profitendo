@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { requireBusiness } from '../businesses/access.js';
 import { requireLocation } from '../locations/access.js';
 import { billingState } from '../billing/entitlements.js';
@@ -39,14 +39,42 @@ export class PurchasingService{
    return present(doc,access.permissions['catalogue.cost']);
   });
  }
- async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string}){
+ async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true'}){
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,businessId,'purchasing.view');
    if(!access.permissions['locations.view'])throw new ApiError(403,'FORBIDDEN','Location access required');
    if(query.locationId)await requireLocation(this.auth,tx,ctx,businessId,query.locationId,'purchasing.view',false);
    const where:Prisma.PurchaseDocumentWhereInput={businessId,...(query.kind==='ALL'?{}:{kind:query.kind}),...(query.locationId?{locationId:query.locationId}:{}),...(query.supplierId?{supplierId:query.supplierId}:{}),...(query.status?{status:query.status}:{}),...(access.permissions['locations.all']?{}:{OR:[{location:{assignments:{some:{businessId,membershipId:access.membership.id}}}},{locationId:null,actorId:access.user.id}]} )};
    const rows=await tx.purchaseDocument.findMany({where,skip:(query.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
-   return {page:query.page,pageSize:25,total:await tx.purchaseDocument.count({where}),items:rows.map(({requestHash,clientKey,...row})=>({...row,documentDate:row.documentDate.toISOString().slice(0,10)}))};
+   const items=rows.map(({requestHash,clientKey,...row})=>({...row,documentDate:row.documentDate.toISOString().slice(0,10)}));
+   const result={page:query.page,pageSize:25,total:await tx.purchaseDocument.count({where}),items};
+   if(!query.includeValues||!access.permissions['catalogue.cost'])return result;
+
+   const lineValue=Prisma.sql`SUM(line.base_quantity * line.unit_cost)::text`;
+   const ids=items.filter(row=>row.locationId).map(row=>row.id);
+   const values=ids.length?await tx.$queryRaw<{id:string;value:string}[]>`
+     SELECT line.document_id AS id, ${lineValue} AS value
+     FROM purchase_lines line
+     WHERE line.business_id=${businessId}::uuid AND line.document_id=ANY(${ids}::uuid[])
+     GROUP BY line.document_id`:[];
+   const valueById=new Map(values.map(row=>[row.id,row.value]));
+
+   const includesCompletedReceipts=query.kind!=='ORDER'&&(!query.status||query.status==='COMPLETED');
+   const purchaseTotals=includesCompletedReceipts?await tx.$queryRaw<{currency:string;value:string}[]>`
+     SELECT doc.currency, ${lineValue} AS value
+     FROM purchase_documents doc
+     JOIN purchase_lines line ON line.business_id=doc.business_id AND line.document_id=doc.id
+     WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
+       ${query.supplierId?Prisma.sql`AND doc.supplier_id=${query.supplierId}::uuid`:Prisma.empty}
+       ${query.locationId?Prisma.sql`AND doc.location_id=${query.locationId}::uuid`:Prisma.empty}
+       ${access.permissions['locations.all']?Prisma.empty:Prisma.sql`AND EXISTS (
+         SELECT 1 FROM location_assignments a WHERE a.business_id=doc.business_id
+           AND a.location_id=doc.location_id AND a.membership_id=${access.membership.id}::uuid)`}
+     GROUP BY doc.currency ORDER BY doc.currency`:[];
+   return {...result,
+     items:items.map(row=>row.locationId?{...row,totalValue:valueById.get(row.id)??'0.00000000'}:row),
+     purchaseTotals:purchaseTotals.length?purchaseTotals:[{currency:access.business.baseCurrency,value:'0.00000000'}],
+   };
   });
  }
  private async lines(tx:Tx,businessId:string,input:InventoryDocumentInput['lines'],cost:boolean,existing?:Doc){

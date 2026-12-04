@@ -19,13 +19,13 @@ export function EmptyState({children, icon:Icon=Inbox, actions, className='', ..
   </div>;
 }
 
-/** @param {{data: {page: number, pageSize: number, total: number}, setPage: (page: number) => void, c: (key: string) => string}} props */
-export function Pager({data, setPage, c}) {
+/** @param {{data: {page: number, pageSize: number, total: number}, setPage: (page: number) => void, c: (key: string) => string, summary?: import('react').ReactNode}} props */
+export function Pager({data, setPage, c, summary}) {
   const {lang}=useLanguage();
   const Previous=lang==='ar'?ChevronRight:ChevronLeft;
   const Next=lang==='ar'?ChevronLeft:ChevronRight;
   return <div className={`flex flex-wrap items-center justify-between ${rowGap} text-sm text-slate-600`}>
-    <span>{c('page')} <bdi>{data.page}</bdi> · {c('total')} <bdi>{data.total}</bdi></span>
+    {summary ?? <span>{c('page')} <bdi>{data.page}</bdi> · {c('total')} <bdi>{data.total}</bdi></span>}
     <div className={`flex max-w-full flex-wrap ${rowGap}`}>
       <button type="button" className={buttonClass} disabled={data.page<=1} onClick={()=>setPage(data.page-1)}>
         <Previous aria-hidden="true"/>{c('previous')}

@@ -9,6 +9,7 @@ import { Feedback, Pager, Table } from '../business-v2/UI';
 import DocumentEditor from './DocumentEditor';
 import PlannedOrderEditor from './PlannedOrderEditor';
 import DocumentDetail from './DocumentDetail';
+import { displayAmount } from './Totals';
 
 export default function Purchases({context, api, c, lang, initialSupplier, initialAction, onSection}) {
   const [page, setPage] = useState(1);
@@ -18,6 +19,8 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
   const [editorBusy, setEditorBusy] = useState(false);
   const path = `/businesses/${context.business.id}/operations/purchases`;
   const query = new URLSearchParams({kind: 'ALL', page});
+  const showValues = context.permissions['catalogue.cost'];
+  if (showValues) query.set('includeValues', 'true');
   if (initialSupplier) query.set('supplierId', initialSupplier.id);
   const {data, error, reload} = useResource(api, `${path}?${query}`);
 
@@ -59,18 +62,22 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
         <Feedback {...{error, c}} retry={reload}/>
         {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
         {data && <>
-          <Table compact tools={false} c={c} headers={['selectedSupplier', 'selectedLocation', 'documentDate', 'status', 'actions']}
+          <Table compact tools={false} c={c} headers={['selectedSupplier', 'selectedLocation', 'documentDate', ...(showValues ? ['purchaseValue'] : []), 'status', 'actions']} numericHeaders={['purchaseValue']}
             empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap">
             {data.items.map(doc => <tr key={doc.id}>
               <td className="px-5 py-3">{doc.supplierName || '—'}</td>
               <td className="px-5 py-3">{doc.locationName || '—'}</td>
               <td className="px-5 py-3"><bdi dir="ltr">{doc.documentDate}</bdi></td>
+              {showValues && <td className="px-5 py-3 text-end tabular-nums">{doc.totalValue != null ? <bdi dir="ltr">{displayAmount(doc.totalValue)} {doc.currency}</bdi> : '—'}</td>}
               <td className="px-5 py-3"><TableStatus status={doc.status}>{c(doc.status)}</TableStatus></td>
               <td className="px-5 py-3"><button type="button" className={rowButtonClass}
                 onClick={() => setScreen({type: 'detail', id: doc.id})}>{c('openInvoice')}</button></td>
             </tr>)}
           </Table>
-          <Pager {...{data, setPage, c}}/>
+          <Pager {...{data, setPage, c}} summary={showValues && data.purchaseTotals ? <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span>{c('totalPurchaseValue')}</span>
+            {data.purchaseTotals.map(({currency, value}) => <bdi key={currency} dir="ltr" className="font-semibold tabular-nums text-slate-900">{displayAmount(value)} {currency}</bdi>)}
+          </span> : undefined}/>
         </>}
       </details>}
   </PageLayout>;

@@ -2,16 +2,19 @@ import {feedbackCopy} from '../business-v2/feedbackCopy';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import DocumentDetail from './DocumentDetail';
+import {downloadCsv} from '../completion-v2/Shared';
 import {operationsCopy} from './copy';
 import {LanguageProvider} from '../../context/LanguageContext';
 jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
 jest.mock('@/components/CopyableCode',()=>({__esModule:true,default:({children})=><span>{children}</span>}),{virtual:true});
+jest.mock('../completion-v2/Shared',()=>({downloadCsv:jest.fn()}));
 jest.mock('../ui/dialog',()=>({Dialog:({children})=><div role="dialog">{children}</div>,DialogContent:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
 jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root,doc,api;
 const permissions={'receiving.create':true,'receiving.confirm':true,'catalogue.cost':true,'receiving.delete':true};
 beforeEach(()=>{
+ downloadCsv.mockClear();
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
  doc={id:'receipt',kind:'RECEIPT',status:'DRAFT',revision:0,reference:'REC-1',supplierName:'Supplier',locationName:'Shop',documentDate:'2026-11-23',actorName:'Mostafa',currency:'USD',totalValue:'6',lines:[{id:'line',name:'Milk',sku:'MILK',unit:'PIECE',quantity:'2',baseQuantity:'2',unitCost:'3',lineTotal:'6',barcodes:[]}]};
  api=jest.fn(async(path,options={})=>{if(options.method){doc={...doc,revision:1,status:options.body.action==='submit'?'PENDING':'COMPLETED'};}return doc;});
@@ -23,6 +26,38 @@ async function render(overrides={},lang='en'){
 }
 const button=(label,within=host)=>[...within.querySelectorAll('button')].find(el=>el.textContent===label);
 const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
+test.each(['en','ar'])('exports the open receipt with its reference, escaped line data and authorized totals (%s)',async lang=>{
+ doc={...doc,status:'COMPLETED',notes:'=note',lines:[{...doc.lines[0],name:'Milk, "fresh"',barcodes:['001234','005678']}]};
+ await render({},lang);
+ button(operationsCopy[lang].exportDocumentCsv).click();
+ const [{filename,csv}]=downloadCsv.mock.calls[0];
+ expect(filename).toBe('REC-1.csv');
+ expect(csv).toContain('"REC-1"');
+ expect(csv).toContain(operationsCopy[lang].COMPLETED);
+ expect(csv).toContain('"Milk, ""fresh""","MILK","001234 / 005678"');
+ expect(csv).toContain("'=note");
+ expect(csv).toContain('"USD"');
+ expect(csv).toContain('"6.00"');
+ expect(writes()).toHaveLength(0);
+});
+test('exports a cancelled receipt without cost columns, amounts or currency for restricted staff',async()=>{
+ doc={...doc,status:'CANCELLED',totalValue:'987.65430000'};
+ await render({'catalogue.cost':false});
+ button(operationsCopy.en.exportDocumentCsv).click();
+ const {csv}=downloadCsv.mock.calls[0][0];
+ expect(csv).toContain('"Cancelled"');
+ expect(csv).toContain('"Milk"');
+ expect(csv).not.toMatch(/Cost per base unit|Total value|987\.6543|USD/);
+});
+test('exports the planned quantities of an unpriced order',async()=>{
+ doc={...doc,kind:'ORDER',locationId:null,reference:'PO-2',plannedItems:[{id:'p',name:'Paper',quantity:'12.5000',receivedQuantity:'1.0000'}],lines:[],totalValue:undefined};
+ await render();
+ button(operationsCopy.en.exportDocumentCsv).click();
+ const {filename,csv}=downloadCsv.mock.calls[0][0];
+ expect(filename).toBe('PO-2.csv');
+ expect(csv).toContain('"Paper","12.5","1"');
+ expect(csv).not.toMatch(/Cost per base unit|Total value|USD/);
+});
 for(const lang of ['en','ar'])test(`authorized receiving requires explicit review confirmation (${lang})`,async()=>{
  const c=operationsCopy[lang];await render({},lang);
  expect(host.textContent).not.toContain(doc.reference);
