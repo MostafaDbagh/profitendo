@@ -226,11 +226,16 @@ test('lowering the unit price replaces a manual discount and updates the percent
  act(()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
  const price=host.querySelector('#sale-price-0'), rate=()=>host.querySelector('#sale-discount-0');
+ const details=host.querySelector('#sale-notes').closest('details');
+ act(()=>details.querySelector('summary').click());
+ const summaryRate=details.querySelector('#sale-summary-discount-0');
+ expect(summaryRate.value).toBe('0');
  const heading=host.querySelector('[aria-controls="line-details-0"]');
  act(()=>heading.click());
  act(()=>fill(rate(),'10'));
  act(()=>heading.click());
  act(()=>fill(price,'80000'));
+ expect(summaryRate.value).toBe('20');
  expect(rate().value).toBe('20');expect(rate().readOnly).toBe(true);
  expect(host.querySelector('#sale-reason-0').required).toBe(false);
  expect(heading.getAttribute('aria-expanded')).toBe('false');
@@ -239,10 +244,35 @@ test('lowering the unit price replaces a manual discount and updates the percent
  await act(async()=>price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  const [,opts]=api.mock.calls.find(([,opts])=>opts?.method);
  expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'0',discountReason:''});
- act(()=>fill(price,'70000'));expect(rate().value).toBe('30');
- act(()=>fill(price,'0'));expect(rate().value).toBe('100');
- act(()=>fill(price,'100000'));expect(rate().value).toBe('0');expect(rate().readOnly).toBe(false);
- act(()=>fill(price,'110000'));expect(rate().readOnly).toBe(false);
+ act(()=>fill(price,'70000'));expect(rate().value).toBe('30');expect(summaryRate.value).toBe('30');
+ act(()=>fill(price,'0'));expect(rate().value).toBe('100');expect(summaryRate.value).toBe('100');
+ act(()=>fill(price,'100000'));expect(rate().value).toBe('0');expect(rate().readOnly).toBe(false);expect(summaryRate.value).toBe('0');
+ act(()=>fill(price,'110000'));expect(rate().readOnly).toBe(false);expect(summaryRate.value).toBe('0');
+});
+
+test('a product with a zero catalogue price keeps its manual discount as the entered price changes',async()=>{
+ const context={role:'OWNER',business:{id:'b',baseCurrency:'SYP'},permissions:{'sales.discount':true}};
+ api.mockImplementation(async(path,options)=>{
+  if(options?.method)throw new Error('NETWORK_ERROR');
+  return path.includes('/locations')?{items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25}:{items:[{...product,sellingPrice:'0.0000'}]};
+ });
+ await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done}} lang="en" c={k=>k} close={()=>{}}/></LanguageProvider>));
+ act(()=>host.querySelector('#sale-products-panel li button').click());
+ act(()=>host.querySelector('#sale-price-editing').click());
+ const price=host.querySelector('#sale-price-0');
+ act(()=>fill(price,'100000'));
+ act(()=>host.querySelector('[aria-controls="line-details-0"]').click());
+ act(()=>host.querySelector('#line-details-0 summary').click());
+ const manual=host.querySelector('#sale-discount-0');
+ expect(manual.readOnly).toBe(false);
+ act(()=>fill(manual,'5'));
+ act(()=>fill(host.querySelector('#sale-reason-0'),'Approved discount'));
+ act(()=>fill(price,'80000'));
+ expect(manual.value).toBe('5');
+ expect(host.querySelector('#sale-summary-discount-0')).toBeNull();
+ await act(async()=>price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const [,opts]=api.mock.calls.find(([,opts])=>opts?.method);
+ expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'5'});
 });
 
 test('changing the visible sales filters resets pagination and rejects reversed dates',async()=>{

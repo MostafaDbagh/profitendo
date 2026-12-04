@@ -122,6 +122,10 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  }finally{saving.current=false;setBusy(false);}}
  if(reviewing)return checkout;
  const total=basketTotal(rows,context.business);
+ const automaticRates=rows.map(row=>{
+  if(Number(row.legacyDiscount??row.discountPercent)>0||belowMinimumPrice(row))return null;
+  return priceDiscountPercent(row.catalogueUnitPrice,row.unitPrice);
+ });
  return <PageLayout as="div" className="mx-auto w-full max-w-screen-2xl"><header dir={lang==='ar'?'rtl':'ltr'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
   <h1 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
    <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShoppingCart className="h-6 w-6"/></span>
@@ -191,8 +195,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   const lineTotal=basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
-  const manualDiscount=Number(r.legacyDiscount??r.discountPercent)>0;
-  const automaticRate=!manualDiscount&&!belowMinimumPrice(r) ? priceDiscountPercent(r.catalogueUnitPrice,r.unitPrice) : null;
+  const automaticRate=automaticRates[i];
   const hasDetails=Boolean(r.sku||context.permissions['sales.discount']||automaticRate!=null);
   const LineHeading=hasDetails?'button':'div';
   const expanded=hasDetails&&expandedLine===r.key;
@@ -260,13 +263,16 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  })}
  </fieldset>
  <fieldset disabled={busy||pending>0} className="min-w-0 shrink-0">
-  <OptionalFields title={[lang==='ar'?'العميل والملاحظات (اختياري)':'Customer & notes (optional)',linked&&customer].filter(Boolean).join(' · ')}>
+  <OptionalFields title={[lang==='ar'?'العميل والخصم والملاحظات':'Customer, discount and notes',linked&&customer].filter(Boolean).join(' · ')}>
    {context.permissions['customers.view'] ?
     <CustomerLink {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
     <div className="grid grid-cols-2 items-end gap-3">
      <Field id="sale-customer-phone" label={lang==='ar'?'رقم الهاتف':'Phone number'} type="tel" value={customerPhone} maxLength={40} onChange={e=>setCustomerPhone(e.target.value)}/>
      <Field id="sale-customer" label={c('saleCustomer')} value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/>
     </div>}
+   {canEditPrice&&rows.map((row,i)=>Number(row.catalogueUnitPrice??row.unitPrice)>0&&<Field key={row.key} id={`sale-summary-discount-${i}`}
+     label={[`${c('saleDiscount')} (%)`,row.name,row.packs.find(pack=>pack.id===row.packId)?.name].filter(Boolean).join(' · ')}
+     value={automaticRates[i]??row.discountPercent} dir="ltr" readOnly/>)}
    <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
   </OptionalFields>
  </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form>
