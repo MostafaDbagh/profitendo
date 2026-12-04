@@ -66,16 +66,26 @@ test('a full return recomputes every remaining quantity after another return is 
  expect(api.mock.calls[2][1].body.lines).toEqual([{productId:'p',sourceLineId:'line',quantity:'0.5000',condition:'RESTOCK'}]);
 });
 
-test('the returns page opens a completed sale, keeps payment and all original lines visible, and submits only selected quantities',async()=>{
+async function chooseInvoice(reference){
+ const chooser=[...host.querySelectorAll('button')].find(b=>b.textContent==='Choose the original sale');
+ await act(async()=>chooser.click());
+ expect(host.querySelector('[data-testid="sale-receipt"]')).toBeNull();
+ const invoiceButton=[...host.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.includes(reference));
+ await act(async()=>invoiceButton.click());
+}
+test('the returns page waits for an invoice selection, then shows its payment and submits only selected quantities',async()=>{
  const invoice=invoiceForSource(source);
  api.mockImplementation(async(path,options)=>{
-  if(path.endsWith('/sales?status=COMPLETED&page=1'))return {items:[{id:invoice.id,reference:invoice.reference}]};
+  if(path.endsWith('/sales?status=COMPLETED&page=1'))return {items:[{id:'other',reference:'SALE-2'},{id:invoice.id,reference:invoice.reference}],page:1,pageSize:25,total:2};
   if(path.endsWith('/sales/sale'))return invoice;
   if(path.includes('/adjustments/source/'))return source;
   if(options?.method==='POST')return {id:'return'};
   throw new Error('Unexpected request');
  });
  await render(<CustomerReturn embedded context={{business:{id:'b'}}} {...{api,c}} lang="en" onReview={done}/>);
+ expect(host.querySelector('[data-testid="sale-receipt"]')).toBeNull();
+ expect(api).not.toHaveBeenCalled();
+ await chooseInvoice(invoice.reference);
  const receipt=host.querySelector('[data-testid="sale-receipt"]');
  expect(receipt.textContent).toContain('Mona');expect(receipt.textContent).toContain('SALE-1');
  expect(receipt.textContent).toContain('Already returned');expect(receipt.textContent).toContain('Fully returned');
@@ -91,9 +101,11 @@ test('the returns page opens a completed sale, keeps payment and all original li
  expect(done).toHaveBeenCalledWith({id:'return'});
 });
 
-test('a viewer sees the complete original sale without editable return inputs',async()=>{
- api.mockResolvedValueOnce({items:[{id:'sale'}]}).mockResolvedValueOnce(invoiceForSource(source));
+test('a viewer selects the original sale before seeing its read-only receipt',async()=>{
+ api.mockResolvedValueOnce({items:[{id:source.id,reference:source.reference}],page:1,pageSize:25,total:1}).mockResolvedValueOnce(invoiceForSource(source));
  await render(<CustomerReturn embedded readOnly context={{business:{id:'b'}}} {...{api,c}} lang="en"/>);
+ expect(api).not.toHaveBeenCalled();
+ await chooseInvoice(source.reference);
  expect(host.querySelector('[data-testid="sale-receipt"]').textContent).toContain('Main shop');
  expect(host.querySelector('input')).toBeNull();expect(api).toHaveBeenCalledTimes(2);
 });

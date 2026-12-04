@@ -28,22 +28,20 @@ export default function CustomerReturn({context,api,c:parentCopy,lang,close,init
  const c=returnCopy(parentCopy,lang),ar=lang==='ar',root=`/businesses/${context.business.id}`;
  const [busy,setBusy]=useState(false),[chosen,setChosen]=useState(defaultSale||null),[picker,setPicker]=useState(null),[doc,setDoc]=useState(null);
  const listPath=`${root}/sales?status=COMPLETED`;
- const latest=useResource(api,!initialSale&&!chosen?`${listPath}&page=1`:null);
- const sale=initialSale||chosen||latest.data?.items[0];
+ const sale=initialSale||chosen;
  const source=useResource(api,sale&&!doc&&!readOnly?`${root}/workflows/adjustments/source/${sale.id}?kind=CUSTOMER_RETURN`:null);
  const detail=useResource(api,sale&&!initialSale?.lines?`${root}/sales/${sale.id}`:null);
  const invoice=initialSale?.lines?initialSale:detail.data;
  const originalTitle=ar?'فاتورة البيع الأصلية':'Original sales invoice';
  if(doc)return <AdjustmentDetail {...{doc,api,c,lang,close}} done={setDoc}>
-  {invoice&&<div className={panelClass}><Receipt {...{c,lang}} doc={invoice}/></div>}
+  {doc.status==='COMPLETED'?<OriginalSaleReceipt {...{api,root,c,lang}} saleId={sale.id}/>:invoice&&<div className={panelClass}><Receipt {...{c,lang}} doc={invoice}/></div>}
  </AdjustmentDetail>;
  return <PageLayout as="div" className="mx-auto w-full max-w-3xl">
   <PageHeader title={embedded?originalTitle:fullReturn?(ar?'إلغاء الفاتورة':'Cancel invoice'):(ar?'إرجاع منتجات من الزبون':'Customer return')} accessory={<>
    {!initialSale&&<button type="button" className={buttonClass} disabled={busy} onClick={e=>setPicker(e.currentTarget)}>{sale?(ar?'اختيار فاتورة أخرى':'Choose another sale'):c('chooseSource')}</button>}
    {!embedded&&<button type="button" className={buttonClass} disabled={busy} onClick={close}>{c('back')}</button>}
   </>}/>
-  <Feedback c={c} error={latest.error||detail.error||source.error} retry={latest.error?latest.reload:detail.error?detail.reload:source.reload}/>
-  {!sale&&!latest.error&&(latest.data?<p className={panelClass}>{ar?'لا توجد فواتير بيع مكتملة.':'No completed sales invoices.'}</p>:<LoadingState>{c('loading')}</LoadingState>)}
+  <Feedback c={c} error={detail.error||source.error} retry={detail.error?detail.reload:source.reload}/>
   {sale&&!invoice&&!detail.error&&<LoadingState>{c('loading')}</LoadingState>}
   {invoice&&(source.data&&!readOnly
    ? <ReturnItems key={sale.id} {...{api,c,lang,root,fullReturn,invoice}} source={{...source.data,id:sale.id}} done={onReview||setDoc} onBusy={setBusy}/>

@@ -56,10 +56,11 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
  }
  const close=()=>{setDoc(null);setEdit(false);setOpenFailure(null);reload();};const shared={context,api,c,lang,initialSupplier};async function open(id){setBusy(true);setOpenFailure(null);try{setDoc(await api(`/businesses/${context.business.id}/workflows/adjustments/${id}`));}catch(e){setOpenFailure({id,message:e.message});}finally{setBusy(false);}}
  const [lastSale,setLastSale]=useState(null);
- const showSale=kind==='CUSTOMER_RETURN'&&context.permissions['sales.view'];
+ const isCustomerReturn=kind==='CUSTOMER_RETURN';
+ const showSale=isCustomerReturn&&context.permissions['sales.view'];
  if(edit&&kind==='CUSTOMER_RETURN')return <CustomerReturn {...shared} close={close}/>;
  if(edit)return <Editor {...shared} {...{kind,close}} done={d=>{setDoc(d);setEdit(false);}}/>;
- if(doc)return <Detail {...{doc,api,lang,close}} c={doc.kind==='CUSTOMER_RETURN'?returnCopy(c,lang):c} done={setDoc}>{showSale&&doc.sourceId&&<OriginalSaleReceipt {...{api,c,lang}} root={`/businesses/${context.business.id}`} saleId={doc.sourceId}/>}</Detail>;
+ if(doc)return <Detail {...{doc,api,lang,close}} c={doc.kind==='CUSTOMER_RETURN'?returnCopy(c,lang):c} done={setDoc}>{showSale&&doc.sourceId&&<OriginalSaleReceipt key={doc.revision} {...{api,c,lang}} root={`/businesses/${context.business.id}`} saleId={doc.sourceId}/>}</Detail>;
  const actions=[{id:'create',label:c(mode==='counts'?'newCount':mode==='damage'?'newDamage':'newReturn'),
    variant:'primary',visible:!showSale&&!!context.permissions[`${mode}.create`],onClick:()=>setEdit(true)}];
  const kindFilter=available.length>1&&<div className="max-w-sm">
@@ -85,9 +86,10 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
    <Field id="adjustments-to" type="date" label={c('dateTo')} value={dates.to} min={dates.from||undefined}
     aria-invalid={invalidRange} aria-describedby={invalidRange?'adjustments-date-error':undefined}
     onChange={e=>changeDate('to',e.target.value)}/>
-  </>} c={c} headers={['reference','documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
+  </>} c={c} headers={['reference',...(isCustomerReturn?['saleInvoiceReference']:[]),'documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
    {data?.items.map(r=><tr key={r.id}>
     <td className="p-4"><bdi>{r.reference}</bdi></td>
+    {isCustomerReturn&&<td className="p-4 whitespace-nowrap"><bdi dir="ltr">{r.sourceReference||'—'}</bdi></td>}
     <td className="p-4 whitespace-nowrap tabular-nums">{r.createdAt?<time dateTime={r.createdAt} dir="ltr">{dateFormat.format(new Date(r.createdAt))}</time>:'—'}</td>
     <td className="p-4">{r.locationName}</td>
     <td className="p-4"><TableStatus status={r.status}>{c(r.status)}</TableStatus></td>

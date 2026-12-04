@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client"
+  previewFeatures = ["views"]
   output = "../src/generated/prisma"
   moduleFormat = "esm"
 }
@@ -741,12 +742,21 @@ model Sale {
   location Location @relation(fields:[businessId,locationId],references:[businessId,id],onDelete:Restrict)
   lines SaleLine[]
   payment SalePayment?
+  returnState SaleReturnState?
   @@unique([businessId,id])
   @@unique([businessId,clientKey])
   @@unique([businessId,checkoutKey])
   @@unique([businessId,reference])
   @@index([businessId,locationId,status,createdAt])
   @@map("sales")
+}
+view SaleReturnState {
+  businessId String @map("business_id") @db.Uuid
+  saleId String @map("sale_id") @db.Uuid
+  fullyReturned Boolean @map("fully_returned")
+  sale Sale @relation(fields:[businessId,saleId],references:[businessId,id])
+  @@unique([businessId,saleId])
+  @@map("sale_return_states")
 }
 model SaleLine {
   costAmount Decimal? @map("cost_amount") @db.Decimal(18,4)

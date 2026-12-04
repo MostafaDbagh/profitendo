@@ -17,7 +17,8 @@ import { checked, exactMoney, lineGross, currencyDigits, priceDiscountPercent } 
 import type { SaleInput, SalePatch, Checkout } from './contracts.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function fail(code:string,status=409):never{throw new ApiError(status,code,code);}
-const include={lines:{include:{product:{select:{active:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true} as const;
+const returnState={select:{fullyReturned:true}} as const;
+const include={lines:{include:{product:{select:{active:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true,returnState} as const;
 type Sale=Prisma.SaleGetPayload<{include:typeof include}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
 function checkUnitPriceChange(access:Access, belowCatalogue:boolean) {
@@ -28,10 +29,20 @@ function checkUnitPriceChange(access:Access, belowCatalogue:boolean) {
 function mayManageSale(actorId:string,access:Pick<Access,'user'|'permissions'>){
  return access.permissions['sales.create']&&(actorId===access.user.id||access.permissions['sales.manage']);
 }
+function invoiceStatus(status:string,returns:{fullyReturned:boolean}|null){
+ if(status!=='COMPLETED'||!returns)return status;
+ return returns.fullyReturned?'CANCELLED':'PARTIALLY_RETURNED';
+}
+function invoiceStatusFilter(status:string):Prisma.SaleWhereInput{
+ if(status==='COMPLETED')return {status,returnState:null};
+ if(status==='PARTIALLY_RETURNED')return {status:'COMPLETED',returnState:{is:{fullyReturned:false}}};
+ if(status==='CANCELLED')return {OR:[{status},{status:'COMPLETED',returnState:{is:{fullyReturned:true}}}]};
+ return {status};
+}
 function present(doc:Sale,access:Access){
- const {requestHash,clientKey,checkoutKey,checkoutHash,...data}=doc;
+ const {requestHash,clientKey,checkoutKey,checkoutHash,returnState,...data}=doc;
  const edit=doc.status==='DRAFT'&&mayManageSale(doc.actorId,access);
- return {...data,lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
+ return {...data,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
 }
 async function customerFields(tx:Tx,businessId:string,input:Pick<SalePatch,'customerId'|'customerName'|'customerPhone'>) {
  if(!input.customerId)return {customerName:input.customerName,...(input.customerPhone!==undefined?{customerPhone:input.customerPhone}:{}),...(input.customerId===null?{customerId:null}:{})};
@@ -93,18 +104,19 @@ export class SalesService{
    return {page:q.page,pageSize:25,total:await tx.product.count({where}),items:products.map(({balances,...p})=>({...p,available:fixed(balances.reduce((sum,b)=>sum+scaled(b.onHand.toFixed(4))-scaled(b.reserved.toFixed(4)),0n))}))};
   });
  }
- async list(ctx:AuthContext,bid:string,q:{page:number;locationId?:string;status?:string;from?:string;to?:string}){
+ async list(ctx:AuthContext,bid:string,q:{page:number;locationId?:string;status?:string;invoiceStatus?:string;from?:string;to?:string}){
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');if(!access.permissions['locations.view'])fail('FORBIDDEN',403);
    if(q.locationId)await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.view',false);
    const where:Prisma.SaleWhereInput={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
+   if(q.invoiceStatus)where.AND=invoiceStatusFilter(q.invoiceStatus);
    const range=await businessDateRange(tx,access.business.timezone,q);
    if(range){
     // Use the same invoice date as the receipt: completion time when paid, creation time otherwise.
     where.OR=[{completedAt:range},{completedAt:null,createdAt:range}];
    }
-   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true}});
-   const items=rows.map(({actorId,...row})=>({...row,canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
+   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true}});
+   const items=rows.map(({actorId,returnState,...row})=>({...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
    return {items,page:q.page,pageSize:25,total:await tx.sale.count({where})};
   });
  }

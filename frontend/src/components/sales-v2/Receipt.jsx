@@ -4,10 +4,11 @@ import { saleStaff } from './saleStaff';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
 export function money(value,doc,lang){return currencyFormatter(lang==='ar'?'ar':'en',{style:'currency',currency:doc.currency,minimumFractionDigits:doc.currencyDigits,maximumFractionDigits:doc.currencyDigits}).format(value);}
-export default function Receipt({doc,c,lang,returnStatus,renderLineDetails}) {
+export default function Receipt({doc,c,lang,renderLineDetails}) {
  const ar=lang==='ar',amount=v=>money(v,doc,lang);
  const customerName=doc.customerName?.trim();
  const date=doc.completedAt||doc.createdAt;
+ const invoiceStatus=doc.invoiceStatus||doc.status;
  const totals=[['saleSubtotal',doc.subtotal]];
  if(Number(doc.discount)>0)totals.push(['saleDiscount',doc.discount]);
  if(Number(doc.taxRate)>0||Number(doc.tax)>0)totals.push(['saleTax',doc.tax??'0']);
@@ -18,9 +19,8 @@ export default function Receipt({doc,c,lang,returnStatus,renderLineDetails}) {
    <p className="font-semibold"><bdi>{doc.reference}</bdi></p>
    <div className="flex flex-wrap items-center justify-center gap-2">
     <span className="text-xs text-slate-500">{ar?'فاتورة بيع':'Sales invoice'}</span>
-    <TableStatus status={doc.status}>{c(doc.status)}</TableStatus>
-    {returnStatus==='full'&&<TableStatus status="REVERSED">{ar?'مرتجع كامل':'Fully returned'}</TableStatus>}
-    {returnStatus==='partial'&&<TableStatus status="PARTIAL">{ar?'مرتجع جزئي':'Partially returned'}</TableStatus>}
+    <TableStatus status={invoiceStatus}>{c(invoiceStatus)}</TableStatus>
+    {doc.status==='COMPLETED'&&invoiceStatus==='CANCELLED'&&<span className="text-xs text-slate-600">{ar?'مرتجع كامل':'Fully returned'}</span>}
    </div>
   </header>
   <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">

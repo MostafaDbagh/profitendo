@@ -50,9 +50,8 @@ export async function recordVisit(tx:Tx,businessId:string,customerId:string,sale
  await tx.customer.update({where:{id:customerId},data:{progress:renew?0:step,cycle:customer.cycle+(renew?1:0)}});
 }
 export async function fullyReturned(tx:Tx,businessId:string,saleId:string){
- const lines=await tx.saleLine.findMany({where:{businessId,saleId},select:{id:true,baseQuantity:true}});
- const returned=await tx.adjustmentLine.groupBy({by:['sourceLineId'],where:{businessId,document:{sourceId:saleId,kind:'CUSTOMER_RETURN',status:'COMPLETED'}},_sum:{quantity:true}});
- return lines.length>0&&lines.every(l=>returned.some(r=>r.sourceLineId===l.id&&r._sum.quantity?.gte(l.baseQuantity)));
+ const state=await tx.saleReturnState.findUnique({where:{businessId_saleId:{businessId,saleId}},select:{fullyReturned:true}});
+ return state?.fullyReturned??false;
 }
 export async function reverseReturnedVisit(tx:Tx,businessId:string,saleId:string){
  const visit=await tx.loyaltyVisit.findFirst({where:{businessId,saleId,reversed:false}});

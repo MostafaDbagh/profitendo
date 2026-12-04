@@ -17,6 +17,7 @@ export function salesRouter(auth:AuthService){
  const page=z.coerce.number().int().min(1).max(10000).default(1);
  const listFilters=z.object({
   page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED','DELETED']).optional(),
+  invoiceStatus:z.enum(['DRAFT','COMPLETED','PARTIALLY_RETURNED','CANCELLED','DELETED']).optional(),
   ...dateRangeFields,
  }).strict().refine(orderedDateRange);
  router.use('/loyalty',loyaltyRouter(auth));

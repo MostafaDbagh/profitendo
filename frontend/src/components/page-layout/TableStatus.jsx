@@ -14,7 +14,7 @@ const tones = {
   OK: green, READY: green,
   DRAFT: gray,
   OPEN: blue, IN_TRANSIT: blue, IN_PROGRESS: blue, UPDATE: blue,
-  PARTIAL: amber, PENDING: amber, REVIEW: amber, PAYMENT_REVIEW: amber,
+  PARTIAL: amber, PARTIALLY_RETURNED: amber, PENDING: amber, REVIEW: amber, PAYMENT_REVIEW: amber,
   AWAITING_PAYMENT: amber, AWAITING_ACTIVATION: amber, CANCEL_SCHEDULED: amber,
   LOW: amber, DUPLICATE: amber,
 };

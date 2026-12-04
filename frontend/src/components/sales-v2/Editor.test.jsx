@@ -275,6 +275,20 @@ test('a product with a zero catalogue price keeps its manual discount as the ent
  expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'5'});
 });
 
+test.each([['CANCELLED','ملغي'],['PARTIALLY_RETURNED','مرتجع جزئي']])('shows the approved return status %s in sales history and on the original receipt',async(invoiceStatus,label)=>{
+ const doc={id:'s',reference:'SALE-42',status:'COMPLETED',invoiceStatus,currency:'SYP',currencyDigits:0,total:'0',subtotal:'0',locationName:'Shop',lines:[],capabilities:{}};
+ const context={business:{id:'b'},permissions:{'returns.create':true,'returns.view':true}};
+ api.mockImplementation(async path=>path.endsWith('/s')?doc:{items:[doc],page:1,pageSize:25,total:1});
+ await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} c={key=>businessCopy.ar[key]} lang="ar"/></LanguageProvider>));
+ const row=host.querySelector('tbody tr');
+ expect(row.textContent).toContain(label);
+ expect(row.textContent).not.toContain('مكتمل');
+ await act(async()=>row.querySelector('button').click());
+ const receipt=host.querySelector('[data-testid="sale-receipt"]');
+ expect(receipt.textContent).toContain(label);
+ expect(receipt.textContent).not.toContain('مكتمل');
+ expect(host.textContent.includes('إلغاء الفاتورة')).toBe(invoiceStatus==='PARTIALLY_RETURNED');
+});
 test('sales open on the business day, and keep date and status on every page',async()=>{
  jest.useFakeTimers();
  try{
@@ -294,7 +308,7 @@ test('sales open on the business day, and keep date and status on every page',as
   expect(lastPath()).toBe('/businesses/b/sales?page=2&from=2026-12-05&to=2026-12-05');
   await act(async()=>fill(date,'2026-12-01'));
   await act(async()=>{status.value='DRAFT';status.dispatchEvent(new Event('change',{bubbles:true}));});
-  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-01&to=2026-12-01&status=DRAFT');
+  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-01&to=2026-12-01&invoiceStatus=DRAFT');
   jest.setSystemTime(new Date('2026-12-05T19:59:59Z'));
   await act(async()=>window.dispatchEvent(new Event('focus')));
   expect(date.value).toBe('2026-12-01');
@@ -302,7 +316,7 @@ test('sales open on the business day, and keep date and status on every page',as
   expect(date.value).toBe('2026-12-05');
   await act(async()=>next.click());
   await act(async()=>jest.advanceTimersByTime(1000));
-  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-06&to=2026-12-06&status=DRAFT');
+  expect(lastPath()).toBe('/businesses/b/sales?page=1&from=2026-12-06&to=2026-12-06&invoiceStatus=DRAFT');
  }finally{jest.useRealTimers();}
 });
 
