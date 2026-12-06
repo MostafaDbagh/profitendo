@@ -27,6 +27,12 @@ export function catalogueRouter(auth:AuthService){
     if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid catalogue filters');res.json(await service.list(ctx(res),bid(req),q.data));
   });
   router.get('/insights',async(req,res)=>{const q=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),search:z.string().trim().max(160).optional(),state:z.enum(['active','inactive','all']).default('active'),filter:z.enum(['all','low','top']).default('all'),lang:z.enum(['ar','en']).default('en'),export:z.enum(['true','false']).default('false').transform(v=>v==='true')}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');res.json(await productInsights(auth,ctx(res),bid(req),q.data));});
+  router.post('/insights/export',validateBody(z.object({
+    productIds:z.array(z.uuid()).min(1).max(10000),lang:z.enum(['ar','en']).default('en'),
+  }).strict()),async(req,res)=>{
+    const {productIds,lang}=req.body;
+    res.json(await productInsights(auth,ctx(res),bid(req),{page:1,state:'all',filter:'all',export:true,lang,productIds}));
+  });
   router.get('/barcode',async(req,res)=>{
     const q=z.object({value:barcode}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid barcode');
     res.json(await service.get(ctx(res),bid(req),{barcode:q.data.value}));

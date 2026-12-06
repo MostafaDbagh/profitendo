@@ -10,7 +10,7 @@ import {downloadCsv} from '../completion-v2/Shared';
 import { unitLabel } from '../catalogue-v2/units';
 import ProductAssets from './ProductAssets';
 import References from './References';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 import {errorText} from '../business-v2/feedbackCopy';
 import { Feedback, Modal, Pager, Select } from '../business-v2/UI';
@@ -21,12 +21,28 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   const path=`/businesses/${context.business.id}/products`,cost=context.permissions['catalogue.cost'],manage=context.permissions['catalogue.edit'],create=context.permissions['catalogue.create'];
   const [page,setPage]=useState(1),[state,setState]=useState('active'),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[edit,setEdit]=useState(() => ['new','setup'].includes(initialAction) && create && cost ? {product:null} : null),[importing,setImporting]=useState(false),[notice,setNotice]=useState('');
   const [filter,setFilter]=useState('all'),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
+  const [selectedIds,setSelectedIds]=useState(()=>new Set());
+  const exportRequest=useRef(null);
+  useEffect(()=>()=>exportRequest.current?.abort(),[]);
   const stock=context.permissions['inventory.view']&&context.permissions['locations.view'],sales=context.permissions['sales.view']&&context.permissions['locations.view'];
   const numberFormat=useMemo(()=>new Intl.NumberFormat(lang==='ar'?'ar-u-nu-latn':'en',{maximumFractionDigits:4}),[lang]);
   const quantity=value=>numberFormat.format(Number(value??0));
   const insightsPath=`${path}/insights?page=${page}&state=${state}&search=${encodeURIComponent(query)}&filter=${filter}`;
   useLiveSearch(search,query,setQuery,setPage);
-  async function exportRows(){setExporting(true);setExportError('');try{downloadCsv(await api(`${insightsPath}&export=true&lang=${lang==='ar'?'ar':'en'}`));}catch(e){setExportError(e.message);}finally{setExporting(false);}}
+  async function exportRows(){
+    if(exportRequest.current)return;
+    const request=new AbortController(),signal=request.signal;
+    exportRequest.current=request;
+    setExporting(true);setExportError('');
+    try{
+      const language=lang==='ar'?'ar':'en';
+      const file=selectedIds.size
+        ? await api(`${path}/insights/export`,{method:'POST',body:{productIds:[...selectedIds],lang:language},signal})
+        : await api(`${insightsPath}&export=true&lang=${language}`,{signal});
+      if(!signal.aborted)downloadCsv(file);
+    }catch(e){if(!signal.aborted)setExportError(e.message);}
+    finally{exportRequest.current=null;if(!signal.aborted)setExporting(false);}
+  }
   const [assets,setAssets]=useState(null),[references,setReferences]=useState(false);
   const [stockProduct,setStockProduct]=useState(null);
   const trigger=useRef(null);
@@ -36,6 +52,29 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   const lookingUp=Boolean(submittedCode&&!lookup.data&&!lookup.error);
   const lookupError=lookup.error==='PRODUCT_NOT_FOUND'?'':lookup.error;
   const {data,error,reload}=useResource(api,insightsPath);
+  const pageIds=data?.items.map(product=>product.id)??[];
+  const pageSelectedCount=pageIds.filter(id=>selectedIds.has(id)).length;
+  function selectProducts(ids,checked){
+    setExportError('');
+    setSelectedIds(previous=>{
+      const next=new Set(previous);
+      for(const id of ids){if(checked)next.add(id);else next.delete(id);}
+      return next;
+    });
+  }
+  const ar=lang==='ar';
+  const selectedLabel=ar?'تصدير المحدد':'Export selected';
+  const checkboxClass='h-4 w-4 shrink-0 accent-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500';
+  function renderHeader(key,label){
+    if(key!=='productName')return label;
+    const selectPage=ar?'تحديد منتجات هذه الصفحة':'Select products on this page';
+    return <label className="inline-flex items-center gap-2.5" title={selectPage}>
+      <input type="checkbox" className={checkboxClass} aria-label={selectPage} disabled={!pageIds.length||exporting}
+        checked={pageIds.length>0&&pageSelectedCount===pageIds.length}
+        ref={input=>{if(input)input.indeterminate=pageSelectedCount>0&&pageSelectedCount<pageIds.length;}}
+        onChange={event=>selectProducts(pageIds,event.target.checked)}/>{label}
+    </label>;
+  }
   const currentResults=query===search.trim()?data:null;
   const checkAllProducts=Boolean(!found&&!lookingUp&&query&&currentResults?.items.length===0&&(state!=='all'||filter!=='all'));
   const allProducts=useResource(api,checkAllProducts?`${path}?state=all&page=1&search=${encodeURIComponent(query)}`:null);
@@ -129,12 +168,21 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
           {stock&&<option value="low">{lang==='ar'?'مخزون منخفض':'Low stock'}</option>}
         </Select>
       </div>}
-      exportAction={<TableCsvButton label={displayLabel('exportCsv')} compactLabel={savedLabels.catalogue_exportCsv}
-        disabled={exporting||!data} onClick={exportRows}/>}
+      exportAction={<TableCsvButton label={selectedIds.size?`${selectedLabel} CSV (${selectedIds.size})`:displayLabel('exportCsv')}
+        compactLabel={selectedIds.size?`${selectedLabel} (${selectedIds.size})`:savedLabels.catalogue_exportCsv}
+        disabled={exporting||(!selectedIds.size&&!data)} onClick={exportRows}/>}
     />}>
     <Feedback error={error||exportError} notice={notice} c={c} retry={error ? reload : exportRows}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
+    {selectedIds.size>0&&<button type="button" className={rowButtonClass} disabled={exporting}
+      onClick={()=>{setExportError('');setSelectedIds(new Set());}}>{ar?'إلغاء التحديد':'Clear selection'}</button>}
     {data&&<div>
-      <CustomizableTable tableName="catalogue" extraFields={extraFields} actionKey="addProduct" {...{context,api,lang}} reload={refreshContext} compact numericHeaders={['productUnitsSold','productAvailableTotal','sellingPrice','purchasePrice','productSaleCount']} tools={false} tableClassName="min-w-[1100px] [&_td]:align-middle [&_td]:whitespace-nowrap" headers={['productName','category',...(sales?['productUnitsSold']:[]),...(stock?['productAvailableTotal']:[]),'sku','barcodeColumn','unit','sellingPrice',...(cost?['purchasePrice']:[]),...(sales?['productSaleCount']:[]),'status',...(manage?['actions']:[])]} empty={!data.items.length} c={c}>{data.items.map(p=><tr key={p.id}><td className="px-5 py-3 font-semibold min-w-48">{p.name}</td><td className="px-5 py-3">{p.category?.trim() || '-'}</td>{sales&&<td className="px-5 py-3 font-semibold tabular text-end"><bdi>{quantity(p.unitsSold)}</bdi></td>}{stock&&<td className="px-5 py-3">
+      <CustomizableTable tableName="catalogue" renderHeader={renderHeader} extraFields={extraFields} actionKey="addProduct" {...{context,api,lang}} reload={refreshContext} compact numericHeaders={['productUnitsSold','productAvailableTotal','sellingPrice','purchasePrice','productSaleCount']} tools={false} tableClassName="min-w-[1100px] [&_td]:align-middle [&_td]:whitespace-nowrap" headers={['productName','category',...(sales?['productUnitsSold']:[]),...(stock?['productAvailableTotal']:[]),'sku','barcodeColumn','unit','sellingPrice',...(cost?['purchasePrice']:[]),...(sales?['productSaleCount']:[]),'status',...(manage?['actions']:[])]} empty={!data.items.length} c={c}>{data.items.map(p=><tr key={p.id}><td className="px-5 py-3 font-semibold min-w-48">
+        <label className="inline-flex cursor-pointer items-center gap-2.5">
+          <input type="checkbox" className={checkboxClass} checked={selectedIds.has(p.id)} disabled={exporting}
+            aria-label={`${ar?'تحديد':'Select'} ${p.name}`} onChange={event=>selectProducts([p.id],event.target.checked)}/>
+          <bdi>{p.name}</bdi>
+        </label>
+      </td><td className="px-5 py-3">{p.category?.trim() || '-'}</td>{sales&&<td className="px-5 py-3 font-semibold tabular text-end"><bdi>{quantity(p.unitsSold)}</bdi></td>}{stock&&<td className="px-5 py-3">
       <div className="flex items-center justify-end gap-1 text-sm text-slate-700">
         <bdi className="font-semibold tabular">{quantity(p.available)}</bdi>
         <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500"

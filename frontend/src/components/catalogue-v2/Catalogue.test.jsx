@@ -45,6 +45,7 @@ async function render(lang, canCreate = true, settings = {}) {
   const api = async (path, options) => {
     const url = new URL(path, 'https://app.example.test');
     paths.push(url);
+    if (url.pathname.endsWith('/insights/export')) return settings.onSelectedExport(options.body);
     if (url.searchParams.get('export') === 'true' && settings.onExport) return settings.onExport();
     if (url.searchParams.get('export') === 'true') return { filename: 'products.csv', csv: 'SKU,Name\r\n001-MILK,Milk' };
     if (url.pathname.endsWith('/product-imports/template')) return { filename: 'product-import-template.' + url.searchParams.get('format'), fileBase64: btoa('template') };
@@ -53,7 +54,7 @@ async function render(lang, canCreate = true, settings = {}) {
       expect(options.body.name).toBe('Lemon');
       return { id: 'lemon', sku: '003-LEMON', active: true };
     }
-    const products = [milk, tea, ...(refreshContext.mock.calls.length ? [{ ...milk, id: 'lemon', sku: '003-LEMON', name: 'Lemon' }] : [])];
+    const products = settings.products || [milk, tea, ...(refreshContext.mock.calls.length ? [{ ...milk, id: 'lemon', sku: '003-LEMON', name: 'Lemon' }] : [])];
     if (url.pathname.endsWith('/barcode')) {
       const code = url.searchParams.get('value');
       if (settings.lookup) return settings.lookup(code, options.signal);
@@ -66,7 +67,8 @@ async function render(lang, canCreate = true, settings = {}) {
     const items = url.pathname.endsWith('/references') ? [] : products.filter(product =>
       (product.active || url.searchParams.get('state') === 'all') &&
       (product.name.toLowerCase().includes(term) || product.sku.toLowerCase().includes(term) || product.barcodes?.includes(term)));
-    return { items, page: 1, pageSize: 25, total: items.length, currency: 'USD' };
+    const page=Number(url.searchParams.get('page')||1);
+    return { items:items.slice((page-1)*25,page*25), page, pageSize:25, total: items.length, currency:'USD' };
   };
   const c = key => businessCopy[lang][key] ?? key;
   await act(async () => root.render(<LanguageProvider><Catalogue {...{ c, lang, api, context }} reload={refreshContext} /></LanguageProvider>));
@@ -109,7 +111,7 @@ const submit = input => act(async () => input.form.dispatchEvent(new Event('subm
 
 test.each(['ar','en'])('the search field accepts exact codes and ordinary names (%s)', async lang => {
   const input = await render(lang);
-  expect(host.querySelectorAll('input')).toHaveLength(1);
+  expect(host.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(1);
   expect(input.labels[0].textContent).toMatch(/scan|امسح/i);
   act(() => { input.focus(); fill(input, '00456'); });
   await submit(input);
@@ -320,4 +322,28 @@ test('retry after a failed export requests the CSV again', async () => {
   await act(async () => exportButton.click());
   await act(async () => host.querySelector('[role="alert"] button').click());
   expect(onExport).toHaveBeenCalledTimes(2);
+});
+
+test('selected CSV keeps choices across pages and searches and clears back to all-results export', async () => {
+  const products=Array.from({length:26},(_,index)=>({...milk,id:String(index),name:'Item '+index,sku:'SKU-'+index}));
+  const onSelectedExport=jest.fn().mockRejectedValue(new Error('SERVER_UNAVAILABLE'));
+  const search=await render('en',true,{products,onSelectedExport});
+  const pageToggle=()=>host.querySelector('thead input[type=checkbox]');
+  const selectRow=()=>host.querySelector('tbody input[type=checkbox]').click();
+  act(selectRow);
+  expect(pageToggle().indeterminate).toBe(true);
+  await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===businessCopy.en.next).click());
+  expect(pageToggle().checked).toBe(false);
+  act(()=>pageToggle().click());
+  expect(pageToggle().checked).toBe(true);
+  await type(search,'Item 8');
+  expect(pageToggle().checked).toBe(false);
+  act(selectRow);
+  const button=host.querySelector('button[aria-label="Export selected CSV (3)"]');
+  await act(async()=>button.click());
+  expect(onSelectedExport).toHaveBeenCalledWith({productIds:['0','25','8'],lang:'en'});
+  expect(paths.some(url=>url.searchParams.get('export')==='true')).toBe(false);
+  act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Clear selection').click());
+  expect(pageToggle().checked).toBe(false);
+  expect(host.querySelector('button[aria-label="Export all results CSV"]')).not.toBeNull();
 });

@@ -4,7 +4,7 @@ import {requireBusiness} from '../businesses/access.js';
 import {ApiError} from '../errors.js';
 import {fixed,scaled} from '../operations/decimal.js';
 import {productExportCsv} from './export.js';
-export type InsightQuery={page:number;search?:string;state:'active'|'inactive'|'all';filter:'all'|'low'|'top';export:boolean;lang?:'ar'|'en'};
+export type InsightQuery={page:number;search?:string;state:'active'|'inactive'|'all';filter:'all'|'low'|'top';export:boolean;lang?:'ar'|'en';productIds?:string[]};
 export async function productInsights(auth:AuthService,ctx:AuthContext,businessId:string,q:InsightQuery){return auth.transaction(async tx=>{
  const a=await requireBusiness(auth,tx,ctx,businessId,'catalogue.view');
  const stock=a.permissions['inventory.view']&&a.permissions['locations.view'],sales=a.permissions['sales.view']&&a.permissions['locations.view'];
@@ -13,9 +13,12 @@ export async function productInsights(auth:AuthService,ctx:AuthContext,businessI
  const locations=stock||sales?await tx.location.findMany({where:scope,select:{id:true,name:true,archivedAt:true}}):[];
  const active=locations.filter(l=>!l.archivedAt),locationIds=locations.map(l=>l.id);
  const productWhere:Prisma.ProductWhereInput={businessId,...(q.state==='all'?{}:{active:q.state==='active'}),...(q.search?{OR:[{name:{contains:q.search,mode:'insensitive' as const}},{sku:{contains:q.search,mode:'insensitive' as const}},{barcodes:{some:{value:q.search}}}]}:{})};
+ const selectedIds=q.productIds && [...new Set(q.productIds)];
+ if(selectedIds)productWhere.id={in:selectedIds};
  const paginated=q.filter==='all'&&!q.export;
  const total=paginated?await tx.product.count({where:productWhere}):0;
  const products=await tx.product.findMany({where:productWhere,include:{barcodes:true},orderBy:[{name:'asc'},{id:'asc'}],skip:paginated?(q.page-1)*25:0,take:paginated?25:10001});
+ if(selectedIds && products.length!==selectedIds.length)throw new ApiError(404,'PRODUCT_NOT_FOUND','Selected product unavailable');
  if(products.length>10000)throw new ApiError(422,'REPORT_TOO_LARGE','Narrow the product search');
  const ids=products.map(p=>p.id);
  const balances=stock?await tx.stockBalance.findMany({where:{businessId,productId:{in:ids},locationId:{in:active.map(l=>l.id)}}}):[];
@@ -34,6 +37,6 @@ export async function productInsights(auth:AuthService,ctx:AuthContext,businessI
   return {...rest,barcodes:barcodes.map(b=>b.value),sellingPrice:sellingPrice.toFixed(4),minimumStock:minimumStock.toFixed(4),...(a.permissions['catalogue.cost']?{purchasePrice:purchasePrice.toFixed(4)}:{}),...(stock?{onHand:fixed(onHand),available:fixed(available),lowStock:lowLocations.length>0,lowLocations,stockByLocation}:{}),...(sales?{saleCount:Number(counts.get(p.id)?.count??0),unitsSold:counts.get(p.id)?.units??'0.0000'}:{})};});
  if(q.filter==='low')rows=rows.filter(p=>p.lowStock);
  if(q.filter==='top')rows=rows.filter(p=>(p.saleCount??0)>0).sort((a,b)=>(b.saleCount??0)-(a.saleCount??0)||a.sku.localeCompare(b.sku)).slice(0,10);
- if(q.export){const headers=['name','sku','unit','category','subcategory','brand','description','barcodes','active','minimumStock','sellingPrice',...(a.permissions['catalogue.cost']?['purchasePrice']:[]),...(sales?['saleCount','unitsSold']:[]),...(stock?['onHand','available','lowStock']:[])];return {filename:'products.csv',csv:productExportCsv(headers,rows,q.lang)};}
+ if(q.export){const headers=['name','sku','unit','category','subcategory','brand','description','barcodes','active','minimumStock','sellingPrice',...(a.permissions['catalogue.cost']?['purchasePrice']:[]),...(sales?['saleCount','unitsSold']:[]),...(stock?['onHand','available','lowStock']:[])];return {filename:selectedIds?'products-selected.csv':'products.csv',csv:productExportCsv(headers,rows,q.lang)};}
  return {page:q.page,pageSize:25,total:paginated?total:rows.length,currency:a.business.baseCurrency,items:paginated?rows:rows.slice((q.page-1)*25,q.page*25)};
 });}

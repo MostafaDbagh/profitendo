@@ -372,3 +372,25 @@ it('allows only one of two different previews with the same identifiers to commi
  expect(results.map(r=>r.status).sort()).toEqual([200,409]);expect(await db.product.count({where:{businessId:business,sku:'RACE-SAME'}})).toBe(1);
  expect(await db.authAudit.count({where:{businessId:business,action:'products.imported',targetId:{in:[a.body.id,b.body.id]}}})).toBe(1);
 });
+
+it('exports exactly the selected catalogue products with current tenant and cost permissions', async()=>{
+ const products=await db.product.createManyAndReturn({data:['Selected A','Skipped B','Selected C'].map((name,index)=>({
+  businessId:business,name,sku:'PICK-'+index,unit:'PIECE',purchasePrice:'12.50',sellingPrice:'25',active:index!==2,
+ }))});
+ const outside=await db.product.create({data:{businessId:other,name:'Other shop',sku:'PICK-0',unit:'PIECE',purchasePrice:'1',sellingPrice:'2'}});
+ const [first,skipped,last]=products.sort((a,b)=>a.sku.localeCompare(b.sku));
+ const exportSelection=(productIds:string[],who=owner,lang='en')=>request(app).post('/api/businesses/'+business+'/products/insights/export')
+  .set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token)).send({productIds,lang});
+ const file=await exportSelection([last!.id,first!.id,first!.id],owner,'ar').expect(200);
+ const {parseCsv}=await import('../src/catalogue/csv.js');
+ const rows=parseCsv(Buffer.from(file.body.csv));
+ expect(file.body.filename).toBe('products-selected.csv');
+ expect(rows[0]!.values).toContain('تكلفة الشراء');
+ expect(rows.slice(1).map(row=>row.values[0])).toEqual([first!.name,last!.name]);
+ expect(file.body.csv).not.toContain(skipped!.name);
+ const restricted=await exportSelection([first!.id],staff).expect(200);
+ expect(restricted.body.csv).not.toContain('Purchase cost');
+ await exportSelection([first!.id,outside.id]).expect(404);
+ await exportSelection([first!.id],foreign).expect(403);
+ await exportSelection([]).expect(422);
+});

@@ -62,6 +62,8 @@ export function createApp(config: Pick<Config, 'CORS_ORIGINS'> & Partial<Pick<Co
   if(auth)app.use('/api/businesses/:businessId/operations',operationsRouter(auth));
   if(auth)app.use('/api/businesses/:businessId/product-imports',productImportRouter(auth));
   if(auth)app.use('/api/businesses/:businessId/products/:productId/image',imageRouter(auth));
+  // A full selection can contain 10,000 product UUIDs.
+  if(auth)app.post('/api/businesses/:businessId/products/insights/export',express.json({limit:'400kb'}));
   // Bound public contact attempts before JSON parsing or database work.
   // The support router also enforces shared per-IP and per-email quotas.
   app.post('/api/support/public', requestBudget(10, 60000));
