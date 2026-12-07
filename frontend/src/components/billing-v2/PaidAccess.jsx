@@ -138,7 +138,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const refreshButton = <button className={buttonClass} disabled={busy} onClick={refresh}><RefreshCw size={16} aria-hidden="true"/>{c('refreshStatus')}</button>;
   return <section className={`space-y-5 sm:space-y-7 ${compact ? 'py-6' : ''}`}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Layers size={22} className="text-orange-600" aria-hidden="true"/>{c('manualRequests')}</h3>
+      <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Layers size={22} className="text-orange-600" aria-hidden="true"/>{billingCopy[lang].plans}</h3>
       {refreshSlot ? createPortal(refreshButton, refreshSlot) : refreshButton}
     </div>
     <Feedback error={failure || state.error || requests.error} c={c} retry={refresh}/>
@@ -146,7 +146,6 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
     {state.data && requests.data && <>
       {hold?.suspendedAt && <p className="font-semibold">{c(hold.subscriptionBlocked?'blocked':'paused')}</p>}
       {pending && paidPlans.length>0 && <section className="space-y-2 text-start">
-        <h4 className="font-semibold">{lang==='ar'?'خطط الاشتراك':'Subscription plans'}</h4>
         <div className={planGridClass}>
           {paidPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
             <PlanDetails {...{plan,lang}} showBadge/>
