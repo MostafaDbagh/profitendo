@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Banknote, Check, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse } from 'lucide-react';
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
@@ -77,6 +77,8 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const saving = useRef(false);
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
   const [selection, setSelection] = useState(null);
+  const paymentOptionsId = useId();
+  const [methodsExpanded, setMethodsExpanded] = useState(true);
   const [draftMethod, setDraftMethod] = useState('SHAM_CASH');
   const selectedPlan = selection?.businessId === businessId && paidPlans.find(plan =>
     plan.id === selection.id && plan.revision === selection.revision);
@@ -103,6 +105,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
         setPage(1);
         setSelection(null);
         setDraftMethod('SHAM_CASH');
+        setMethodsExpanded(true);
       }
       requests.reload();
     } catch (error) {
@@ -167,29 +170,39 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
         {!paidPlans.length && <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(null)}>{lang==='ar'?'طلب تفاصيل الخطط':'Ask about plans'}</button>}
       </div>}
       {(pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && <div className="space-y-3">
-        <p className="text-sm text-slate-600">{c('manualHint')}</p>
-            <fieldset disabled={busy} className="min-w-0 max-w-4xl">
-              <legend className="sr-only">{c('paymentMethod')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {paymentMethods.map(([key, Icon]) => (
-                  <label key={key} className="relative min-w-0">
-                    <input type="radio" name="paymentMethod" value={key} checked={method===key}
-                      onChange={()=>pending ? saveRequest(null,key) : setDraftMethod(key)} className="peer sr-only" />
-                    <span className="flex h-full min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-slate-400 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600 peer-focus-visible:ring-offset-2 peer-disabled:cursor-wait">
-                      <Icon size={18} aria-hidden="true" className="shrink-0" />
-                      <span>{c(key)}</span>
-                      <span aria-hidden="true" className={`ms-auto h-3.5 w-3.5 shrink-0 rounded-full border ${method===key?'border-[4px] border-emerald-700 bg-white':'border-slate-300'}`}/>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-        {!pending && selectedPlan && <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(selectedPlan,draftMethod)}>
-          <Check size={16} aria-hidden="true"/>{lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'}
-        </button>}
+        <div id={paymentOptionsId} hidden={!pending && !methodsExpanded} className="space-y-3">
+          <p className="text-sm text-slate-600">{c('manualHint')}</p>
+          <fieldset disabled={busy} className="min-w-0 max-w-4xl">
+            <legend className="sr-only">{c('paymentMethod')}</legend>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {paymentMethods.map(([key, Icon]) => (
+                <label key={key} className="relative min-w-0">
+                  <input type="radio" name="paymentMethod" value={key} checked={method===key}
+                    onChange={()=>pending ? saveRequest(null,key) : setDraftMethod(key)} className="peer sr-only" />
+                  <span className="flex h-full min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-slate-400 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600 peer-focus-visible:ring-offset-2 peer-disabled:cursor-wait">
+                    <Icon size={18} aria-hidden="true" className="shrink-0" />
+                    <span>{c(key)}</span>
+                    <span aria-hidden="true" className={`ms-auto h-3.5 w-3.5 shrink-0 rounded-full border ${method===key?'border-[4px] border-emerald-700 bg-white':'border-slate-300'}`}/>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        {!pending && selectedPlan && <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(selectedPlan,draftMethod)}>
+            <Check size={16} aria-hidden="true"/>{lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'}
+          </button>
+          <button type="button" className={`${buttonClass} !bg-white !text-slate-700 hover:!bg-slate-50`}
+            aria-controls={paymentOptionsId} aria-expanded={methodsExpanded} onClick={()=>setMethodsExpanded(open=>!open)}>
+            {methodsExpanded
+              ? (lang==='ar'?'إخفاء طرق الدفع':'Hide payment methods')
+              : (lang==='ar'?'إظهار طرق الدفع':'Show payment methods')}
+          </button>
+        </div>}
       </div>}
       <section aria-labelledby="registration-requests-title" className="min-w-0 space-y-3 border-t border-slate-200 pt-5 sm:pt-7">
-        <h3 id="registration-requests-title" className="text-lg font-bold text-slate-900">{lang==='ar'?'طلبات التسجيل':'Registration requests'}</h3>
+        <h3 id="registration-requests-title" className="text-lg font-bold text-slate-900">{c('manualRequests')}</h3>
         {rows.length ? <Table compact tools={false} headers={lang==='ar'?['الخطة','نوع الطلب','تاريخ الطلب','طريقة الدفع','الحالة','الإجراء']:['Plan','Request type','Request date','Payment method','Status','Action']} c={label=>label}>
           {rows.map(row => <tr key={row.id}>
             <td className="font-semibold">{row.plan ? planName(row.plan,lang) : '—'}</td>
@@ -205,7 +218,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
               ? <button type="button" className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:row.id,revision:row.revision})}>{c('cancelRequest')}</button>
               : '—'}</td>
           </tr>)}
-        </Table> : <p className="text-sm text-slate-500">{lang==='ar'?'لا توجد طلبات تسجيل لعرضها.':'No registration requests to display.'}</p>}
+        </Table> : <p className="text-sm text-slate-500">{lang==='ar'?'لا توجد طلبات اشتراك لعرضها.':'No subscription requests to display.'}</p>}
         {requests.data.total > requests.data.pageSize && <Pager data={requests.data} setPage={setPage} c={c}/>}
       </section>
     </>}
