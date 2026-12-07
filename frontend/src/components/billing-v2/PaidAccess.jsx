@@ -1,9 +1,9 @@
 import { createPortal } from 'react-dom';
 import { useRef, useState } from 'react';
-import { Banknote, Check, Clock, EyeOff, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse, XCircle } from 'lucide-react';
+import { Banknote, Check, EyeOff, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse } from 'lucide-react';
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Modal, buttonClass, primaryClass } from '../business-v2/UI';
+import { Feedback, Modal, Table, buttonClass, primaryClass } from '../business-v2/UI';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import { billingCopy, planName } from './copy';
 import { translator } from '../support-v2/copy';
@@ -16,6 +16,13 @@ const paymentMethods = [
 ];
 
 const cancelledTone = 'bg-red-50 text-red-800 ring-1 ring-inset ring-red-200';
+
+const requestTones = {
+  PENDING: 'bg-amber-50 text-amber-800',
+  APPROVED: 'bg-emerald-50 text-emerald-800',
+  CANCELLED: cancelledTone,
+  REJECTED: 'bg-red-50 text-red-800',
+};
 
 const planGridClass = "grid grid-flow-col auto-cols-[minmax(14rem,1fr)] gap-3 overflow-x-auto p-1 sm:grid-flow-row sm:grid-cols-3";
 
@@ -75,22 +82,21 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
   const cancelTrigger = useRef(null);
   const [cancelError, setCancelError] = useState('');
   const [failure, setFailure] = useState('');
-  const latest = requests.data?.[0];
   const pending = requests.data?.find(row => row.status === 'PENDING');
-  const [hiddenKey, setHiddenKey] = useState(null);
-  const cancelledKey = latest?.status === 'CANCELLED' && latest.id
-    ? `billing:hidden-request:${businessId}:${latest.id}` : null;
-  let dismissed = cancelledKey && hiddenKey === cancelledKey;
-  if (cancelledKey && !dismissed) {
-    try { dismissed = localStorage.getItem(cancelledKey) === '1'; } catch { /* Storage may be unavailable. */ }
+  const [hiddenRequests, setHiddenRequests] = useState([]);
+  const storageKey = id => `billing:hidden-request:${businessId}:${id}`;
+  const rows = (requests.data || []).filter(row => {
+    if (row.status !== 'CANCELLED') return true;
+    const key = storageKey(row.id);
+    if (hiddenRequests.includes(key)) return false;
+    try { return localStorage.getItem(key) !== '1'; } catch { return true; }
+  });
+  function hideCancelledRequest(id) {
+    const key = storageKey(id);
+    setHiddenRequests(keys => [...keys, key]);
+    try { localStorage.setItem(key, '1'); } catch { /* In-memory dismissal still works. */ }
   }
-  function hideCancelledRequest() {
-    setHiddenKey(cancelledKey);
-    try { localStorage.setItem(cancelledKey, '1'); } catch { /* In-memory dismissal still works. */ }
-  }
-  const visible = pending || (!dismissed && latest);
   const method = pending ? pending.paymentMethod : draftMethod;
-  const StatusIcon = pending ? Clock : visible?.status === 'APPROVED' ? Check : XCircle;
   const hold = state.data?.accessStatus;
   function refresh() { requests.reload(); state.reload(); onRefresh?.(); }
   async function saveRequest(plan, method='SHAM_CASH') {
@@ -152,24 +158,6 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
           </article>)}
         </div>
       </section>}
-      {visible && <div role="status" className={`space-y-2 rounded-xl p-4 text-sm ${visible.status === 'CANCELLED' ? `w-fit max-w-full break-words ${cancelledTone}` : 'border border-slate-200 bg-slate-50'}`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            {visible.status !== 'CANCELLED' && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-current/10 bg-white"><StatusIcon size={20} aria-hidden="true"/></span>}
-            <div className="min-w-0">
-              <p className="break-words font-bold">{visible.plan ? planName(visible.plan,lang) : c(visible.kind || 'SUBSCRIBE')}</p>
-              <p className="text-xs">{visible.plan && <>{c(visible.kind || 'SUBSCRIBE')} · </>}{visible.paymentMethod && <>{c(visible.paymentMethod)} · </>}<strong>{c(visible.status)}</strong></p>
-            </div>
-          </div>
-        {visible.status === 'CANCELLED' && cancelledKey && <button type="button" onClick={hideCancelledRequest}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-red-800 hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-700">
-          <EyeOff size={16} aria-hidden="true"/>{lang==='ar'?'إخفاء':'Hide'}
-        </button>}
-        {pending && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:pending.id,revision:pending.revision})}>{c('cancelRequest')}</button>}
-        </div>
-        {visible.instructions && pending && <div><b>{c('paymentInstructions')}</b><p dir="auto" className="whitespace-pre-wrap break-words">{visible.instructions}</p></div>}
-        {visible.reason && <p dir="auto">{visible.reason}</p>}
-      </div>}
       {!pending && state.data.manualTermId && <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm ${state.data.status === 'CANCELLED_PAID' ? cancelledTone : 'bg-slate-50'}`}>
         <p>{c(state.data.status)} · {paidThrough} (UTC)</p>
         {state.data.status==='ACTIVE' && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'subscription',id:state.data.manualTermId})}>{c('cancelManual')}</button>}
@@ -208,6 +196,24 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
           <Check size={16} aria-hidden="true"/>{lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'}
         </button>}
       </div>}
+      <section aria-labelledby="registration-requests-title" className="min-w-0 space-y-3 border-t border-slate-200 pt-6">
+        <h3 id="registration-requests-title" className="text-lg font-bold text-slate-900">{lang==='ar'?'طلبات التسجيل':'Registration requests'}</h3>
+        {rows.length ? <Table compact tools={false} headers={lang==='ar'?['الخطة','نوع الطلب','طريقة الدفع','الحالة','الإجراء']:['Plan','Request type','Payment method','Status','Action']} c={label=>label}>
+          {rows.map(row => <tr key={row.id}>
+            <td className="font-semibold">{row.plan ? planName(row.plan,lang) : '—'}</td>
+            <td>{c(row.kind || 'SUBSCRIBE')}</td>
+            <td>{row.paymentMethod ? c(row.paymentMethod) : '—'}</td>
+            <td>
+              <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${requestTones[row.status] || 'bg-slate-100 text-slate-700'}`}>{c(row.status)}</span>
+              {row.instructions && row.status==='PENDING' && <p className="mt-2 whitespace-pre-wrap break-words text-sm"><strong>{c('paymentInstructions')}</strong><br/><bdi>{row.instructions}</bdi></p>}
+              {row.reason && <p dir="auto" className="mt-1 break-words text-sm">{row.reason}</p>}
+            </td>
+            <td>{row.status==='PENDING'
+              ? <button type="button" className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:row.id,revision:row.revision})}>{c('cancelRequest')}</button>
+              : row.status==='CANCELLED' ? <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-red-800 hover:bg-red-50" onClick={()=>hideCancelledRequest(row.id)}><EyeOff size={16} aria-hidden="true"/>{lang==='ar'?'إخفاء':'Hide'}</button> : '—'}</td>
+          </tr>)}
+        </Table> : <p className="text-sm text-slate-500">{lang==='ar'?'لا توجد طلبات تسجيل لعرضها.':'No registration requests to display.'}</p>}
+      </section>
     </>}
     {cancellation && <Modal title={cancelLabel} description={cancellation.kind==='request'?c('withdrawHint'):lang==='ar'?`سيبقى اشتراكك متاحاً حتى نهاية الفترة المدفوعة في ${paidThrough} (UTC).`:`Your subscription will remain available through the paid period ending ${paidThrough} (UTC).`} {...{c,lang,busy}} close={()=>setCancellation(null)} returnFocus={cancelTrigger.current}>
       {cancellingPlan && <article className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-start"><PlanDetails plan={cancellingPlan} lang={lang}/></article>}
