@@ -15,6 +15,10 @@ const paymentMethods = [
   ['PAYPAL', Globe],
 ];
 
+const cancelledTone = 'bg-red-50 text-red-800 ring-1 ring-inset ring-red-200';
+
+const planGridClass = "grid grid-flow-col auto-cols-[minmax(14rem,1fr)] gap-3 overflow-x-auto p-1 sm:grid-flow-row sm:grid-cols-3";
+
 function PlanDetails({plan,lang}) {
   return <span className="block min-w-0 space-y-1 text-start">
                 <span className="block font-bold text-slate-900">{planName(plan,lang)}</span>
@@ -91,27 +95,27 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
       {hold?.suspendedAt && <p className="font-semibold">{c(hold.subscriptionBlocked?'blocked':'paused')}</p>}
       {pending && paidPlans.length>0 && <section className="space-y-2 text-start">
         <h4 className="font-semibold">{lang==='ar'?'خطط الاشتراك':'Subscription plans'}</h4>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className={planGridClass}>
           {paidPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
             <PlanDetails {...{plan,lang}}/>
           </article>)}
         </div>
       </section>}
-      {visible && <div role="status" className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+      {visible && <div role="status" className={`space-y-2 rounded-xl p-4 text-sm ${visible.status === 'CANCELLED' ? cancelledTone : 'bg-slate-50'}`}>
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{visible.plan && <>{planName(visible.plan,lang)} · </>}{c(visible.kind || 'SUBSCRIBE')} · {c(visible.status)}{visible.paymentMethod && <> · {c(visible.paymentMethod)}</>}</p>
         {pending && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:pending.id,revision:pending.revision})}>{c('cancelRequest')}</button>}
         </div>
         {visible.instructions && pending && <div><b>{c('paymentInstructions')}</b><p dir="auto" className="whitespace-pre-wrap break-words">{visible.instructions}</p></div>}
         {visible.reason && <p dir="auto">{visible.reason}</p>}
       </div>}
-      {!pending && state.data.manualTermId && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-4 text-sm">
+      {!pending && state.data.manualTermId && <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm ${state.data.status === 'CANCELLED_PAID' ? cancelledTone : 'bg-slate-50'}`}>
         <p>{c(state.data.status)} · {paidThrough} (UTC)</p>
         {state.data.status==='ACTIVE' && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'subscription',id:state.data.manualTermId})}>{c('cancelManual')}</button>}
       </div>}
       {!pending && !hold?.subscriptionBlocked && <div className="space-y-3">
-        <fieldset disabled={busy} className="min-w-0 max-w-4xl">
+        <fieldset disabled={busy} className="min-w-0 w-full">
           <legend className="mb-2 font-semibold text-slate-900">{lang==='ar'?'اختر خطة لإرسال طلب الاشتراك':'Select a plan to send your request'}</legend>
-          {paidPlans.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {paidPlans.length ? <div className={planGridClass}>
             {paidPlans.map(plan=><button type="button" key={plan.id} onClick={()=>saveRequest(plan)}
               className="rounded-xl border border-slate-200 bg-white p-4 text-start hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
               <PlanDetails {...{plan,lang}}/>

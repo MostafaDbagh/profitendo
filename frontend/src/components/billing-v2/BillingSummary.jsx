@@ -1,10 +1,12 @@
-import { CalendarDays, ShieldCheck, Store, Users, Warehouse } from 'lucide-react';
+import { Ban, CalendarDays, ShieldCheck, Store, Users, Warehouse } from 'lucide-react';
 import { planName } from './copy';
 
 export default function BillingSummary({ data, context, c, lang }) {
   const t = (en, ar) => lang === 'ar' ? ar : en;
   const plan = data.subscription?.plan;
   const status = data.status==='EXPIRED' && data.paidUntil ? t('Subscription expired','انتهى الاشتراك') : ({ ACTIVE:t('Paid subscription active','اشتراك مدفوع نشط'), CANCELLED_PAID:t('Cancelled · access until period end','ملغى — متاح حتى نهاية الفترة'), REVIEW:t('Payment under review','الدفع قيد المراجعة') })[data.status] || c(data.status);
+  const cancelled = data.status === 'CANCELLED_PAID' || data.status === 'CANCELLED';
+  const StatusIcon = cancelled ? Ban : ShieldCheck;
   const usage = plan ? [
     { key:'teamPlaces', icon:Users, used:data.usage.reservedMembers, limit:plan.maxMembers },
     { key:'maxWarehouses', icon:Warehouse, used:data.locationUsage?.maxWarehouses ?? 0, limit:plan.maxWarehouses },
@@ -18,7 +20,7 @@ export default function BillingSummary({ data, context, c, lang }) {
       <div className="relative space-y-3">
         <p className="text-sm font-bold text-amber-200">{t('Your current plan','خطتك الحالية')}</p>
         <h3 className="break-words text-2xl font-bold leading-snug sm:text-3xl">{plan ? planName(plan,lang) : t('Choose your first plan','اختر خطتك الأولى')}</h3>
-        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-semibold ${data.active?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900'}`}><ShieldCheck size={17} aria-hidden="true" />{status}</span>
+        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-semibold ${cancelled?'bg-red-50 text-red-800':data.active?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900'}`}><StatusIcon size={17} aria-hidden="true" />{status}</span>
         {plan && endsAt && <p className="flex items-center gap-2 text-sm font-semibold leading-relaxed"><CalendarDays className="shrink-0 text-amber-200" size={19} aria-hidden="true" /><span>{data.paidUntil?t('Paid period ends','نهاية الفترة المدفوعة'):c('trialEnds')} · <time dateTime={endsAt}>{new Date(endsAt).toLocaleDateString(lang==='ar'?'ar':'en',{day:'numeric',month:'long',year:'numeric',timeZone:context.business.timezone})}</time> <bdi>({context.business.timezone})</bdi></span></p>}
         {data.status==='AWAITING_ACTIVATION'&&<p className="text-sm text-white/90">{t('Your payment was received. Super Admin will confirm it and activate your subscription.','تم استلام دفعتك. ستؤكدها إدارة المنصة وتفعّل اشتراكك.')}</p>}
         {data.status==='EXPIRED' && <p className="text-sm text-white/90 max-w-xl">{c('expiredHint')}</p>}
