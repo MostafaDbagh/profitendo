@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useRef, useState } from 'react';
-import { Banknote, Check, Clock, CreditCard, Globe, Landmark, Layers, RefreshCw, Wallet, XCircle } from 'lucide-react';
+import { Banknote, Check, Clock, Globe, Landmark, Layers, RefreshCw, Store, Users, Wallet, Warehouse, XCircle } from 'lucide-react';
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, buttonClass, primaryClass } from '../business-v2/UI';
@@ -19,12 +19,32 @@ const cancelledTone = 'bg-red-50 text-red-800 ring-1 ring-inset ring-red-200';
 
 const planGridClass = "grid grid-flow-col auto-cols-[minmax(14rem,1fr)] gap-3 overflow-x-auto p-1 sm:grid-flow-row sm:grid-cols-3";
 
+const planLimits = [
+  {key:'maxMembers', icon:Users, en:'Team seats', ar:'أعضاء الفريق'},
+  {key:'maxWarehouses', icon:Warehouse, en:'Warehouses', ar:'المستودعات'},
+  {key:'maxShops', icon:Store, en:'Stores', ar:'المتاجر'},
+];
+
 function PlanDetails({plan,lang}) {
-  return <span className="block min-w-0 space-y-1 text-start">
-                <span className="flex items-center gap-2 font-bold text-slate-900"><CreditCard size={18} className="shrink-0 text-emerald-700" aria-hidden="true"/>{planName(plan,lang)}</span>
-                <span className="block text-sm font-semibold text-emerald-800"><bdi>{currencyFormatter(lang,{style:'currency',currency:plan.currency}).format(plan.priceMinor/100)}</bdi> · {billingCopy[lang][plan.interval]}</span>
-                <span className="block text-xs leading-relaxed text-slate-600">{lang==='ar'?`أعضاء الفريق: ${plan.maxMembers} · المستودعات: ${plan.maxWarehouses} · المتاجر: ${plan.maxShops}`:`Team seats: ${plan.maxMembers} · Warehouses: ${plan.maxWarehouses} · Stores: ${plan.maxShops}`}</span>
-              </span>;
+  const price = currencyFormatter(lang,{style:'currency',currency:plan.currency}).format(plan.priceMinor/100);
+  return <span className="block min-w-0 text-start">
+    <span className="flex items-center gap-3">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
+        <Layers size={20} aria-hidden="true"/>
+      </span>
+      <span className="min-w-0">
+        <span className="block break-words font-bold text-slate-900">{planName(plan,lang)}</span>
+        <span className="block text-sm font-semibold text-emerald-800"><bdi>{price}</bdi> · {billingCopy[lang][plan.interval]}</span>
+      </span>
+    </span>
+    <span className="mt-3 grid gap-2 border-t border-slate-200 pt-3">
+      {planLimits.map(({key,icon:Icon,en,ar}) => <span key={key} className="flex items-center gap-2 text-sm text-slate-700">
+        <Icon size={16} className="shrink-0 text-slate-500" aria-hidden="true"/>
+        <span>{lang==='ar' ? ar : en}</span>
+        <bdi className="ms-auto font-semibold tabular-nums text-slate-900">{plan[key]}</bdi>
+      </span>)}
+    </span>
+  </span>;
 }
 
 export default function PaidAccess({businessId, api, lang, compact=false, onRefresh, refreshSlot}) {
@@ -109,7 +129,7 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
           </article>)}
         </div>
       </section>}
-      {visible && <div role="status" className={`space-y-2 rounded-xl p-4 text-sm ${visible.status === 'CANCELLED' ? cancelledTone : 'border border-slate-200 bg-slate-50'}`}>
+      {visible && <div role="status" className={`space-y-2 rounded-xl p-4 text-sm ${visible.status === 'CANCELLED' ? `w-fit max-w-full break-words ${cancelledTone}` : 'border border-slate-200 bg-slate-50'}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-current/10 bg-white"><StatusIcon size={20} aria-hidden="true"/></span>
