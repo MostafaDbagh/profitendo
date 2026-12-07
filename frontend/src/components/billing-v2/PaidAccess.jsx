@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useRef, useState } from 'react';
-import { Banknote, Check, Clock, Globe, Landmark, Layers, RefreshCw, Store, Users, Wallet, Warehouse, XCircle } from 'lucide-react';
+import { Banknote, Check, Clock, EyeOff, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse, XCircle } from 'lucide-react';
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, buttonClass, primaryClass } from '../business-v2/UI';
@@ -25,17 +25,29 @@ const planLimits = [
   {key:'maxShops', icon:Store, en:'Stores', ar:'المتاجر'},
 ];
 
-function PlanDetails({plan,lang}) {
+const planThemes = {
+  'business-basic-monthly': {icon:Sprout, color:'bg-emerald-100 text-emerald-800'},
+  'business-plus-monthly': {icon:Rocket, color:'bg-sky-100 text-sky-800'},
+  'business-pro-monthly': {icon:Gem, color:'bg-violet-100 text-violet-800'},
+};
+
+function PlanDetails({plan,lang,showBadge=false}) {
+  const {icon:PlanIcon, color} = planThemes[plan.code] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
+  const featured = showBadge && plan.currency === 'USD' && plan.priceMinor === 2000 && plan.interval === 'MONTH';
   const price = currencyFormatter(lang,{style:'currency',currency:plan.currency}).format(plan.priceMinor/100);
   return <span className="block min-w-0 text-start">
-    <span className="flex items-center gap-3">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
-        <Layers size={20} aria-hidden="true"/>
+    <span className="flex flex-wrap items-start justify-between gap-2">
+      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${color}`}>
+        <PlanIcon size={23} aria-hidden="true"/>
       </span>
-      <span className="min-w-0">
-        <span className="block break-words font-bold text-slate-900">{planName(plan,lang)}</span>
-        <span className="block text-sm font-semibold text-emerald-800"><bdi>{price}</bdi> · {billingCopy[lang][plan.interval]}</span>
-      </span>
+      {featured && <span className="rounded-full bg-emerald-800 px-2.5 py-1 text-xs font-bold text-white">
+        {lang==='ar'?'الأكثر طلبًا':'Most requested'}
+      </span>}
+    </span>
+    <span className="mt-3 block break-words text-lg font-bold text-slate-900">{planName(plan,lang)}</span>
+    <span className="mt-1 flex flex-wrap items-baseline gap-2">
+      <bdi className="text-2xl font-bold tabular-nums text-emerald-800">{price}</bdi>
+      <span className="text-sm text-slate-600">{billingCopy[lang][plan.interval]}</span>
     </span>
     <span className="mt-3 grid gap-2 border-t border-slate-200 pt-3">
       {planLimits.map(({key,icon:Icon,en,ar}) => <span key={key} className="flex items-center gap-2 text-sm text-slate-700">
@@ -65,7 +77,18 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
   const [failure, setFailure] = useState('');
   const latest = requests.data?.[0];
   const pending = requests.data?.find(row => row.status === 'PENDING');
-  const visible = pending || latest;
+  const [hiddenKey, setHiddenKey] = useState(null);
+  const cancelledKey = latest?.status === 'CANCELLED' && latest.id
+    ? `billing:hidden-request:${businessId}:${latest.id}` : null;
+  let dismissed = cancelledKey && hiddenKey === cancelledKey;
+  if (cancelledKey && !dismissed) {
+    try { dismissed = localStorage.getItem(cancelledKey) === '1'; } catch { /* Storage may be unavailable. */ }
+  }
+  function hideCancelledRequest() {
+    setHiddenKey(cancelledKey);
+    try { localStorage.setItem(cancelledKey, '1'); } catch { /* In-memory dismissal still works. */ }
+  }
+  const visible = pending || (!dismissed && latest);
   const method = pending ? pending.paymentMethod : draftMethod;
   const StatusIcon = pending ? Clock : visible?.status === 'APPROVED' ? Check : XCircle;
   const hold = state.data?.accessStatus;
@@ -125,19 +148,23 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
         <h4 className="font-semibold">{lang==='ar'?'خطط الاشتراك':'Subscription plans'}</h4>
         <div className={planGridClass}>
           {paidPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
-            <PlanDetails {...{plan,lang}}/>
+            <PlanDetails {...{plan,lang}} showBadge/>
           </article>)}
         </div>
       </section>}
       {visible && <div role="status" className={`space-y-2 rounded-xl p-4 text-sm ${visible.status === 'CANCELLED' ? `w-fit max-w-full break-words ${cancelledTone}` : 'border border-slate-200 bg-slate-50'}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-current/10 bg-white"><StatusIcon size={20} aria-hidden="true"/></span>
+            {visible.status !== 'CANCELLED' && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-current/10 bg-white"><StatusIcon size={20} aria-hidden="true"/></span>}
             <div className="min-w-0">
               <p className="break-words font-bold">{visible.plan ? planName(visible.plan,lang) : c(visible.kind || 'SUBSCRIBE')}</p>
               <p className="text-xs">{visible.plan && <>{c(visible.kind || 'SUBSCRIBE')} · </>}{visible.paymentMethod && <>{c(visible.paymentMethod)} · </>}<strong>{c(visible.status)}</strong></p>
             </div>
           </div>
+        {visible.status === 'CANCELLED' && cancelledKey && <button type="button" onClick={hideCancelledRequest}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-red-800 hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-700">
+          <EyeOff size={16} aria-hidden="true"/>{lang==='ar'?'إخفاء':'Hide'}
+        </button>}
         {pending && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:pending.id,revision:pending.revision})}>{c('cancelRequest')}</button>}
         </div>
         {visible.instructions && pending && <div><b>{c('paymentInstructions')}</b><p dir="auto" className="whitespace-pre-wrap break-words">{visible.instructions}</p></div>}
@@ -153,7 +180,7 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
           {paidPlans.length ? <div className={planGridClass}>
             {paidPlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision})}
               className="rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
-              <PlanDetails {...{plan,lang}}/>
+              <PlanDetails {...{plan,lang}} showBadge/>
             </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>
