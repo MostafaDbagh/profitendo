@@ -14,6 +14,7 @@ export default function Subscription({ context, api, lang }) {
   const path = `/billing/businesses/${context.business.id}`, { data, error, reload } = useResource(api,path);
   const [selected,setSelected] = useState(null), [busy,setBusy] = useState(false), [failure,setFailure] = useState(''), [notice,setNotice] = useState('');
   const trigger = useRef(null);
+  const [refreshSlot, setRefreshSlot] = useState(null);
   const refreshStatus = useRef(reload);
   refreshStatus.current = reload;
   useEffect(() => {
@@ -23,12 +24,12 @@ export default function Subscription({ context, api, lang }) {
     return () => { window.removeEventListener('focus', refresh); clearInterval(timer); };
   }, []);
   async function start() { setBusy(true); setFailure(''); try { await api(`${path}/trial`,{method:'POST',body:{planId:selected.id}}); setSelected(null); setNotice('started'); reload(); } catch(e) { setFailure(e.message); } finally { setBusy(false); } }
-  return <PageLayout className="bg-white"><h2 className="text-start text-2xl font-bold leading-snug sm:text-4xl">{c('billing')}</h2><Feedback error={error} notice={notice} c={c} retry={error==='BILLING_MFA_SETUP_REQUIRED'?undefined:reload} />{error==='BILLING_MFA_SETUP_REQUIRED'&&<Link className={primaryClass} to="?tab=security">{c('security')}</Link>}{!data && !error && <LoadingState>{c('loading')}</LoadingState>}{data && <>
+  return <PageLayout className="bg-white"><header className="flex items-start justify-between gap-3 ltr:flex-row-reverse"><h2 className="min-w-0 text-start text-2xl font-bold leading-snug sm:text-4xl">{c('billing')}</h2><div className="shrink-0" ref={setRefreshSlot}/></header><Feedback error={error} notice={notice} c={c} retry={error==='BILLING_MFA_SETUP_REQUIRED'?undefined:reload} />{error==='BILLING_MFA_SETUP_REQUIRED'&&<Link className={primaryClass} to="?tab=security">{c('security')}</Link>}{!data && !error && <LoadingState>{c('loading')}</LoadingState>}{data && <>
     <BillingSummary {...{data,context,c,lang}} />
     {data.status === 'NOT_STARTED' && !data.plans.some(p=>p.trialDays>0&&p.priceMinor===null) && <p className="text-sm text-slate-500">{c('PLAN_UNAVAILABLE')}</p>}
     {data.status === 'NOT_STARTED' && <div className="grid lg:grid-cols-2 gap-4">{data.plans.filter(p=>p.trialDays>0&&p.priceMinor===null).map(p=><div key={p.id} className={`${panelClass} space-y-4`}><h3 className="font-bold">{planName(p,lang)}</h3><dl className="space-y-2 text-sm">{['trialDays','maxMembers','maxWarehouses','maxShops'].map(k=><div key={k} className="flex justify-between gap-4"><dt className="text-slate-500">{c(k)}</dt><dd className="font-semibold">{p[k]}</dd></div>)}</dl><button className={primaryClass} onClick={e=>{trigger.current=e.currentTarget;setFailure('');setSelected(p);}}>{c('startTrial')}</button></div>)}</div>}
     <div className="divide-y divide-gray-200 text-start">
-    <PaidAccess onRefresh={reload} compact businessId={context.business.id} {...{api,lang}}/>
+    <PaidAccess refreshSlot={refreshSlot} onRefresh={reload} compact businessId={context.business.id} {...{api,lang}}/>
 
       <Receipts compact businessId={context.business.id} timezone={context.business.timezone} {...{api,c,lang}} />
       <Cancellation compact businessId={context.business.id} {...{api,c,lang}} />
