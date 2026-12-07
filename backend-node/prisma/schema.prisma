@@ -77,6 +77,7 @@ model Business {
   revision     Int @default(0)
   currencyLockedAt DateTime? @map("currency_locked_at") @db.Timestamptz(3)
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriptionBlocked Boolean @default(false) @map("subscription_blocked")
   suspendedAt  DateTime? @map("suspended_at") @db.Timestamptz(3)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   reportPreferences ReportPreference[]
@@ -297,7 +298,7 @@ model BillingAudit {
   id         String @id @default(uuid()) @db.Uuid
   actorId    String @map("actor_id") @db.Uuid
   businessId String? @map("business_id") @db.Uuid
-  planId     String @map("plan_id") @db.Uuid
+  planId     String? @map("plan_id") @db.Uuid
   action     String
   changes    Json
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -943,10 +944,13 @@ model ProductImage {
 
 model PaidApproval {
   business Business @relation(fields:[businessId],references:[id],onDelete:Cascade)
-  plan BillingPlan @relation(fields:[planId],references:[id])
+  plan BillingPlan? @relation(fields:[planId],references:[id])
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid
-  planId String @map("plan_id") @db.Uuid
+  kind String?
+  paymentMethod String? @map("payment_method")
+  instructions String @default("")
+  planId String? @map("plan_id") @db.Uuid
   requestedBy String @map("requested_by") @db.Uuid
   status String @default("PENDING")
   reason String @default("")

@@ -7,7 +7,7 @@ function PaymentDetails({changes,c,lang}){
   if(v===null||v===undefined)return '—';
   if(['amountMinor','creditMinor'].includes(key))return money(v);
   if(['startsAt','endsAt','paidUntil'].includes(key))return new Date(v).toLocaleString(lang);
-  if(key==='method')return v==='SHAM_CASH'?c('auditShamCash'):v==='PAYPAL'?'PayPal':String(v);
+  if(key==='method')return v==='SHAM_CASH'?c('auditShamCash'):v==='PAYPAL'?'PayPal':c(v);
   return String(v);
  };
  return <dl className="space-y-1 break-words">{Object.entries(paymentFields).filter(([key])=>key in changes).map(([key,label])=><div key={key}><dt className="inline font-medium">{c(label)}: </dt><dd className="inline"><bdi>{value(key,changes[key])}</bdi></dd></div>)}{Array.isArray(changes.replacedPayments)&&changes.replacedPayments.length>0&&<div><dt className="font-medium">{c('auditReplacedPayments')}:</dt><dd><ul className="space-y-2 mt-1">{changes.replacedPayments.map(payment=><li key={payment.id}>{c('auditPaymentId')}: <bdi>{payment.id}</bdi><br/>{c('auditPlanId')}: <bdi>{payment.planId}</bdi></li>)}</ul></dd></div>}</dl>;

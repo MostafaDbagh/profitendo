@@ -1,7 +1,6 @@
 import {readSmsSettings} from './auth/sms-settings.js';
 import {readMailSettings} from './auth/mail-settings.js';
 import { checkSeedEnvironment } from './staging/guard.js';
-import { checkoutConfiguration } from './billing/paypal/launch.js';
 import 'dotenv/config';
 import { pino } from 'pino';
 import { readConfig } from './config.js';
@@ -16,7 +15,6 @@ const authSettings = readAuthSettings(process.env);
 readMailSettings(process.env);
 readSmsSettings(process.env,false);
 const paypalSettings = readPayPalSettings(process.env);
-if(checkoutConfiguration().enabled&&!paypalSettings)throw new Error("Checkout requires provider configuration");
 if (!config.CORS_ORIGINS.includes(authSettings.appOrigin)) throw new Error('APP_ORIGIN must be included in CORS_ORIGINS');
 const logger = pino({ level: config.LOG_LEVEL });
 const db = createDatabase(config.DATABASE_URL);

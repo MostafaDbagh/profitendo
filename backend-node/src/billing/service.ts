@@ -1,4 +1,3 @@
-import { checkoutConfiguration } from './paypal/launch.js';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { ApiError } from '../errors.js';
 import { requireBusiness } from '../businesses/access.js';
@@ -60,7 +59,8 @@ export class BillingService {
     return this.auth.transaction(async tx => {
       await requireBillingOwner(this.auth, tx, ctx, businessId);
       const { subscription, active, status, paidUntil } = await billingState(tx, businessId);
-      return { status, active, checkoutAvailable: checkoutConfiguration().enabled, paidUntil, subscription, usage: await memberUsage(tx, businessId),
+      const hasPaidHistory = !!paidUntil || !!await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
+      return { status, active, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
         locationUsage: { maxWarehouses: await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}}), maxShops: await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}}) },
         plans: await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) };
     });
@@ -76,7 +76,7 @@ export class BillingService {
     });
   }
   async plans(ctx: AuthContext, page: number) {
-    return this.auth.transaction(async tx => { await requirePlatform(this.auth, tx, ctx); return { paidCheckoutConfigured:checkoutConfiguration().enabled, page, pageSize: 25, total: await tx.billingPlan.count(), items: await tx.billingPlan.findMany({ take: 25, skip: (page - 1) * 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) }; });
+    return this.auth.transaction(async tx => { await requirePlatform(this.auth, tx, ctx); return { paidCheckoutConfigured:false, page, pageSize: 25, total: await tx.billingPlan.count(), items: await tx.billingPlan.findMany({ take: 25, skip: (page - 1) * 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) }; });
   }
   async createPlan(ctx: AuthContext, input: PlanInput) {
     try { return await this.auth.transaction(async tx => {
@@ -124,7 +124,7 @@ export class BillingService {
       await requirePlatform(this.auth, tx, ctx);
       const items = await tx.billingAudit.findMany({ skip: (page - 1) * 25, take: 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
       const people = await tx.authUser.findMany({ where: { id: { in: items.map(row => row.actorId) } }, select: { id: true, name: true } });
-      const plans = await tx.billingPlan.findMany({ where: { id: { in: items.map(row => row.planId) } }, select: { id: true, name: true, nameAr: true } });
+      const plans = await tx.billingPlan.findMany({ where: { id: { in: items.flatMap(row => row.planId ? [row.planId] : []) } }, select: { id: true, name: true, nameAr: true } });
       const businesses=await tx.business.findMany({where:{id:{in:items.flatMap(r=>r.businessId?[r.businessId]:[])}},select:{id:true,name:true}});
       return { page, pageSize: 25, total: await tx.billingAudit.count(), items: items.map(row => ({ ...row, businessName:businesses.find(b=>b.id===row.businessId)?.name??null, actorName: people.find(p => p.id === row.actorId)?.name ?? null, planName: plans.find(p => p.id === row.planId)?.name ?? null, planNameAr: plans.find(p => p.id === row.planId)?.nameAr ?? null })) };
     });

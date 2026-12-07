@@ -3,18 +3,25 @@ import type {AuthContext,AuthService} from '../auth/service.js';
 import {requirePlatform} from '../platform/service.js';
 import {ApiError} from '../errors.js';
 import {lockCapacity,memberUsage} from './entitlements.js';
-export const manualPaymentSchema=z.object({requestKey:z.uuid(),planId:z.uuid(),method:z.enum(['SHAM_CASH','PAYPAL']),reference:z.string().trim().min(3).max(120),confirmed:z.literal(true),expectedPaymentId:z.uuid().nullable().optional(),replaceActivePlan:z.boolean().optional()}).strict();
+export const manualPaymentSchema=z.object({approvalId:z.uuid().optional(),approvalRevision:z.number().int().nonnegative().optional(),requestKey:z.uuid(),planId:z.uuid(),method:z.enum(['SHAM_CASH','PAYPAL','BANK_TRANSFER','CASH']),reference:z.string().trim().min(3).max(120),confirmed:z.literal(true),expectedPaymentId:z.uuid().nullable().optional(),replaceActivePlan:z.boolean().optional()}).strict();
 export async function activateManualPayment(auth:AuthService,ctx:AuthContext,businessId:string,input:z.infer<typeof manualPaymentSchema>){
  try{return await auth.transaction(async tx=>{
   const {user}=await requirePlatform(auth,tx,ctx);await lockCapacity(tx,businessId);
   const prior=await tx.manualSubscriptionPayment.findUnique({where:{requestKey:input.requestKey}});
   if(prior){if(prior.businessId!==businessId||prior.planId!==input.planId||prior.method!==input.method||prior.reference!==input.reference)throw new ApiError(409,'PAYMENT_CONFLICT','Request already used for another payment');return prior;}
+  if(!input.approvalId && await tx.paidApproval.findFirst({where:{businessId,kind:{not:null},status:'PENDING'}}))
+   throw new ApiError(409,'PENDING_SUBSCRIPTION_REQUEST','Confirm payment from the pending subscription request');
+  if(input.approvalId){
+   if(input.approvalId!==input.requestKey||input.approvalRevision===undefined)throw new ApiError(422,'VALIDATION_ERROR','Invalid request confirmation');
+   const approved=await tx.paidApproval.updateMany({where:{id:input.approvalId,businessId,status:'PENDING',revision:input.approvalRevision,OR:[{planId:null},{planId:input.planId}]},data:{status:'APPROVED',decidedBy:user.id,decidedAt:new Date(),revision:{increment:1}}});
+   if(!approved.count)throw new ApiError(409,'REVISION_CONFLICT','Request changed; reload');
+  }
   const business=await tx.business.findUnique({where:{id:businessId}}),plan=await tx.billingPlan.findUnique({where:{id:input.planId}});
   if(!business)throw new ApiError(404,'NOT_FOUND','Business not found');
   if(business.suspendedAt)throw new ApiError(409,'BUSINESS_SUSPENDED','Resolve business suspension first');
   if(!plan?.published||!plan.priceMinor||!['MONTH','YEAR'].includes(plan.interval))throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
   const checkout=await tx.billingCheckout.findUnique({where:{businessId}});
-  if(checkout)throw new ApiError(409,'PROVIDER_CHECKOUT_EXISTS','Reconcile the existing PayPal checkout before recording an external payment');
+  if(checkout && (checkout.accessHold || checkout.reconciliationError || !['EXPIRED','CANCELLED'].includes(checkout.providerStatus??'') || (checkout.paidUntil && checkout.paidUntil>new Date())))throw new ApiError(409,'PROVIDER_CHECKOUT_EXISTS','Reconcile the existing PayPal checkout before recording an external payment');
   const now=new Date(),latest=await tx.manualSubscriptionPayment.findFirst({where:{businessId,supersededAt:null},orderBy:{endsAt:'desc'}});
   const switching=!!latest&&latest.endsAt>now&&latest.planId!==plan.id;
   if(input.expectedPaymentId!==undefined&&input.expectedPaymentId!==(latest?.id??null))throw new ApiError(409,'REVISION_CONFLICT','Payment changed; reload');
@@ -29,7 +36,7 @@ export async function activateManualPayment(auth:AuthService,ctx:AuthContext,bus
   endsAt.setUTCDate(1);endsAt.setUTCMonth(endsAt.getUTCMonth()+(plan.interval==='YEAR'?12:1));
   const last=new Date(Date.UTC(endsAt.getUTCFullYear(),endsAt.getUTCMonth()+1,0)).getUTCDate();endsAt.setUTCDate(Math.min(day,last));
   const row=await tx.manualSubscriptionPayment.create({data:{businessId,planId:plan.id,actorId:user.id,requestKey:input.requestKey,method:input.method,reference:input.reference,amountMinor:plan.priceMinor,currency:plan.currency,paidAt:now,startsAt,endsAt}});
-  await tx.billingAudit.create({data:{actorId:user.id,businessId,planId:plan.id,action:switching?'subscription.plan_changed':'subscription.manually_activated',changes:{replacedPayments:replaced,creditMinor:0,paymentId:row.id,method:row.method,reference:row.reference,amountMinor:row.amountMinor,currency:row.currency,startsAt:startsAt.toISOString(),endsAt:endsAt.toISOString()}}});
+  await tx.billingAudit.create({data:{actorId:user.id,businessId,planId:plan.id,action:switching?'subscription.plan_changed':'subscription.manually_activated',changes:{...(input.approvalId?{approvalId:input.approvalId}:{}),replacedPayments:replaced,creditMinor:0,paymentId:row.id,method:row.method,reference:row.reference,amountMinor:row.amountMinor,currency:row.currency,startsAt:startsAt.toISOString(),endsAt:endsAt.toISOString()}}});
   return row;
  });}catch(error){if((error as {code?:string}).code==='P2002')throw new ApiError(409,'PAYMENT_CONFLICT','This payment reference has already been recorded');throw error;}
 }

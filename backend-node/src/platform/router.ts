@@ -50,7 +50,7 @@ export function platformRouter(auth: AuthService) {
   router.get('/businesses', async (req, res) => { res.json(await service.businesses(ctx(res), parse(query, req.query))); });
   router.get('/users', async (req, res) => { res.json(await service.users(ctx(res), parse(query, req.query))); });
   router.get('/audit', async (req, res) => { res.json(await service.audit(ctx(res), parse(paging.strict(), req.query))); });
-  router.patch('/businesses/:id/status', validateBody(patch), async (req, res) => { res.json(await service.setBusinessStatus(ctx(res), String(req.params.id), req.body)); });
+  router.patch('/businesses/:id/status', validateBody(patch.extend({blocked:z.boolean().optional()})), async (req, res) => { res.json(await service.setBusinessStatus(ctx(res), String(req.params.id), req.body)); });
   router.patch('/users/:id/status', validateBody(patch), async (req, res) => { res.json(await service.setUserStatus(ctx(res), String(req.params.id), req.body)); });
   return router;
 }

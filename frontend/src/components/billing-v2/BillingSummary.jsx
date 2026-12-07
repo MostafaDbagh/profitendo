@@ -22,7 +22,7 @@ export default function BillingSummary({ data, context, c, lang }) {
         {plan && endsAt && <p className="flex items-center gap-2 text-sm font-semibold leading-relaxed"><CalendarDays className="shrink-0 text-amber-200" size={19} aria-hidden="true" /><span>{data.paidUntil?t('Paid period ends','نهاية الفترة المدفوعة'):c('trialEnds')} · <time dateTime={endsAt}>{new Date(endsAt).toLocaleDateString(lang==='ar'?'ar':'en',{day:'numeric',month:'long',year:'numeric',timeZone:context.business.timezone})}</time> <bdi>({context.business.timezone})</bdi></span></p>}
         {data.status==='AWAITING_ACTIVATION'&&<p className="text-sm text-white/90">{t('Your payment was received. Super Admin will confirm it and activate your subscription.','تم استلام دفعتك. ستؤكدها إدارة المنصة وتفعّل اشتراكك.')}</p>}
         {data.status==='EXPIRED' && <p className="text-sm text-white/90 max-w-xl">{c('expiredHint')}</p>}
-        {!plan && <p className="text-sm text-white/90">{t('Start with a free trial, or explore a paid plan below.','ابدأ بتجربة مجانية، أو استعرض الخطط المدفوعة أدناه.')}</p>}
+        {!plan && <p className="text-sm text-white/90">{t('You can request a subscription below.','يمكنك تقديم طلب اشتراك أدناه.')}</p>}
       </div>
     </div>
     {plan && <div className="flex flex-col justify-center gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-5 sm:px-7">

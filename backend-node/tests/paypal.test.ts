@@ -300,7 +300,7 @@ it('keeps paid checkout disabled unless pricing, sandbox and bindings are explic
  expect(()=>checkoutConfiguration({B2B_CHECKOUT_ENABLED:'true'})).toThrow();
 });
 
-it('publishes and creates paid checkout only behind explicit launch gates and owner authorization',async()=>{
+it('disables new online checkout even when old launch flags are enabled',async()=>{
  const keys=['B2B_CHECKOUT_ENABLED','B2B_PRICING_APPROVED','B2B_SANDBOX_VERIFIED','B2B_PAYPAL_PLAN_BINDINGS'] as const;
  const old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
  const plan=await db.billingPlan.findUniqueOrThrow({where:{id:planId}}),bid=await newBusiness();
@@ -309,8 +309,8 @@ it('publishes and creates paid checkout only behind explicit launch gates and ow
   const published=await request(app).patch(`/api/billing/plans/${planId}`).set('Cookie',cookie(admin)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,admin.token)).send({revision:plan.revision,published:true});expect(published.status).toBe(200);
   expect((await post(`/businesses/${bid}/checkout`,staff,{planId,confirm:true})).status).toBe(403);
   expect((await post(`/businesses/${bid}/checkout`,admin,{planId,confirm:true})).status).toBe(403);
-  expect((await post(`/businesses/${bid}/checkout`,owner,{planId,confirm:true})).status).toBe(200);
+  expect((await post(`/businesses/${bid}/checkout`,owner,{planId,confirm:true})).status).toBe(409);
   expect((await get(`/businesses/${bid}`,owner)).body.active).toBe(false);
-  expect(await db.billingCheckout.count({where:{businessId:bid}})).toBe(1);
+  expect(await db.billingCheckout.count({where:{businessId:bid}})).toBe(0);
  }finally{for(const key of keys){if(old[key]===undefined)delete process.env[key];else process.env[key]=old[key];}await db.billingPlan.update({where:{id:planId},data:{published:false}});}
 });

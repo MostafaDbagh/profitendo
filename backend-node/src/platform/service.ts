@@ -1,7 +1,7 @@
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { ApiError } from '../errors.js';
 export type Query = { page: number; pageSize: number; q: string; status: 'all' | 'active' | 'inactive' };
-export type StatusChange = { revision: number; active: boolean; reason: string };
+export type StatusChange = { revision: number; active: boolean; blocked?: boolean; reason: string };
 export async function requirePlatform(auth: AuthService, tx: Tx, ctx: AuthContext) {
   const current = await auth.assertSession(tx, ctx);
   if (current.user.platformRole !== 'SUPER_ADMIN') throw new ApiError(403, 'PLATFORM_FORBIDDEN', 'Platform administrator access required');
@@ -43,11 +43,12 @@ export class PlatformService {
       const row = await tx.business.findUnique({ where: { id } });
       if (!row) throw missing();
       if (row.revision !== patch.revision) throw conflict();
-      if (!row.suspendedAt === patch.active) return { ok: true, changed: false };
-      const result = await tx.business.updateMany({ where: { id, revision: patch.revision }, data: { suspendedAt: patch.active ? null : new Date(), revision: { increment: 1 } } });
+      const blocked = !patch.active && !!patch.blocked;
+      if (!row.suspendedAt === patch.active && row.subscriptionBlocked === blocked) return { ok: true, changed: false };
+      const result = await tx.business.updateMany({ where: { id, revision: patch.revision }, data: { subscriptionBlocked: blocked, suspendedAt: patch.active ? null : new Date(), revision: { increment: 1 } } });
       if (!result.count) throw conflict();
-      if (!patch.active) await tx.invitation.updateMany({ where: { businessId: id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
-      await tx.platformAudit.create({ data: { actorId: user.id, targetId: id, targetType: 'business', action: patch.active ? 'business.reactivated' : 'business.suspended', reason: patch.reason, beforeActive: !row.suspendedAt, afterActive: patch.active } });
+      if (!patch.active && patch.blocked!==false) await tx.invitation.updateMany({ where: { businessId: id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.platformAudit.create({ data: { actorId: user.id, targetId: id, targetType: 'business', action: patch.active ? 'business.reactivated' : blocked ? 'business.blocked' : 'business.suspended', reason: patch.reason, beforeActive: !row.suspendedAt, afterActive: patch.active } });
       return { ok: true, changed: true };
     });
   }

@@ -1,9 +1,12 @@
-# Billing — local lifecycle implementation
+# Business subscriptions
 
-Updated 12 November 2026. Paid checkout is OFF by default and has not been tested
-against an actual PayPal sandbox account. No customer has been charged.
+Owners submit subscription and renewal requests from the business subscription page or the billing recovery page. A request can be submitted before a paid plan has been published. The owner selects ChamCash, bank transfer, cash or PayPal.
 
-## Current behavior
+In **Paid subscription approvals**, Super Admin can send payment instructions to the owner, reject the request with a reason, or confirm receipt of payment and activate a published plan. The payment reference, amount, currency and paid term are recorded together with the approval. An early renewal of the same plan starts when the existing paid term ends.
+
+In **Signups & subscriptions**, Super Admin can pause access, resume access, or block a business. A pause allows the owner to submit a billing request. A block also prevents new requests. The paid-through date stays fixed during a hold.
+
+## Existing provider subscriptions
 
 - Trials, usage limits, plan drafts, durable webhook processing, cancellation and
   owner receipt history remain supported. New server-side reconciliation queries
@@ -26,24 +29,6 @@ against an actual PayPal sandbox account. No customer has been charged.
   uses revision checks to reject concurrent stale updates. Provider outages never
   create new access. Review mismatches fail closed; inspect billing_checkouts and
   existing provider-event REVIEW endpoints with authorized operational access.
-
-## Enabling after external verification
-
-Configure dedicated B2B provider credentials and immutable local priced plans.
-`B2B_PAYPAL_PLAN_BINDINGS` is a server-only JSON mapping from local plan codes to
-provider plan IDs. Paid publication requires `B2B_CHECKOUT_ENABLED=true`,
-`B2B_PRICING_APPROVED=true` and `B2B_SANDBOX_VERIFIED=true`, plus a mapped plan.
-These flags record operator decisions; they do not perform or certify those tests.
-Startup rejects enabled checkout without provider configuration. Defaults remain off.
-
-Owners POST `/api/billing/businesses/:id/checkout` with `{planId,confirm:true}`;
-the API verifies ownership, live business authorization and provider terms, and
-returns an HTTPS PayPal approval URL. The UI shows recurring price, interval and
-limits. POST `/reconcile` with `{}` refreshes status at most once a minute per
-business. The background worker provides the durable renewal path.
-
-Verified with local fake-provider and database tests, not real provider credentials.
-Official contracts: https://developer.paypal.com/api/subscriptions/v1/schema.json
 
 ## Historical implementation and verification notes
 

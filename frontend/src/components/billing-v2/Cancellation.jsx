@@ -13,6 +13,7 @@ export default function Cancellation({ businessId, api, c, lang, compact=false }
     try { await api(path, { method: 'POST', body: { confirm: true } }); setOpen(false); reload(); }
     catch (e) { setFailure(e.message); } finally { setBusy(false); }
   }
+  if(data && !data.cancellationAvailable && !data.cancellation)return null;
   return <section className={compact ? "grid gap-3 py-6 sm:grid-cols-[1fr_auto]" : `${panelClass} space-y-4`}>
     <div className="space-y-2"><h3 className={`font-bold flex items-center gap-2 ${compact ? "text-lg" : ""}`}><CalendarClock className={compact ? "h-[22px] w-[22px] text-orange-600" : "w-4 h-4 text-slate-500"} aria-hidden="true" />{lang==='ar'?'إدارة التجديد':'Manage renewal'}</h3>
     <Feedback error={error} c={c} retry={reload} />

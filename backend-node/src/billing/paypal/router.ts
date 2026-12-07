@@ -1,5 +1,3 @@
-import { CheckoutService } from './checkout.js';
-import { checkoutConfiguration } from './launch.js';
 import { reconcileCheckout } from './reconciliation.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -26,18 +24,9 @@ export function paypalRouter(auth: AuthService, provider?: PayPalProvider) {
   const signedRead = [origin,attach,full], signedWrite = [origin,attach,full,csrf];
   for(const key of ['businessId','eventId','cancellationId']) router.param(key,(_req,_res,next,id)=>{if(!z.string().uuid().safeParse(id).success)return next(new ApiError(400,'INVALID_ID','Invalid identifier'));next();});
   const pageOf=(query:unknown)=>{const result=paging.safeParse(query);if(!result.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid pagination');return result.data.page;};
-  router.post('/businesses/:businessId/checkout',...signedWrite,validateBody(z.object({planId:z.string().uuid(),confirm:z.literal(true)}).strict()),async(req,res)=>{
-    const config=checkoutConfiguration(),businessId=String(req.params.businessId);
-    if(!provider||!config.enabled)throw new ApiError(409,'PAID_CHECKOUT_UNAVAILABLE','Paid checkout is not enabled');
-    const plan=await auth.transaction(async tx=>{
-      await requireBillingOwner(auth,tx,ctx(res),businessId);
-      const plan=await tx.billingPlan.findUnique({where:{id:req.body.planId}});
-      if(!plan?.published||!plan.priceMinor||!config.bindings[plan.code])throw new ApiError(409,'PLAN_UNAVAILABLE','Plan unavailable');return plan;
-    });
-    const result=await new CheckoutService(auth,provider).create(ctx(res),businessId,plan.id,config.bindings[plan.code]!);
-    const approve=result.snapshot.links?.find(l=>l.rel==='approve')?.href;
-    if(approve){const url=new URL(approve);if(url.protocol!=='https:'||url.username||url.password||!['www.paypal.com','www.sandbox.paypal.com'].includes(url.hostname))throw new ApiError(502,'INVALID_APPROVAL_URL','Invalid provider approval link');}
-    res.json({approvalUrl:approve??null,status:result.snapshot.status});
+  router.post('/businesses/:businessId/checkout',...signedWrite,async(req,res)=>{
+    await auth.transaction(tx=>requireBillingOwner(auth,tx,ctx(res),String(req.params.businessId)));
+    throw new ApiError(409,'PAID_CHECKOUT_UNAVAILABLE','Submit a manual subscription request');
   });
   router.post('/businesses/:businessId/reconcile',...signedWrite,validateBody(z.object({}).strict()),async(req,res)=>{
     if(!provider)throw new ApiError(503,'PAYPAL_NOT_CONFIGURED','Provider is not configured');
@@ -51,9 +40,14 @@ export function paypalRouter(auth: AuthService, provider?: PayPalProvider) {
     const businessId=String(req.params.businessId),page=pageOf(req.query);
     res.json(await auth.transaction(async tx=>{
       await requireBillingOwner(auth,tx,ctx(res),businessId);
-      const where={checkout:{businessId}};
-      const items=await tx.billingReceipt.findMany({where,skip:(page-1)*25,take:25,orderBy:[{paidAt:'desc'},{id:'desc'}],select:{id:true,amountMinor:true,currency:true,paidAt:true,transactionId:true}});
-      return {page,pageSize:25,total:await tx.billingReceipt.count({where}),items:items.map(({transactionId,...row})=>({...row,reference:transactionId.length > 8 ? `${transactionId.slice(0,3)}…${transactionId.slice(-3)}` : '•••'}))};
+      const items=await tx.$queryRaw<Array<{id:string;paidAt:Date;amountMinor:number;currency:string;reference:string}>>`
+        SELECT id, paid_at AS "paidAt", amount_minor AS "amountMinor", currency, reference FROM (
+          SELECT r.id,r.paid_at,r.amount_minor,r.currency,r.transaction_id AS reference
+          FROM billing_receipts r JOIN billing_checkouts c ON c.id=r.checkout_id WHERE c.business_id=${businessId}::uuid
+          UNION ALL SELECT id,paid_at,amount_minor,currency,reference FROM manual_subscription_payments WHERE business_id=${businessId}::uuid
+        ) receipts ORDER BY paid_at DESC,id DESC LIMIT 25 OFFSET ${(page-1)*25}`;
+      const total=await tx.billingReceipt.count({where:{checkout:{businessId}}})+await tx.manualSubscriptionPayment.count({where:{businessId}});
+      return {page,pageSize:25,total,items:items.map(row=>({...row,reference:row.reference.length>8?`${row.reference.slice(0,3)}…${row.reference.slice(-3)}`:'•••'}))};
     }));
   });
   router.get('/businesses/:businessId/cancellation', ...signedRead, async(req,res)=>{

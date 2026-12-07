@@ -28,7 +28,7 @@ export default function Subscription({ context, api, lang }) {
     {data.status === 'NOT_STARTED' && !data.plans.some(p=>p.trialDays>0&&p.priceMinor===null) && <p className="text-sm text-slate-500">{c('PLAN_UNAVAILABLE')}</p>}
     {data.status === 'NOT_STARTED' && <div className="grid lg:grid-cols-2 gap-4">{data.plans.filter(p=>p.trialDays>0&&p.priceMinor===null).map(p=><div key={p.id} className={`${panelClass} space-y-4`}><h3 className="font-bold">{planName(p,lang)}</h3><dl className="space-y-2 text-sm">{['trialDays','maxMembers','maxWarehouses','maxShops'].map(k=><div key={k} className="flex justify-between gap-4"><dt className="text-slate-500">{c(k)}</dt><dd className="font-semibold">{p[k]}</dd></div>)}</dl><button className={primaryClass} onClick={e=>{trigger.current=e.currentTarget;setFailure('');setSelected(p);}}>{c('startTrial')}</button></div>)}</div>}
     <div className="divide-y divide-gray-200 text-start">
-    <PaidAccess compact businessId={context.business.id} {...{api,lang}}/>
+    <PaidAccess onRefresh={reload} compact businessId={context.business.id} {...{api,lang}}/>
 
       <Receipts compact businessId={context.business.id} timezone={context.business.timezone} {...{api,c,lang}} />
       <Cancellation compact businessId={context.business.id} {...{api,c,lang}} />
