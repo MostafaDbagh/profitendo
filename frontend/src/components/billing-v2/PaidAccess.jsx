@@ -1,9 +1,9 @@
 import { createPortal } from 'react-dom';
-import { useRef, useState } from 'react';
-import { Banknote, Check, EyeOff, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Banknote, Check, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse } from 'lucide-react';
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Modal, Table, buttonClass, primaryClass } from '../business-v2/UI';
+import { Feedback, Modal, Pager, Table, buttonClass, primaryClass } from '../business-v2/UI';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import { billingCopy, planName } from './copy';
 import { translator } from '../support-v2/copy';
@@ -66,11 +66,14 @@ function PlanDetails({plan,lang,showBadge=false}) {
   </span>;
 }
 
-export default function PaidAccess({businessId, api, lang, compact=false, onRefresh, refreshSlot}) {
+export default function PaidAccess({businessId, timezone="UTC", api, lang, compact=false, billing, refreshSlot}) {
   const c = translator(lang);
   const path = `/billing/businesses/${businessId}`;
-  const state = useResource(api, path);
-  const requests = useResource(api, path + '/approvals');
+  const ownBilling = useResource(api, billing ? null : path);
+  const state = billing || ownBilling;
+  const [page, setPage] = useState(1);
+  const requestDate = useMemo(() => new Intl.DateTimeFormat(lang,{timeZone:timezone,dateStyle:'medium'}),[lang,timezone]);
+  const requests = useResource(api, path + '/approvals?page=' + page,{refreshKey:billing?.data,retainOnReload:true});
   const saving = useRef(false);
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
   const [selection, setSelection] = useState(null);
@@ -82,23 +85,11 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
   const cancelTrigger = useRef(null);
   const [cancelError, setCancelError] = useState('');
   const [failure, setFailure] = useState('');
-  const pending = requests.data?.find(row => row.status === 'PENDING');
-  const [hiddenRequests, setHiddenRequests] = useState([]);
-  const storageKey = id => `billing:hidden-request:${businessId}:${id}`;
-  const rows = (requests.data || []).filter(row => {
-    if (row.status !== 'CANCELLED') return true;
-    const key = storageKey(row.id);
-    if (hiddenRequests.includes(key)) return false;
-    try { return localStorage.getItem(key) !== '1'; } catch { return true; }
-  });
-  function hideCancelledRequest(id) {
-    const key = storageKey(id);
-    setHiddenRequests(keys => [...keys, key]);
-    try { localStorage.setItem(key, '1'); } catch { /* In-memory dismissal still works. */ }
-  }
+  const pending = requests.data?.pending;
+  const rows = requests.data?.items || [];
   const method = pending ? pending.paymentMethod : draftMethod;
   const hold = state.data?.accessStatus;
-  function refresh() { requests.reload(); state.reload(); onRefresh?.(); }
+  function refresh() { if (!billing) requests.reload(); state.reload(); }
   async function saveRequest(plan, method='SHAM_CASH') {
     if (saving.current || busy) return;
     saving.current = true;
@@ -109,6 +100,7 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
         await api(path + '/approvals/' + pending.id + '/method', {method:'PATCH', body:{method,revision:pending.revision}});
       } else {
         await api(path + '/approvals', {method:'POST', body:{method,...(plan && {planId:plan.id,planRevision:plan.revision})}});
+        setPage(1);
         setSelection(null);
         setDraftMethod('SHAM_CASH');
       }
@@ -141,7 +133,7 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
   const cancelLabel = c(cancellation?.kind==='request'?'cancelRequest':'cancelManual');
   const cancelClass = `${buttonClass} !bg-white !border-red-200 !text-red-700 hover:!bg-red-50`;
   const refreshButton = <button className={buttonClass} disabled={busy} onClick={refresh}><RefreshCw size={16} aria-hidden="true"/>{c('refreshStatus')}</button>;
-  return <section className={compact ? 'space-y-4 py-6' : 'space-y-4'}>
+  return <section className={`space-y-5 sm:space-y-7 ${compact ? 'py-6' : ''}`}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Layers size={22} className="text-orange-600" aria-hidden="true"/>{c('manualRequests')}</h3>
       {refreshSlot ? createPortal(refreshButton, refreshSlot) : refreshButton}
@@ -196,12 +188,13 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
           <Check size={16} aria-hidden="true"/>{lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'}
         </button>}
       </div>}
-      <section aria-labelledby="registration-requests-title" className="min-w-0 space-y-3 border-t border-slate-200 pt-6">
+      <section aria-labelledby="registration-requests-title" className="min-w-0 space-y-3 border-t border-slate-200 pt-5 sm:pt-7">
         <h3 id="registration-requests-title" className="text-lg font-bold text-slate-900">{lang==='ar'?'طلبات التسجيل':'Registration requests'}</h3>
-        {rows.length ? <Table compact tools={false} headers={lang==='ar'?['الخطة','نوع الطلب','طريقة الدفع','الحالة','الإجراء']:['Plan','Request type','Payment method','Status','Action']} c={label=>label}>
+        {rows.length ? <Table compact tools={false} headers={lang==='ar'?['الخطة','نوع الطلب','تاريخ الطلب','طريقة الدفع','الحالة','الإجراء']:['Plan','Request type','Request date','Payment method','Status','Action']} c={label=>label}>
           {rows.map(row => <tr key={row.id}>
             <td className="font-semibold">{row.plan ? planName(row.plan,lang) : '—'}</td>
             <td>{c(row.kind || 'SUBSCRIBE')}</td>
+            <td className="whitespace-nowrap">{row.createdAt ? <time dateTime={row.createdAt}>{requestDate.format(new Date(row.createdAt))}</time> : '—'}</td>
             <td>{row.paymentMethod ? c(row.paymentMethod) : '—'}</td>
             <td>
               <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${requestTones[row.status] || 'bg-slate-100 text-slate-700'}`}>{c(row.status)}</span>
@@ -210,9 +203,10 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
             </td>
             <td>{row.status==='PENDING'
               ? <button type="button" className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:row.id,revision:row.revision})}>{c('cancelRequest')}</button>
-              : row.status==='CANCELLED' ? <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-red-800 hover:bg-red-50" onClick={()=>hideCancelledRequest(row.id)}><EyeOff size={16} aria-hidden="true"/>{lang==='ar'?'إخفاء':'Hide'}</button> : '—'}</td>
+              : '—'}</td>
           </tr>)}
         </Table> : <p className="text-sm text-slate-500">{lang==='ar'?'لا توجد طلبات تسجيل لعرضها.':'No registration requests to display.'}</p>}
+        {requests.data.total > requests.data.pageSize && <Pager data={requests.data} setPage={setPage} c={c}/>}
       </section>
     </>}
     {cancellation && <Modal title={cancelLabel} description={cancellation.kind==='request'?c('withdrawHint'):lang==='ar'?`سيبقى اشتراكك متاحاً حتى نهاية الفترة المدفوعة في ${paidThrough} (UTC).`:`Your subscription will remain available through the paid period ending ${paidThrough} (UTC).`} {...{c,lang,busy}} close={()=>setCancellation(null)} returnFocus={cancelTrigger.current}>

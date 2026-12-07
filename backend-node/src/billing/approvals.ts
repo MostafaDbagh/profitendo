@@ -18,8 +18,26 @@ export function approvalRouter(auth:AuthService){
  for(const k of ['businessId','id'])router.param(k,(_q,_s,next,id)=>{if(!z.uuid().safeParse(id).success)return next(new ApiError(400,'INVALID_ID','Invalid ID'));next();});
  router.get('/businesses/:businessId/approvals',async(req,res)=>res.json(await auth.transaction(async tx=>{
   const businessId=String(req.params.businessId);await requireBillingOwner(auth,tx,ctx(res),businessId);
-  const rows=await tx.paidApproval.findMany({where:{businessId},include:{plan:true,requestedPlan:true},orderBy:{createdAt:'desc'}});
-  return rows.map(({requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan}));
+  const query = paging.pick({page:true}).safeParse(req.query);
+  if (!query.success) throw new ApiError(422,'VALIDATION_ERROR','Invalid query');
+  const paginated = req.query.page !== undefined;
+  const page = query.data.page;
+  const pageSize = 25;
+  const include = {plan:true,requestedPlan:true} as const;
+  const rows = await tx.paidApproval.findMany({
+    where:{businessId}, include, orderBy:[{createdAt:'desc'},{id:'desc'}],
+    ...(paginated && {skip:(page-1)*pageSize,take:pageSize}),
+  });
+  const items = rows.map(({requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan}));
+  if (!paginated) return items;
+  const total = page===1 && items.length<pageSize ? items.length : await tx.paidApproval.count({where:{businessId}});
+  const current = items.find(row=>row.status==='PENDING');
+  let pending = current ?? null;
+  if (!current && total>items.length) {
+    const row=await tx.paidApproval.findFirst({where:{businessId,status:'PENDING'},include,orderBy:[{createdAt:'desc'},{id:'desc'}]});
+    if(row) pending={...row,plan:row.requestedPlan??row.plan};
+  }
+  return {page,pageSize,total,items,pending};
  })));
  router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL'])}).strict()])),async(req,res)=>{
   const businessId=String(req.params.businessId);await auth.limit('paid-requests',ctx(res).user.id,10,3600);

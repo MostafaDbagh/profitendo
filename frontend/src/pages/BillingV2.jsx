@@ -34,7 +34,7 @@ export default function BillingV2() {
       <Feedback error={error} c={c} retry={() => setVersion(v => v+1)} />
       {!rows && !error && <LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
       {rows?.length === 0 && <p className="text-sm text-slate-500">{c('noOwnedBusiness')}</p>}
-      {business && <div key={business.id} className="space-y-5"><h2 className="text-lg font-bold">{business.name}</h2>{business.suspended && <p className="text-sm text-slate-600">{c('suspendedBillingHint')}</p>}<PaidAccess businessId={business.id} {...{api,lang}}/><Cancellation businessId={business.id} {...{api,c,lang}} /><Receipts businessId={business.id} timezone={business.timezone} {...{api,c,lang}} /></div>}
+      {business && <div key={business.id} className="space-y-5"><h2 className="text-lg font-bold">{business.name}</h2>{business.suspended && <p className="text-sm text-slate-600">{c('suspendedBillingHint')}</p>}<PaidAccess timezone={business.timezone} businessId={business.id} {...{api,lang}}/><Cancellation businessId={business.id} {...{api,c,lang}} /><Receipts businessId={business.id} timezone={business.timezone} {...{api,c,lang}} /></div>}
      </PageLayout>
     </PageContainer>
   </div>;

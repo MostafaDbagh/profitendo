@@ -4,9 +4,9 @@ import { ReceiptText } from 'lucide-react';
 import { useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Pager, Table } from '../business-v2/UI';
-export default function Receipts({ businessId, timezone, api, c, lang, compact=false }) {
+export default function Receipts({ businessId, timezone, api, c, lang, compact=false, refreshKey }) {
   const [page, setPage] = useState(1);
-  const { data, error, reload } = useResource(api, `/billing/businesses/${businessId}/payments?page=${page}`);
+  const { data, error, reload } = useResource(api, `/billing/businesses/${businessId}/payments?page=${page}`,{refreshKey,retainOnReload:true});
   if (compact && data && !data.items.length && !error) return null;
   return <section aria-labelledby="payment-receipts-title" className={compact ? "min-w-0 space-y-3 py-6" : "space-y-4"}>
     <h3 id="payment-receipts-title" className="flex items-center gap-2 text-lg font-bold text-slate-900">{compact && <ReceiptText className="text-orange-600" size={22} aria-hidden="true"/>}{c('receipts')}</h3>

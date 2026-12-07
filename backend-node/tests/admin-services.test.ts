@@ -319,6 +319,18 @@ it('updates the pending request payment method without creating a second request
  const path=`/billing/businesses/${business.id}/approvals`;
  const created=await write(path,{planId,method:'SHAM_CASH'},customer);
  expect(created.status).toBe(201);
+ await db.paidApproval.createMany({data:Array.from({length:26},()=>({
+   businessId:business.id,requestedBy:customer.user.id,kind:'SUBSCRIBE',paymentMethod:'CASH',requestedPlanId:planId,
+   status:'CANCELLED',decidedBy:customer.user.id,decidedAt:new Date(),createdAt:new Date(Date.now()+60000)
+ }))});
+ const history=(await get(path+'?page=1',customer)).body;
+ expect(history).toMatchObject({pageSize:25,total:27,pending:{id:created.body.id}});
+ expect(history.items).toHaveLength(25);
+ const second=(await get(path+'?page=2',customer)).body;
+ expect(second.items).toHaveLength(2);
+ expect(second.items[1].id).toBe(created.body.id);
+ expect((await get(path+'?page=2',other)).status).toBe(403);
+ await db.paidApproval.deleteMany({where:{businessId:business.id,status:'CANCELLED'}});
  const change=path+'/'+created.body.id+'/method';
  expect((await write(change,{method:'CASH',revision:0},other,'patch')).status).toBe(403);
  expect((await write('/billing/approvals/'+created.body.id+'/instructions',{revision:0,instructions:'Original wallet account'},admin,'patch')).status).toBe(200);

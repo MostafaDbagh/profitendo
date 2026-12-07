@@ -3,9 +3,9 @@ import { CalendarClock } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, buttonClass, panelClass } from '../business-v2/UI';
-export default function Cancellation({ businessId, api, c, lang, compact=false }) {
+export default function Cancellation({ businessId, api, c, lang, compact=false, refreshKey }) {
   const path = `/billing/businesses/${businessId}/cancellation`;
-  const { data, error, reload } = useResource(api, path);
+  const { data, error, reload } = useResource(api, path,{refreshKey,retainOnReload:true});
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [failure, setFailure] = useState('');
   const trigger = useRef(null);
   async function submit() {

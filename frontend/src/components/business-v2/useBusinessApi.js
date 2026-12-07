@@ -16,14 +16,14 @@ export function useLiveSearch(search, query, setQuery, setPage) {
     return ()=>clearTimeout(timer);
   },[search,query,setQuery,setPage]);
 }
-export function useResource(api, path) {
+export function useResource(api, path, {retainOnReload=false, refreshKey} = {}) {
   const [state, setState] = useState({ path: null, data: null, error: '' }), [version, refresh] = useState(0);
   useEffect(() => {
     if (path === null) return;
     const controller = new AbortController();
-    setState({ path, data: null, error: '' });
+    setState(old => retainOnReload && old.path === path && old.data ? old : { path, data: null, error: '' });
     api(path, { signal: controller.signal }).then(data => { if (!controller.signal.aborted) setState({ path, data, error: '' }); }).catch(e => { if (!controller.signal.aborted) setState({ path, data: null, error: e.message }); });
     return () => controller.abort();
-  }, [api, path, version]);
+  }, [api, path, version, retainOnReload, refreshKey]);
   return { ...(state.path === path ? state : { data: null, error: '' }), reload: () => refresh(v => v + 1) };
 }
