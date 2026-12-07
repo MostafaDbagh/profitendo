@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthService, Tx } from '../auth/service.js';
 import { authHttp } from '../auth/http.js';
-import { lockCapacity } from './entitlements.js';
+import { billingState, lockCapacity } from './entitlements.js';
 import { requireBusiness } from '../businesses/access.js';
 import { requireBillingOwner } from './access.js';
 import { requirePlatform } from '../platform/service.js';
@@ -11,16 +11,17 @@ export async function requirePaidApproval(tx:Tx,businessId:string,planId:string)
  const row=await tx.paidApproval.findUnique({where:{businessId_planId:{businessId,planId}}});
  if(row?.status!=='APPROVED')throw new ApiError(403,'PAID_APPROVAL_REQUIRED','Request administrator approval before paid checkout');
 }
-const paging=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['ALL','PENDING','APPROVED','REJECTED']).default('ALL')}).strict();
+const paging=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['ALL','PENDING','APPROVED','REJECTED','CANCELLED']).default('ALL')}).strict();
 export function approvalRouter(auth:AuthService){
  const router=Router(),{origin,attach,full,csrf,ctx}=authHttp(auth);
  router.use(origin,attach,full);router.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');if(req.method==='GET')next();else csrf(req,res,next);});
  for(const k of ['businessId','id'])router.param(k,(_q,_s,next,id)=>{if(!z.uuid().safeParse(id).success)return next(new ApiError(400,'INVALID_ID','Invalid ID'));next();});
  router.get('/businesses/:businessId/approvals',async(req,res)=>res.json(await auth.transaction(async tx=>{
   const businessId=String(req.params.businessId);await requireBillingOwner(auth,tx,ctx(res),businessId);
-  return tx.paidApproval.findMany({where:{businessId},include:{plan:true},orderBy:{createdAt:'desc'}});
+  const rows=await tx.paidApproval.findMany({where:{businessId},include:{plan:true,requestedPlan:true},orderBy:{createdAt:'desc'}});
+  return rows.map(({requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan}));
  })));
- router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL'])}).strict()])),async(req,res)=>{
+ router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL'])}).strict()])),async(req,res)=>{
   const businessId=String(req.params.businessId);await auth.limit('paid-requests',ctx(res).user.id,10,3600);
   res.status(201).json(await auth.transaction(async tx=>{
    if(req.body.method){
@@ -29,31 +30,65 @@ export function approvalRouter(auth:AuthService){
     const business=await tx.business.findUniqueOrThrow({where:{id:businessId}});
     if(business.subscriptionBlocked)throw new ApiError(403,'FORBIDDEN','Subscription requests are blocked');
     const pending=await tx.paidApproval.findFirst({where:{businessId,status:'PENDING'}});
-    if(pending)return pending;
+    const requestedPlanId=req.body.planId??null;
+    if(pending){
+     if(requestedPlanId && requestedPlanId!==(pending.requestedPlanId??pending.planId))throw new ApiError(409,'REVISION_CONFLICT','Another plan request is pending');
+     return pending;
+    }
+    if(requestedPlanId){
+     const plan=await tx.billingPlan.findFirst({where:{id:requestedPlanId,published:true,priceMinor:{gt:0}}});
+     if(!plan)throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
+    }else if(await tx.billingPlan.findFirst({where:{published:true,priceMinor:{gt:0}},select:{id:true}})){
+     throw new ApiError(422,'PLAN_REQUIRED','Choose a subscription plan');
+    }
     const renewal=await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
     const provider=await tx.billingCheckout.findUnique({where:{businessId},select:{paidUntil:true}});
     const kind=renewal||provider?.paidUntil?'RENEW':'SUBSCRIBE';
-    const created=await tx.paidApproval.createMany({data:{businessId,kind,paymentMethod:req.body.method,requestedBy:ctx(res).user.id},skipDuplicates:true});
+    const created=await tx.paidApproval.createMany({data:{businessId,kind,requestedPlanId,paymentMethod:req.body.method,requestedBy:ctx(res).user.id},skipDuplicates:true});
     const row=await tx.paidApproval.findFirstOrThrow({where:{businessId,kind:{not:null},status:'PENDING'}});
     if(!created.count)return row;
-    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,action:'approval.requested',changes:{approvalId:row.id,kind:row.kind}}});
+    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:requestedPlanId,action:'approval.requested',changes:{approvalId:row.id,kind:row.kind}}});
     return row;
    }
    await requireBusiness(auth,tx,ctx(res),businessId,'billing.manage');
    const plan=await tx.billingPlan.findUnique({where:{id:req.body.planId}});
    if(!plan?.published||!plan.priceMinor)throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
    const where={businessId_planId:{businessId,planId:plan.id}},existing=await tx.paidApproval.findUnique({where});
-   if(existing&&existing.status!=='REJECTED')return existing;
+   if(existing&&!['REJECTED','CANCELLED'].includes(existing.status))return existing;
    const row=await tx.paidApproval.upsert({where,create:{businessId,planId:plan.id,requestedBy:ctx(res).user.id},update:{status:'PENDING',reason:'',decidedAt:null,decidedBy:null,requestedBy:ctx(res).user.id,revision:{increment:1}}});
    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:plan.id,action:'approval.requested',changes:{approvalId:row.id}}});return row;
   }));
  });
+ router.post('/businesses/:businessId/cancel-manual',validateBody(z.discriminatedUnion('kind',[
+  z.object({kind:z.literal('request'),id:z.uuid(),revision:z.number().int().nonnegative()}).strict(),
+  z.object({kind:z.literal('subscription'),id:z.uuid()}).strict()
+ ])),async(req,res)=>res.json(await auth.transaction(async tx=>{
+  const businessId=String(req.params.businessId),actorId=ctx(res).user.id;
+  await requireBillingOwner(auth,tx,ctx(res),businessId);
+  await lockCapacity(tx,businessId);
+  if(req.body.kind==='request'){
+   const row=await tx.paidApproval.findFirst({where:{id:req.body.id,businessId}});
+   if(!row)throw new ApiError(404,'NOT_FOUND','Request not found');
+   if(row.status==='CANCELLED')return {ok:true};
+   const updated=await tx.paidApproval.updateMany({where:{id:row.id,businessId,revision:req.body.revision,status:'PENDING'},data:{status:'CANCELLED',decidedAt:new Date(),decidedBy:actorId,revision:{increment:1}}});
+   if(!updated.count)throw new ApiError(409,'REVISION_CONFLICT','Request changed; refresh its status');
+   await tx.billingAudit.create({data:{businessId,actorId,planId:row.requestedPlanId??row.planId,action:'approval.cancelled',changes:{approvalId:row.id}}});
+  }else{
+   const state=await billingState(tx,businessId);
+   if(!state.active || state.manualTermId!==req.body.id)throw new ApiError(409,'REVISION_CONFLICT','Paid term changed; refresh its status');
+   if(state.status==='CANCELLED_PAID')return {ok:true};
+   if(await tx.paidApproval.count({where:{businessId,status:'PENDING'}}))throw new ApiError(409,'REVISION_CONFLICT','Resolve the pending request first');
+   await tx.manualSubscriptionPayment.update({where:{id:req.body.id},data:{cancelledAt:new Date()}});
+   await tx.billingAudit.create({data:{businessId,actorId,planId:state.subscription?.planId,action:'subscription.manually_cancelled',changes:{paymentId:req.body.id,paidUntil:state.paidUntil?.toISOString()}}});
+  }
+  return {ok:true};
+ })));
  router.get('/approvals',async(req,res)=>{
   const p=paging.safeParse(req.query);if(!p.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid query');const {page,status}=p.data;
   res.json(await auth.transaction(async tx=>{await requirePlatform(auth,tx,ctx(res));const where=status==='ALL'?{}:{status};
    const rows=await tx.paidApproval.findMany({where,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],
-    include:{plan:true,business:{select:{name:true,suspendedAt:true,manualPayments:{where:{supersededAt:null},orderBy:{endsAt:'desc'},take:1,select:{id:true,planId:true,endsAt:true}}}}}});
-   return {page,pageSize:25,total:await tx.paidApproval.count({where}),items:rows.map(({business,...row})=>({...row,businessName:business.name,suspendedAt:business.suspendedAt,currentPayment:business.manualPayments[0]??null}))};
+    include:{plan:true,requestedPlan:true,business:{select:{name:true,suspendedAt:true,manualPayments:{where:{supersededAt:null},orderBy:{endsAt:'desc'},take:1,select:{id:true,planId:true,endsAt:true}}}}}});
+   return {page,pageSize:25,total:await tx.paidApproval.count({where}),items:rows.map(({business,requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan,businessName:business.name,suspendedAt:business.suspendedAt,currentPayment:business.manualPayments[0]??null}))};
   }));
  });
  router.patch('/approvals/:id/instructions',validateBody(z.object({revision:z.number().int().nonnegative(),instructions:z.string().trim().min(1).max(1000)}).strict()),async(req,res)=>res.json(await auth.transaction(async tx=>{

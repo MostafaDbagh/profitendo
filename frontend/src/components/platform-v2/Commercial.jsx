@@ -43,12 +43,12 @@ export default function Commercial({kind,api,lang}){
    trigger.current=event.currentTarget;
    if(action==='approve'){
     const current=row.currentPayment;
-    setActivation({id:row.businessId,name:row.businessName,approvalId:row.id,approvalRevision:row.revision,requestedPlanId:row.planId,paymentMethod:row.paymentMethod,
+    setActivation({id:row.businessId,name:row.businessName,approvalId:row.id,approvalRevision:row.revision,requestedPlanId:row.requestedPlanId || row.planId,paymentMethod:row.paymentMethod,
      manualPaymentId:current?.id,currentPlanId:current?.planId,status:current && new Date(current.endsAt)>new Date()?'ACTIVE':'EXPIRED'});
    }else setDecision({row,status:action});
   }}>{c(action)}</button>)}</div>;
  }
- return <PageLayout><PageHeader title={c(kind)}/>{kind==='approvals'?<Select id="approval-filter" label={c('status')} value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>{['ALL','PENDING','APPROVED','REJECTED'].map(s=><option key={s} value={s}>{c(s)}</option>)}</Select>:kind==='revenue'?<><p className="text-sm text-slate-500">{c('revenueHint')}</p><div className="max-w-xs"><Field id="revenue-month" label={c('month')} type="month" required value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setPage(1);}}}/></div></>:null}
+ return <PageLayout><PageHeader title={c(kind)}/>{kind==='approvals'?<Select id="approval-filter" label={c('status')} value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>{['ALL','PENDING','APPROVED','REJECTED','CANCELLED'].map(s=><option key={s} value={s}>{c(s)}</option>)}</Select>:kind==='revenue'?<><p className="text-sm text-slate-500">{c('revenueHint')}</p><div className="max-w-xs"><Field id="revenue-month" label={c('month')} type="month" required value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setPage(1);}}}/></div></>:null}
  <Feedback error={error} c={c} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
  {kind==='revenue'&&data&&<><p className="text-sm text-slate-600">{c(data.configured?data.mode:'notConfigured')}</p><div className="flex flex-wrap gap-4">{data.totals.map(t=><div key={t.currency} className={panelClass}><p className="text-sm text-slate-500">{c('gross')} · {t.currency}</p><p className="text-2xl font-bold tabular">{currencyFormatter(lang,{style:'currency',currency:t.currency}).format(t.amountMinor/100)}</p></div>)}</div></>}
  {(data||subscribers)&&<Table showRows={!!data} searchContent={subscribers?<TableSearchForm id="subscriber-search"

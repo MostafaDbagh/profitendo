@@ -232,12 +232,16 @@ it('handles offline requests, instructions, payment confirmation, renewal and ac
  bids.push(business.id);
  await db.membership.create({data:{businessId:business.id,userId:owner.user.id,role:'OWNER'}});
  const path=`/billing/businesses/${business.id}`, payments=`/platform/subscribers/${business.id}/payments`;
- const submit=(method:string)=>write(path+'/approvals',{method},owner);
+ const submit=(method:string)=>write(path+'/approvals',{method,planId},owner);
+ expect((await write(path+'/approvals',{method:'CASH'},owner)).status).toBe(422);
+ expect((await write(path+'/approvals',{method:'CASH',planId:randomUUID()},owner)).status).toBe(409);
  expect((await write(path+'/approvals',{method:'CASH'},other)).status).toBe(403);
  const [first,replay]=await Promise.all([submit('PAYPAL'),submit('PAYPAL')]);
  expect(replay.body.id).toBe(first.body.id);
- expect(first.body).toMatchObject({kind:'SUBSCRIBE',paymentMethod:'PAYPAL',status:'PENDING',planId:null});
+ expect(first.body).toMatchObject({kind:'SUBSCRIBE',paymentMethod:'PAYPAL',status:'PENDING',requestedPlanId:planId});
 
+ expect((await get(path+'/approvals',owner)).body[0].plan.id).toBe(planId);
+ expect((await get('/billing/approvals?status=PENDING')).body.items.find((r:{id:string})=>r.id===first.body.id).plan.id).toBe(planId);
  const decision='/billing/approvals/'+first.body.id;
  const details={revision:0,instructions:'Send the agreed amount to billing@example.test'};
  expect((await write(decision+'/instructions',details,owner,'patch')).status).toBe(403);
@@ -264,4 +268,18 @@ it('handles offline requests, instructions, payment confirmation, renewal and ac
  expect((await submit('CASH')).status).toBe(403);
  expect((await access(business.revision+2,true,false)).status).toBe(200);
  expect((await get(path,owner)).body.accessStatus.suspendedAt).toBeNull();
+ const pending=(await get(path+'/approvals',owner)).body[0];
+ const withdraw={kind:'request',id:pending.id,revision:pending.revision};
+ expect((await write(path+'/cancel-manual',withdraw,other)).status).toBe(403);
+ expect((await write(path+'/cancel-manual',{...withdraw,revision:99},owner)).status).toBe(409);
+ expect((await write(path+'/cancel-manual',withdraw,owner)).status).toBe(200);
+ expect((await write(path+'/cancel-manual',withdraw,owner)).status).toBe(200);
+ expect((await get(path+'/approvals',owner)).body[0].status).toBe('CANCELLED');
+ expect((await write(payments,{...payment,approvalId:pending.id,requestKey:pending.id,approvalRevision:pending.revision,reference:randomUUID()})).status).toBe(409);
+ expect((await write(path+'/cancel-manual',{kind:'subscription',id:activated.body.id},owner)).status).toBe(409);
+ const cancel={kind:'subscription',id:renewed.body.id};
+ expect((await write(path+'/cancel-manual',cancel,other)).status).toBe(403);
+ expect((await write(path+'/cancel-manual',cancel,owner)).status).toBe(200);
+ expect((await get(path,owner)).body).toMatchObject({status:'CANCELLED_PAID',paidUntil:renewed.body.endsAt,active:true});
+
 });

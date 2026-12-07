@@ -11,15 +11,13 @@ export default function Receipts({ businessId, timezone, api, c, lang, compact=f
     <h3 id="payment-receipts-title" className="flex items-center gap-2 text-lg font-bold text-slate-900">{compact && <ReceiptText className="text-orange-600" size={22} aria-hidden="true"/>}{c('receipts')}</h3>
     <Feedback error={error} c={c} retry={reload} />
     {!data && !error && <LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
-    {data && !data.items.length && <div className={compact ? "sm:ps-8" : "rounded-xl border border-slate-200 bg-white p-8"}>
-      <div className="flex items-start gap-3">
-        <ReceiptText size={20} className="shrink-0 text-slate-400" aria-hidden="true" />
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-slate-700">{lang==='ar'?'لا توجد فواتير':'No invoices'}</p>
-          <p className="text-xs text-slate-500">{lang==='ar'?'ستظهر الدفعات المؤكدة.':'Confirmed payments will appear here.'}</p>
-        </div>
-      </div>
-    </div>}
+    {data && !data.items.length && <p className={`flex items-center gap-2 text-start ${compact ? '' : 'rounded-xl border border-slate-200 bg-white p-4'}`}>
+      <ReceiptText size={20} className="shrink-0 text-slate-400" aria-hidden="true" />
+      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-sm font-medium text-slate-700">{lang==='ar'?'لا توجد فواتير':'No invoices'}</span>
+        <span className="text-xs text-slate-500">{lang==='ar'?'ستظهر الدفعات المؤكدة.':'Confirmed payments will appear here.'}</span>
+      </span>
+    </p>}
     {data && data.items.length > 0 && <><Table headers={['date', 'receiptAmount', 'receiptReference']} c={key => c(key === 'empty' ? 'noReceipts' : key)} empty={!data.items.length}>
       {data.items.map(receipt => <tr key={receipt.id}>
         <td className="px-5 py-3 text-slate-600 whitespace-nowrap">{new Date(receipt.paidAt).toLocaleString(lang === 'ar' ? 'ar' : 'en', { timeZone: timezone })}</td>

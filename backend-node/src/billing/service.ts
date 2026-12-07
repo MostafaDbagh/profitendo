@@ -58,9 +58,9 @@ export class BillingService {
   async ownerStatus(ctx: AuthContext, businessId: string) {
     return this.auth.transaction(async tx => {
       await requireBillingOwner(this.auth, tx, ctx, businessId);
-      const { subscription, active, status, paidUntil } = await billingState(tx, businessId);
+      const { subscription, active, status, paidUntil, manualTermId } = await billingState(tx, businessId);
       const hasPaidHistory = !!paidUntil || !!await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
-      return { status, active, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
+      return { status, active, manualTermId, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
         locationUsage: { maxWarehouses: await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}}), maxShops: await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}}) },
         plans: await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) };
     });
@@ -96,7 +96,7 @@ export class BillingService {
       const before=await tx.billingPlan.findUnique({where:{id}});
       if(!before)throw new ApiError(404,'NOT_FOUND','Plan not found');
       if(before.revision!==revision)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
-      if(before.published||await tx.businessSubscription.count({where:{planId:id}})||await tx.billingCheckout.count({where:{planId:id}})||await tx.paidApproval.count({where:{planId:id}})||await tx.manualSubscriptionPayment.count({where:{planId:id}}))throw new ApiError(409,'PLAN_IN_USE','Create a new plan to change existing customer terms');
+      if(before.published||await tx.businessSubscription.count({where:{planId:id}})||await tx.billingCheckout.count({where:{planId:id}})||await tx.paidApproval.count({where:{OR:[{planId:id},{requestedPlanId:id}]}})||await tx.manualSubscriptionPayment.count({where:{planId:id}}))throw new ApiError(409,'PLAN_IN_USE','Create a new plan to change existing customer terms');
       const changed=await tx.billingPlan.updateMany({where:{id,revision,published:false},data:{...input,revision:{increment:1}}});
       if(!changed.count)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
       const old=Object.fromEntries(Object.keys(input).map(k=>[k,before[k as keyof PlanInput]]));

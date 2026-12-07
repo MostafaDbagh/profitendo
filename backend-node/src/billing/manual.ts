@@ -13,7 +13,7 @@ export async function activateManualPayment(auth:AuthService,ctx:AuthContext,bus
    throw new ApiError(409,'PENDING_SUBSCRIPTION_REQUEST','Confirm payment from the pending subscription request');
   if(input.approvalId){
    if(input.approvalId!==input.requestKey||input.approvalRevision===undefined)throw new ApiError(422,'VALIDATION_ERROR','Invalid request confirmation');
-   const approved=await tx.paidApproval.updateMany({where:{id:input.approvalId,businessId,status:'PENDING',revision:input.approvalRevision,OR:[{planId:null},{planId:input.planId}]},data:{status:'APPROVED',decidedBy:user.id,decidedAt:new Date(),revision:{increment:1}}});
+   const approved=await tx.paidApproval.updateMany({where:{id:input.approvalId,businessId,status:'PENDING',revision:input.approvalRevision,AND:[{OR:[{planId:null},{planId:input.planId}]},{OR:[{requestedPlanId:null},{requestedPlanId:input.planId}]}]},data:{status:'APPROVED',decidedBy:user.id,decidedAt:new Date(),revision:{increment:1}}});
    if(!approved.count)throw new ApiError(409,'REVISION_CONFLICT','Request changed; reload');
   }
   const business=await tx.business.findUnique({where:{id:businessId}}),plan=await tx.billingPlan.findUnique({where:{id:input.planId}});
