@@ -259,6 +259,7 @@ model PlatformAudit {
 }
 
 model BillingPlan {
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   manualPayments ManualSubscriptionPayment[]
   id            String @id @default(uuid()) @db.Uuid
   code          String @unique

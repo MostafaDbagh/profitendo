@@ -21,7 +21,7 @@ export function approvalRouter(auth:AuthService){
   const rows=await tx.paidApproval.findMany({where:{businessId},include:{plan:true,requestedPlan:true},orderBy:{createdAt:'desc'}});
   return rows.map(({requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan}));
  })));
- router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL'])}).strict()])),async(req,res)=>{
+ router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL'])}).strict()])),async(req,res)=>{
   const businessId=String(req.params.businessId);await auth.limit('paid-requests',ctx(res).user.id,10,3600);
   res.status(201).json(await auth.transaction(async tx=>{
    if(req.body.method){
@@ -38,6 +38,7 @@ export function approvalRouter(auth:AuthService){
     if(requestedPlanId){
      const plan=await tx.billingPlan.findFirst({where:{id:requestedPlanId,published:true,priceMinor:{gt:0}}});
      if(!plan)throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
+     if(req.body.planRevision!==undefined && req.body.planRevision!==plan.revision)throw new ApiError(409,'REVISION_CONFLICT','Plan terms changed; refresh before submitting');
     }else if(await tx.billingPlan.findFirst({where:{published:true,priceMinor:{gt:0}},select:{id:true}})){
      throw new ApiError(422,'PLAN_REQUIRED','Choose a subscription plan');
     }
@@ -59,6 +60,21 @@ export function approvalRouter(auth:AuthService){
    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:plan.id,action:'approval.requested',changes:{approvalId:row.id}}});return row;
   }));
  });
+ router.patch('/businesses/:businessId/approvals/:id/method',validateBody(z.object({method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL']),revision:z.number().int().nonnegative()}).strict()),async(req,res)=>res.json(await auth.transaction(async tx=>{
+  const businessId=String(req.params.businessId),id=String(req.params.id);
+  await requireBillingOwner(auth,tx,ctx(res),businessId);
+  await lockCapacity(tx,businessId);
+  const business=await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true}});
+  if(business.subscriptionBlocked)throw new ApiError(403,'FORBIDDEN','Subscription requests are blocked');
+  const row=await tx.paidApproval.findFirst({where:{id,businessId,kind:{not:null}}});
+  if(!row)throw new ApiError(404,'NOT_FOUND','Request not found');
+  if(row.status!=='PENDING')throw new ApiError(409,'REVISION_CONFLICT','Request is no longer pending');
+  if(row.paymentMethod===req.body.method)return {ok:true};
+  const changed=await tx.paidApproval.updateMany({where:{id,businessId,revision:req.body.revision,status:'PENDING'},data:{paymentMethod:req.body.method,instructions:'',revision:{increment:1}}});
+  if(!changed.count)throw new ApiError(409,'REVISION_CONFLICT','Request changed; refresh before updating');
+  await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:row.requestedPlanId,action:'approval.method_changed',changes:{approvalId:id,method:req.body.method}}});
+  return {ok:true};
+ })));
  router.post('/businesses/:businessId/cancel-manual',validateBody(z.discriminatedUnion('kind',[
   z.object({kind:z.literal('request'),id:z.uuid(),revision:z.number().int().nonnegative()}).strict(),
   z.object({kind:z.literal('subscription'),id:z.uuid()}).strict()

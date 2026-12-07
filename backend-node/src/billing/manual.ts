@@ -3,7 +3,7 @@ import type {AuthContext,AuthService} from '../auth/service.js';
 import {requirePlatform} from '../platform/service.js';
 import {ApiError} from '../errors.js';
 import {lockCapacity,memberUsage} from './entitlements.js';
-export const manualPaymentSchema=z.object({approvalId:z.uuid().optional(),approvalRevision:z.number().int().nonnegative().optional(),requestKey:z.uuid(),planId:z.uuid(),method:z.enum(['SHAM_CASH','PAYPAL','BANK_TRANSFER','CASH']),reference:z.string().trim().min(3).max(120),confirmed:z.literal(true),expectedPaymentId:z.uuid().nullable().optional(),replaceActivePlan:z.boolean().optional()}).strict();
+export const manualPaymentSchema=z.object({approvalId:z.uuid().optional(),approvalRevision:z.number().int().nonnegative().optional(),expectedAmountMinor:z.number().int().positive().optional(),requestKey:z.uuid(),planId:z.uuid(),method:z.enum(['SHAM_CASH','PAYPAL','BANK_TRANSFER','CASH']),reference:z.string().trim().min(3).max(120),confirmed:z.literal(true),expectedPaymentId:z.uuid().nullable().optional(),replaceActivePlan:z.boolean().optional()}).strict();
 export async function activateManualPayment(auth:AuthService,ctx:AuthContext,businessId:string,input:z.infer<typeof manualPaymentSchema>){
  try{return await auth.transaction(async tx=>{
   const {user}=await requirePlatform(auth,tx,ctx);await lockCapacity(tx,businessId);
@@ -19,7 +19,9 @@ export async function activateManualPayment(auth:AuthService,ctx:AuthContext,bus
   const business=await tx.business.findUnique({where:{id:businessId}}),plan=await tx.billingPlan.findUnique({where:{id:input.planId}});
   if(!business)throw new ApiError(404,'NOT_FOUND','Business not found');
   if(business.suspendedAt)throw new ApiError(409,'BUSINESS_SUSPENDED','Resolve business suspension first');
-  if(!plan?.published||!plan.priceMinor||!['MONTH','YEAR'].includes(plan.interval))throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
+  const reservedPlan=plan?.archivedAt && input.approvalId && await tx.paidApproval.findFirst({where:{id:input.approvalId,businessId,OR:[{requestedPlanId:plan.id},{planId:plan.id}]}});
+  if(!plan||(!plan.published&&!reservedPlan)||!plan.priceMinor||!['MONTH','YEAR'].includes(plan.interval))throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
+  if(input.expectedAmountMinor!==undefined && input.expectedAmountMinor!==plan.priceMinor)throw new ApiError(409,'REVISION_CONFLICT','The payment amount changed; reload the plan');
   const checkout=await tx.billingCheckout.findUnique({where:{businessId}});
   if(checkout && (checkout.accessHold || checkout.reconciliationError || !['EXPIRED','CANCELLED'].includes(checkout.providerStatus??'') || (checkout.paidUntil && checkout.paidUntil>new Date())))throw new ApiError(409,'PROVIDER_CHECKOUT_EXISTS','Reconcile the existing PayPal checkout before recording an external payment');
   const now=new Date(),latest=await tx.manualSubscriptionPayment.findFirst({where:{businessId,supersededAt:null},orderBy:{endsAt:'desc'}});

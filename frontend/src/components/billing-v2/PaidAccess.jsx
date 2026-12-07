@@ -15,16 +15,21 @@ const paymentMethods = [
   ['PAYPAL', Globe],
 ];
 
+function PlanDetails({plan,lang}) {
+  return <span className="block min-w-0 space-y-1 text-start">
+                <span className="block font-bold text-slate-900">{planName(plan,lang)}</span>
+                <span className="block text-sm font-semibold text-emerald-800"><bdi>{currencyFormatter(lang,{style:'currency',currency:plan.currency}).format(plan.priceMinor/100)}</bdi> · {billingCopy[lang][plan.interval]}</span>
+                <span className="block text-xs leading-relaxed text-slate-600">{lang==='ar'?`أعضاء الفريق: ${plan.maxMembers} · المستودعات: ${plan.maxWarehouses} · المتاجر: ${plan.maxShops}`:`Team seats: ${plan.maxMembers} · Warehouses: ${plan.maxWarehouses} · Stores: ${plan.maxShops}`}</span>
+              </span>;
+}
+
 export default function PaidAccess({businessId, api, lang, compact=false, onRefresh, refreshSlot}) {
   const c = translator(lang);
   const path = `/billing/businesses/${businessId}`;
   const state = useResource(api, path);
   const requests = useResource(api, path + '/approvals');
-  const [method, setMethod] = useState('SHAM_CASH');
-  const [pickedPlan, setPickedPlan] = useState('');
+  const saving = useRef(false);
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
-  const defaultPlan = paidPlans.find(plan => plan.id === state.data?.subscription?.planId) || (paidPlans.length === 1 ? paidPlans[0] : null);
-  const planId = paidPlans.find(plan => plan.id === pickedPlan)?.id || defaultPlan?.id || '';
   const [busy, setBusy] = useState(false);
   const [cancellation, setCancellation] = useState(null);
   const cancelTrigger = useRef(null);
@@ -35,15 +40,25 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
   const visible = pending || latest;
   const hold = state.data?.accessStatus;
   function refresh() { requests.reload(); state.reload(); onRefresh?.(); }
-  async function submit(event) {
-    event.preventDefault();
+  async function saveRequest(plan, method='SHAM_CASH') {
+    if (saving.current || busy) return;
+    saving.current = true;
     setBusy(true);
     setFailure('');
     try {
-      await api(path + '/approvals', {method:'POST', body:{method,...(planId && {planId})}});
-      refresh();
-    } catch (error) { setFailure(error.message); }
-    finally { setBusy(false); }
+      if (pending) {
+        await api(path + '/approvals/' + pending.id + '/method', {method:'PATCH', body:{method,revision:pending.revision}});
+      } else {
+        await api(path + '/approvals', {method:'POST', body:{method,...(plan && {planId:plan.id,planRevision:plan.revision})}});
+      }
+      requests.reload();
+    } catch (error) {
+      setFailure(error.message);
+      requests.reload();
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
   function openCancellation(event, target) {
     cancelTrigger.current = event.currentTarget;
@@ -61,6 +76,7 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
     finally { setBusy(false); }
   }
   const paidThrough = state.data?.paidUntil && new Date(state.data.paidUntil).toLocaleDateString(lang, {timeZone:'UTC'});
+  const cancellingPlan = cancellation?.kind==='request'?pending?.plan:state.data?.subscription?.plan;
   const cancelLabel = c(cancellation?.kind==='request'?'cancelRequest':'cancelManual');
   const cancelClass = `${buttonClass} !bg-white !border-red-200 !text-red-700 hover:!bg-red-50`;
   const refreshButton = <button className={buttonClass} disabled={busy} onClick={refresh}><RefreshCw size={16} aria-hidden="true"/>{c('refreshStatus')}</button>;
@@ -73,6 +89,14 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
     {(!state.data || !requests.data) && !state.error && !requests.error && <LoadingState>{c('loading')}</LoadingState>}
     {state.data && requests.data && <>
       {hold?.suspendedAt && <p className="font-semibold">{c(hold.subscriptionBlocked?'blocked':'paused')}</p>}
+      {pending && paidPlans.length>0 && <section className="space-y-2 text-start">
+        <h4 className="font-semibold">{lang==='ar'?'خطط الاشتراك':'Subscription plans'}</h4>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {paidPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
+            <PlanDetails {...{plan,lang}}/>
+          </article>)}
+        </div>
+      </section>}
       {visible && <div role="status" className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{visible.plan && <>{planName(visible.plan,lang)} · </>}{c(visible.kind || 'SUBSCRIBE')} · {c(visible.status)}{visible.paymentMethod && <> · {c(visible.paymentMethod)}</>}</p>
         {pending && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'request',id:pending.id,revision:pending.revision})}>{c('cancelRequest')}</button>}
@@ -84,45 +108,42 @@ export default function PaidAccess({businessId, api, lang, compact=false, onRefr
         <p>{c(state.data.status)} · {paidThrough} (UTC)</p>
         {state.data.status==='ACTIVE' && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'subscription',id:state.data.manualTermId})}>{c('cancelManual')}</button>}
       </div>}
-      {!pending && !hold?.subscriptionBlocked && <form onSubmit={submit} className="space-y-3">
+      {!pending && !hold?.subscriptionBlocked && <div className="space-y-3">
         <fieldset disabled={busy} className="min-w-0 max-w-4xl">
-          <legend className="mb-2 font-semibold text-slate-900">{lang==='ar'?'اختر خطة الاشتراك':'Choose a subscription plan'}</legend>
-          {paidPlans.length ? <div className="grid gap-3 sm:grid-cols-2">
-            {paidPlans.map(plan=><label key={plan.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${planId===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
-              <input type="radio" name="subscriptionPlan" required value={plan.id} checked={plan.id===planId} onChange={()=>setPickedPlan(plan.id)} className="mt-1 accent-emerald-700"/>
-              <span className="min-w-0 space-y-1">
-                <span className="block font-bold text-slate-900">{planName(plan,lang)}</span>
-                <span className="block text-sm font-semibold text-emerald-800"><bdi>{currencyFormatter(lang,{style:'currency',currency:plan.currency}).format(plan.priceMinor/100)}</bdi> · {billingCopy[lang][plan.interval]}</span>
-                <span className="block text-xs leading-relaxed text-slate-600">{lang==='ar'?`أعضاء الفريق: ${plan.maxMembers} · المستودعات: ${plan.maxWarehouses} · المتاجر: ${plan.maxShops}`:`Team seats: ${plan.maxMembers} · Warehouses: ${plan.maxWarehouses} · Stores: ${plan.maxShops}`}</span>
-              </span>
-            </label>)}
+          <legend className="mb-2 font-semibold text-slate-900">{lang==='ar'?'اختر خطة لإرسال طلب الاشتراك':'Select a plan to send your request'}</legend>
+          {paidPlans.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {paidPlans.map(plan=><button type="button" key={plan.id} onClick={()=>saveRequest(plan)}
+              className="rounded-xl border border-slate-200 bg-white p-4 text-start hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
+              <PlanDetails {...{plan,lang}}/>
+            </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>
+        {!paidPlans.length && <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(null)}>{lang==='ar'?'طلب تفاصيل الخطط':'Ask about plans'}</button>}
+      </div>}
+      {pending?.kind && !hold?.subscriptionBlocked && <div className="space-y-3">
         <p className="text-sm text-slate-600">{c('manualHint')}</p>
-        <div className="grid max-w-4xl grid-cols-[auto_minmax(0,1fr)] items-end gap-3">
-          <button className={`${primaryClass} self-end`} disabled={busy}>{c(busy?'saving':state.data.hasPaidHistory?'requestRenewal':'requestSubscription')}</button>
-          <fieldset disabled={busy} className="min-w-0">
-            <legend className="sr-only">{c('paymentMethod')}</legend>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              {paymentMethods.map(([key, Icon]) => (
-                <label key={key} className="relative min-w-0">
-                  <input type="radio" name="paymentMethod" value={key} checked={method===key}
-                    onChange={()=>setMethod(key)} className="peer sr-only" />
-                  <span className="flex h-full min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-slate-400 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600 peer-focus-visible:ring-offset-2 peer-disabled:cursor-wait">
-                    <Icon size={18} aria-hidden="true" className="shrink-0" />
-                    <span>{c(key)}</span>
-                    <span aria-hidden="true" className={`ms-auto h-3.5 w-3.5 shrink-0 rounded-full border ${method===key?'border-[4px] border-emerald-700 bg-white':'border-slate-300'}`}/>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </div>
-      </form>}
+            <fieldset disabled={busy} className="min-w-0 max-w-4xl">
+              <legend className="sr-only">{c('paymentMethod')}</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {paymentMethods.map(([key, Icon]) => (
+                  <label key={key} className="relative min-w-0">
+                    <input type="radio" name="paymentMethod" value={key} checked={pending.paymentMethod===key}
+                      onChange={()=>saveRequest(null,key)} className="peer sr-only" />
+                    <span className="flex h-full min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-slate-400 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-800 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600 peer-focus-visible:ring-offset-2 peer-disabled:cursor-wait">
+                      <Icon size={18} aria-hidden="true" className="shrink-0" />
+                      <span>{c(key)}</span>
+                      <span aria-hidden="true" className={`ms-auto h-3.5 w-3.5 shrink-0 rounded-full border ${pending.paymentMethod===key?'border-[4px] border-emerald-700 bg-white':'border-slate-300'}`}/>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+      </div>}
     </>}
     {cancellation && <Modal title={cancelLabel} description={cancellation.kind==='request'?c('withdrawHint'):lang==='ar'?`سيبقى اشتراكك متاحاً حتى نهاية الفترة المدفوعة في ${paidThrough} (UTC).`:`Your subscription will remain available through the paid period ending ${paidThrough} (UTC).`} {...{c,lang,busy}} close={()=>setCancellation(null)} returnFocus={cancelTrigger.current}>
+      {cancellingPlan && <article className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-start"><PlanDetails plan={cancellingPlan} lang={lang}/></article>}
       <Feedback error={cancelError} c={c}/>
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
         <button className={buttonClass} disabled={busy} onClick={()=>setCancellation(null)}>{c(cancellation.kind==='request'?'keepRequest':'keepPaid')}</button>
         <button className={cancelClass} disabled={busy} onClick={confirmCancellation}>{cancelLabel}</button>
       </div>

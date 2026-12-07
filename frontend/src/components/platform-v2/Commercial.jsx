@@ -43,7 +43,7 @@ export default function Commercial({kind,api,lang}){
    trigger.current=event.currentTarget;
    if(action==='approve'){
     const current=row.currentPayment;
-    setActivation({id:row.businessId,name:row.businessName,approvalId:row.id,approvalRevision:row.revision,requestedPlanId:row.requestedPlanId || row.planId,paymentMethod:row.paymentMethod,
+    setActivation({id:row.businessId,name:row.businessName,requestedPlan:row.plan,approvalId:row.id,approvalRevision:row.revision,requestedPlanId:row.requestedPlanId || row.planId,paymentMethod:row.paymentMethod,
      manualPaymentId:current?.id,currentPlanId:current?.planId,status:current && new Date(current.endsAt)>new Date()?'ACTIVE':'EXPIRED'});
    }else setDecision({row,status:action});
   }}>{c(action)}</button>)}</div>;

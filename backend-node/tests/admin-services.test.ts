@@ -283,3 +283,48 @@ it('handles offline requests, instructions, payment confirmation, renewal and ac
  expect((await get(path,owner)).body).toMatchObject({status:'CANCELLED_PAID',paidUntil:renewed.body.endsAt,active:true});
 
 });
+
+it('publishes the three monthly offers and preserves requested terms across admin edits and deletion',async()=>{
+ const offers=(await get(`/billing/businesses/${bid}`,owner)).body.plans;
+ for(const [code,priceMinor] of [['business-basic-monthly',2000],['business-plus-monthly',5000],['business-pro-monthly',10000]]){
+  expect(offers).toContainEqual(expect.objectContaining({code,priceMinor,currency:'USD',interval:'MONTH'}));
+ }
+ const input={code:'catalog-'+randomUUID(),name:'Catalog test',nameAr:'خطة اختبار',priceMinor:2000,currency:'USD',interval:'MONTH',trialDays:0,maxMembers:10,maxWarehouses:2,maxShops:3};
+ const first=await write('/billing/plans',input);pids.push(first.body.id);
+ const path='/billing/plans/'+first.body.id;
+ await write(path,{revision:0,published:true},admin,'patch');
+ const catalogOwner=await actor();
+ const business=await db.business.create({data:{name:'Catalog owner'}});bids.push(business.id);
+ await db.membership.create({data:{businessId:business.id,userId:catalogOwner.user.id,role:'OWNER'}});
+ const approval=await write(`/billing/businesses/${business.id}/approvals`,{method:'CASH',planId:first.body.id},catalogOwner);
+ expect(approval.status).toBe(201);
+ expect((await write(path,{...input,revision:1},owner,'put')).status).toBe(403);
+ const edited=await write(path,{...input,priceMinor:5000,revision:1},admin,'put');
+ expect(edited.status,edited.text).toBe(200);pids.push(edited.body.id);
+ expect(edited.body.id).not.toBe(first.body.id);
+ expect(edited.body.published).toBe(true);
+ const pay=await write(`/platform/subscribers/${business.id}/payments`,{planId:first.body.id,method:'CASH',reference:randomUUID(),confirmed:true,approvalId:approval.body.id,requestKey:approval.body.id,approvalRevision:0});
+ expect(pay.status,pay.text).toBe(201);expect(pay.body.amountMinor).toBe(2000);
+ const remove=(actor:AuthContext)=>request(app).delete('/api/billing/plans/'+edited.body.id).set('Cookie',cookie(actor)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,actor.token)).send({revision:0});
+ expect((await remove(owner)).status).toBe(403);expect((await remove(admin)).status).toBe(200);
+ const state=(await get(`/billing/businesses/${business.id}`,catalogOwner)).body;
+ expect(state.plans.some((p:{code:string})=>p.code===input.code)).toBe(false);
+ expect(state.subscription.plan.priceMinor).toBe(2000);
+});
+
+it('updates the pending request payment method without creating a second request',async()=>{
+ const customer=await actor(),business=await db.business.create({data:{name:'Payment preference test'}});
+ bids.push(business.id);
+ await db.membership.create({data:{businessId:business.id,userId:customer.user.id,role:'OWNER'}});
+ const path=`/billing/businesses/${business.id}/approvals`;
+ const created=await write(path,{planId,method:'SHAM_CASH'},customer);
+ expect(created.status).toBe(201);
+ const change=path+'/'+created.body.id+'/method';
+ expect((await write(change,{method:'CASH',revision:0},other,'patch')).status).toBe(403);
+ expect((await write('/billing/approvals/'+created.body.id+'/instructions',{revision:0,instructions:'Original wallet account'},admin,'patch')).status).toBe(200);
+ expect((await write(change,{method:'PAYPAL',revision:0},customer,'patch')).status).toBe(409);
+ expect((await write(change,{method:'PAYPAL',revision:1},customer,'patch')).status).toBe(200);
+ expect((await get(path,customer)).body).toMatchObject([{id:created.body.id,paymentMethod:'PAYPAL',instructions:'',revision:2}]);
+ expect((await write(`/billing/businesses/${business.id}/cancel-manual`,{kind:'request',id:created.body.id,revision:2},customer)).status).toBe(200);
+ expect((await write(change,{method:'CASH',revision:3},customer,'patch')).status).toBe(409);
+});

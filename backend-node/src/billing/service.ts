@@ -62,7 +62,7 @@ export class BillingService {
       const hasPaidHistory = !!paidUntil || !!await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
       return { status, active, manualTermId, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
         locationUsage: { maxWarehouses: await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}}), maxShops: await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}}) },
-        plans: await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) };
+        plans: await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ priceMinor: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }) };
     });
   }
   async startTrial(ctx: AuthContext, businessId: string, planId: string) {
@@ -76,7 +76,7 @@ export class BillingService {
     });
   }
   async plans(ctx: AuthContext, page: number) {
-    return this.auth.transaction(async tx => { await requirePlatform(this.auth, tx, ctx); return { paidCheckoutConfigured:false, page, pageSize: 25, total: await tx.billingPlan.count(), items: await tx.billingPlan.findMany({ take: 25, skip: (page - 1) * 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) }; });
+    return this.auth.transaction(async tx => { await requirePlatform(this.auth, tx, ctx); return { paidCheckoutConfigured:false, page, pageSize: 25, total: await tx.billingPlan.count({where:{archivedAt:null}}), items: await tx.billingPlan.findMany({ where:{archivedAt:null}, take: 25, skip: (page - 1) * 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) }; });
   }
   async createPlan(ctx: AuthContext, input: PlanInput) {
     try { return await this.auth.transaction(async tx => {
@@ -90,14 +90,35 @@ export class BillingService {
       throw error;
     }
   }
-  async updateDraft(ctx:AuthContext,id:string,revision:number,input:PlanInput){
-    try{return await this.auth.transaction(async tx=>{
+  async deletePlan(ctx:AuthContext,id:string,revision:number){
+    return this.auth.transaction(async tx=>{
       await requirePlatform(this.auth,tx,ctx);
       const before=await tx.billingPlan.findUnique({where:{id}});
       if(!before)throw new ApiError(404,'NOT_FOUND','Plan not found');
+      if(before.archivedAt)return {ok:true};
+      const changed=await tx.billingPlan.updateMany({where:{id,revision,archivedAt:null},data:{archivedAt:new Date(),published:false,code:'archived-'+id,revision:{increment:1}}});
+      if(!changed.count)throw new ApiError(409,'REVISION_CONFLICT','Reload before deleting');
+      await tx.billingAudit.create({data:{actorId:ctx.user.id,planId:id,action:'plan.deleted',changes:{code:before.code,name:before.name}}});
+      return {ok:true};
+    });
+  }
+  async updateDraft(ctx:AuthContext,id:string,revision:number,input:PlanInput,editCatalog=false){
+    try{return await this.auth.transaction(async tx=>{
+      await requirePlatform(this.auth,tx,ctx);
+      const before=await tx.billingPlan.findUnique({where:{id}});
+      if(!before || before.archivedAt)throw new ApiError(404,'NOT_FOUND','Plan not found');
       if(before.revision!==revision)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
-      if(before.published||await tx.businessSubscription.count({where:{planId:id}})||await tx.billingCheckout.count({where:{planId:id}})||await tx.paidApproval.count({where:{OR:[{planId:id},{requestedPlanId:id}]}})||await tx.manualSubscriptionPayment.count({where:{planId:id}}))throw new ApiError(409,'PLAN_IN_USE','Create a new plan to change existing customer terms');
-      const changed=await tx.billingPlan.updateMany({where:{id,revision,published:false},data:{...input,revision:{increment:1}}});
+      if(before.published && input.priceMinor===null && !input.trialDays)throw new ApiError(409,'PLAN_UNAVAILABLE','A published trial requires a duration');
+      const linked=await tx.businessSubscription.count({where:{planId:id}})||await tx.billingCheckout.count({where:{planId:id}})||await tx.paidApproval.count({where:{OR:[{planId:id},{requestedPlanId:id}]}})||await tx.manualSubscriptionPayment.count({where:{planId:id}});
+      if(!editCatalog && (before.published||linked))throw new ApiError(409,'PLAN_IN_USE','Plan is already in use');
+      if(linked){
+        const retired=await tx.billingPlan.updateMany({where:{id,revision,archivedAt:null},data:{published:false,archivedAt:new Date(),code:'archived-'+id,revision:{increment:1}}});
+        if(!retired.count)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
+        const replacement=await tx.billingPlan.create({data:{...input,published:before.published}});
+        await tx.billingAudit.create({data:{actorId:ctx.user.id,planId:replacement.id,action:'plan.updated',changes:{previousPlanId:id,before:Object.fromEntries(Object.keys(input).map(k=>[k,before[k as keyof PlanInput]])),after:{...input}}}});
+        return replacement;
+      }
+      const changed=await tx.billingPlan.updateMany({where:{id,revision},data:{...input,revision:{increment:1}}});
       if(!changed.count)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
       const old=Object.fromEntries(Object.keys(input).map(k=>[k,before[k as keyof PlanInput]]));
       await tx.billingAudit.create({data:{actorId:ctx.user.id,planId:id,action:'plan.updated',changes:{before:old,after:{...input}}}});
@@ -108,7 +129,7 @@ export class BillingService {
     return this.auth.transaction(async tx => {
       await requirePlatform(this.auth, tx, ctx);
       const plan = await tx.billingPlan.findUnique({ where: { id } });
-      if (!plan) throw new ApiError(404, 'NOT_FOUND', 'Plan not found');
+      if (!plan || plan.archivedAt) throw new ApiError(404, 'NOT_FOUND', 'Plan not found');
       if (plan.revision !== revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Reload before saving');
       // Published paid plans support manually confirmed payments without a provider binding.
       if (published && plan.trialDays === 0 && plan.priceMinor === null) throw new ApiError(409, 'PLAN_UNAVAILABLE', 'A trial offer needs a trial duration');
