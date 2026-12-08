@@ -384,7 +384,16 @@ it('values all on-hand stock in the selected location across pages and product s
   expect(result.body.stockValuation).toEqual({currency:'USD',total:'26.26'});
   expect(result.body.items.every((r:{stockValue:string;unitCost:string})=>r.stockValue==='1.01'&&Number(r.unitCost)===2.01)).toBe(true);
  }
- expect((await get(path+'&page=2')).body.items).toHaveLength(1);
+ const [item]=(await get(path+'&page=2')).body.items;
+ const update=()=>request(app).patch(`/api/businesses/${business}/products/${item.productId}`)
+  .set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token))
+  .send({revision:item.product.revision,purchasePrice:'4.5000'});
+ expect((await update()).status).toBe(200);
+ expect((await update()).status).toBe(409);
+ const refreshed=await get(path+'&page=2');
+ expect(refreshed.body.items).toHaveLength(1);
+ expect(refreshed.body.items[0]).toMatchObject({unitCost:'4.5000',stockValue:'2.25'});
+ expect(refreshed.body.stockValuation.total).toBe('27.50');
  expect((await get(path,foreign,other)).status).toBe(404);
  const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:staff.user.id}}});
  await db.locationAssignment.create({data:{businessId:business,locationId:site.id,membershipId:member.id}});

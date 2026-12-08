@@ -1,14 +1,15 @@
+import { Field } from '../auth-v2/Fields';
 import TableStatus from '../page-layout/TableStatus';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import { Boxes, ChevronDown, Info, Store } from 'lucide-react';
+import { Boxes, ChevronDown, Info, Pencil, Store } from 'lucide-react';
 import { currencyFormatter } from '@/lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
 import { useCallback, useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Modal, Pager, Table } from '../business-v2/UI';
+import { buttonClass, Feedback, Modal, Pager, primaryClass, Table } from '../business-v2/UI';
 import LocationChips, {locationIcons} from '../business-v2/LocationChips';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 function MovementDetails({row, location, timezone, c, lang, close, returnFocus}) {
@@ -38,9 +39,45 @@ function MovementDetails({row, location, timezone, c, lang, close, returnFocus})
   </dl>
  </Modal>;
 }
-function StockRows({context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}){
+function EditUnitCost({row,api,context,c,lang,currency,close,returnFocus,reload}){
+ const [value,setValue]=useState(()=>formatQuantity(row.unitCost));
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const submitting=useRef(false);
+ const conflict=error==='REVISION_CONFLICT';
+ async function save(event){
+  event.preventDefault();
+  if(submitting.current||conflict)return;
+  submitting.current=true;
+  setBusy(true);
+  setError('');
+  try{
+   await api(`/businesses/${context.business.id}/products/${row.productId}`,{
+    method:'PATCH',body:{revision:row.product.revision,purchasePrice:value},
+   });
+   close();
+   reload();
+  }catch(err){setError(err.message);}
+  finally{submitting.current=false;setBusy(false);}
+ }
+ return <Modal title={`${c('stockUnitCost')} · ${row.product.name}`}
+  description={lang==='ar'?'يسري سعر الشراء الجديد على هذا المنتج في جميع المواقع.':'The new purchase cost applies to this product at all locations.'}
+  {...{c,lang,busy,close,returnFocus}}>
+  <form onSubmit={save} className="space-y-4">
+   <Feedback c={c} error={error} retry={conflict?()=>{close();reload();}:undefined}/>
+   <Field id="stock-unit-cost" label={`${c('stockUnitCost')} (${currency})`} value={value}
+    onChange={event=>setValue(event.target.value)} required dir="ltr" inputMode="decimal"
+    pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" disabled={busy||conflict}/>
+   <div className="flex flex-wrap justify-end gap-2">
+    <button type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>
+    <button className={primaryClass} disabled={busy||conflict}>{c(busy?'saving':'save')}</button>
+   </div>
+  </form>
+ </Modal>;
+}
+function StockRows({api,context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}){
  const [movement,setMovement]=useState(null),movementTrigger=useRef(null);
  const {data,error,reload}=resource;
+ const [editing,setEditing]=useState(null),costTrigger=useRef(null);
  const currentResults=query===search.trim();
  const products=data&&currentResults
   ? {items:[...new Map(data.items.map(({productId,product})=>[productId,{...product,id:productId}])).values()]}
@@ -55,7 +92,13 @@ function StockRows({context,c,lang,location,view,setPage,resource,search,setSear
    value={search} onChange={setSearch} onSearch={searchStock} results={products} failed={currentResults&&Boolean(error)}
    onSelect={product=>searchStock(product.sku||product.name)}/>} c={c} numericHeaders={['stockUnitCost','stockValue']} headers={view==='balances'?['productName','barcodes','unit','onHand','reserved','available',...(valuation?['stockUnitCost','stockValue']:[]),'status']:['date','productName','barcodes','movement','quantity','unit','reference']} empty={!data?.items.length} tableClassName="min-w-[880px]">{data?.items.map(row=><tr key={row.id}>{view==='movements'&&<td className="px-5 py-3 whitespace-nowrap text-start"><bdi>{new Date(row.createdAt).toLocaleString(lang==='ar'?'ar-AE':'en-GB',{timeZone:context.business.timezone})}</bdi></td>}<td className="px-5 py-3 font-semibold">{row.product.name}<span className="block text-xs text-slate-500"><CopyableCode>{row.product.sku}</CopyableCode></span></td><td className="px-5 py-3 text-start">{row.product.barcodes?.length?row.product.barcodes.map(b=><span className="block" key={b.value}><CopyableCode kind="barcode">{b.value}</CopyableCode></span>):'—'}</td>{view==='balances'?<><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td>{['onHand','reserved','available'].map(k=><td key={k} className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row[k])}</bdi></td>)}
  {valuation&&<>
- <td className="whitespace-nowrap px-5 py-3 text-end tabular-nums"><bdi>{formatValue(row.unitCost)}</bdi></td>
+ <td className="whitespace-nowrap px-5 py-3 text-end tabular-nums">{context.permissions['catalogue.edit'] && Number.isInteger(row.product.revision)
+  ? <button type="button" className="inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500"
+     aria-label={`${c('edit')} · ${c('stockUnitCost')} · ${row.product.name}`}
+     onClick={event=>{costTrigger.current=event.currentTarget;setEditing(row);}}>
+     <bdi>{formatValue(row.unitCost)}</bdi><Pencil aria-hidden="true" className="h-3.5 w-3.5"/>
+    </button>
+  : <bdi>{formatValue(row.unitCost)}</bdi>}</td>
  <td className="whitespace-nowrap px-5 py-3 text-end font-semibold tabular-nums"><bdi>{formatValue(row.stockValue)}</bdi></td></>}
  <td className="px-5 py-3">{row.lowStock?<TableStatus status="LOW">{c('lowStock')}</TableStatus>:'—'}</td></>:<><td className="px-5 py-3"><div className="flex items-center gap-2">
  <span>{c(row.type)}</span>
@@ -65,6 +108,8 @@ function StockRows({context,c,lang,location,view,setPage,resource,search,setSear
   <Info aria-hidden="true" className="h-4 w-4"/>
  </button>
  </div></td><td className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row.quantity)}</bdi></td><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td><td className="px-5 py-3 break-all min-w-48 text-start"><bdi dir="ltr">{row.reference}</bdi></td></>}</tr>)}</Table>{data&&!data.items.length&&<p className="text-sm text-slate-500">{c('stockEmptyHint')}</p>}{data&&<Pager {...{data,setPage,c}}/>}</>
+ {editing&&<EditUnitCost row={editing} currency={valuation.currency} returnFocus={costTrigger.current}
+  {...{api,context,c,lang,reload}} close={()=>setEditing(null)}/>}
  {movement&&<MovementDetails row={movement} timezone={context.business.timezone}
   {...{location,c,lang}} returnFocus={movementTrigger.current} close={()=>setMovement(null)}/>}
  </div>;
@@ -125,6 +170,6 @@ export default function Inventory({context,api,c,lang}){
     </InventorySelect>
    </div>
   </header>
- {location&&<StockRows key={location.id} {...{context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}}/>}
+ {location&&<StockRows key={location.id} {...{api,context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}}/>}
  </PageLayout>;
 }

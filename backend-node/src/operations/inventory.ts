@@ -106,7 +106,8 @@ export class InventoryService{
   return this.auth.transaction(async tx=>{
    const access=await requireLocation(this.auth,tx,ctx,businessId,locationId,'inventory.view',false);
    const where={businessId,locationId,...(search?{product:{OR:[{name:{contains:search,mode:'insensitive' as const}},{sku:{contains:search,mode:'insensitive' as const}},{barcodes:{some:{value:search}}}]}}:{})};
-   const balances=movements?[]:await tx.stockBalance.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true,minimumStock:true}}},skip:(page-1)*25,take:25,orderBy:[{product:{name:'asc'}},{productId:'asc'},{locationId:'asc'}]});
+   const editableCost=access.permissions['catalogue.cost']&&access.permissions['catalogue.edit']&&!access.business.fifoStartedAt;
+   const balances=movements?[]:await tx.stockBalance.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true,minimumStock:true,revision:editableCost}}},skip:(page-1)*25,take:25,orderBy:[{product:{name:'asc'}},{productId:'asc'},{locationId:'asc'}]});
    const currency=access.business.baseCurrency;
    const values=access.permissions['catalogue.cost']?await stockValues(tx,businessId,locationId,currency,!!access.business.fifoStartedAt,balances.map(r=>r.id)):null;
    const summary=values?{stockValuation:{currency,total:values.total}}:{};
