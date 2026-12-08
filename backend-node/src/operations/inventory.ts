@@ -83,19 +83,20 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
 }
 async function stockValues(tx:Tx,businessId:string,locationId:string,currency:string,fifo:boolean,balanceIds:string[]){
  const source=fifo?Prisma.sql`
-  SELECT b.id, CASE WHEN b.on_hand=COALESCE(l.qty,0) THEN COALESCE(l.cost,0) END AS value
+  SELECT b.id, CASE WHEN b.on_hand=COALESCE(l.qty,0) THEN COALESCE(l.cost,0) END AS value,
+   CASE WHEN b.on_hand=l.qty THEN ROUND(l.cost/NULLIF(l.qty,0),4) END AS unit_cost
   FROM stock_balances b LEFT JOIN (
    SELECT product_id,SUM(remaining) AS qty,SUM(remaining_cost) AS cost FROM fifo_layers
    WHERE business_id=${businessId}::uuid AND location_id=${locationId}::uuid AND remaining>0 GROUP BY product_id
   ) l ON l.product_id=b.product_id`:Prisma.sql`
-  SELECT b.id,ROUND(b.on_hand*p.purchase_price,${currencyDigits(currency)}::int) AS value
+  SELECT b.id,p.purchase_price AS unit_cost,ROUND(b.on_hand*p.purchase_price,${currencyDigits(currency)}::int) AS value
   FROM stock_balances b JOIN products p ON p.business_id=b.business_id AND p.id=b.product_id`;
  // Sum the same per-product values shown in the table, including off-page stock.
  // An unreconciled FIFO quantity has an unknown cost, including in the total.
- const [result]=await tx.$queryRaw<{total:string|null;byId:Record<string,string|null>}[]>`
+ const [result]=await tx.$queryRaw<{total:string|null;byId:Record<string,{stockValue:string|null;unitCost:string|null}>}[]>`
   WITH valued AS (${source} WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid)
   SELECT CASE WHEN COUNT(*)=COUNT(value) THEN COALESCE(SUM(value),0)::text END AS total,
-   COALESCE(jsonb_object_agg(id,value::text) FILTER (WHERE id=ANY(${balanceIds}::uuid[])), '{}'::jsonb) AS "byId"
+   COALESCE(jsonb_object_agg(id,jsonb_build_object('stockValue',value::text,'unitCost',unit_cost::text)) FILTER (WHERE id=ANY(${balanceIds}::uuid[])), '{}'::jsonb) AS "byId"
   FROM valued`;
  return result!;
 }
@@ -138,7 +139,7 @@ export class InventoryService{
      }
      return {...row,quantity:row.quantity.toFixed(4),from,to};
     })};}
-   return {...summary,page,pageSize:25,total:await tx.stockBalance.count({where}),items:balances.map(r=>({...r,...(values?{stockValue:values.byId[r.id]}:{}),onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
+   return {...summary,page,pageSize:25,total:await tx.stockBalance.count({where}),items:balances.map(r=>({...r,...values?.byId[r.id],onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
   });
  }
 }

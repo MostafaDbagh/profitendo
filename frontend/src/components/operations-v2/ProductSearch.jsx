@@ -1,4 +1,5 @@
 import {Barcode} from 'lucide-react';
+import { generatedSkuPrefix } from '../../lib/productSku';
 import {LoadingState} from '../page-layout/PageResults';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Feedback, Pager, TableSearchForm, primaryClass } from '../business-v2/UI';
@@ -114,7 +115,7 @@ export default function ProductSearch({ api, root, c, lang, context, disabled, o
                 <button type="button" disabled={disabled} onClick={() => selectProduct(product)}
                   className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md px-3 py-2 text-start text-sm hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 disabled:opacity-50">
                   <span className="min-w-0 break-words font-semibold">{product.name}</span>
-                  {product.sku && <bdi className="min-w-0 break-all text-xs text-slate-500">{product.sku}</bdi>}
+                  {product.sku && !generatedSkuPrefix(product.sku) && <bdi className="min-w-0 break-all text-xs text-slate-500">{product.sku}</bdi>}
                 </button>
               </li>
             ))}

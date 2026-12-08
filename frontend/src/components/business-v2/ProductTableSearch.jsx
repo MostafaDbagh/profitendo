@@ -1,3 +1,4 @@
+import { generatedSkuPrefix } from '../../lib/productSku';
 import {LoadingState} from '../page-layout/PageResults';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Field } from '../auth-v2/Fields';
@@ -12,6 +13,8 @@ export default function ProductTableSearch({ id, c, lang, inputLabel, searchLabe
   const option = useRef(null);
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const displayValue = selectedProduct && value === selectedProduct.sku ? selectedProduct.name : value;
   const term = value.trim();
   const matches = results?.items.slice(0, MAX_SUGGESTIONS) ?? [];
   const showPanel = open && Boolean(term) && (!failed || Boolean(feedback));
@@ -29,6 +32,7 @@ export default function ProductTableSearch({ id, c, lang, inputLabel, searchLabe
 
   function choose(product) {
     close();
+    setSelectedProduct(generatedSkuPrefix(product.sku) ? product : null);
     onSelect(product);
   }
 
@@ -63,13 +67,14 @@ export default function ProductTableSearch({ id, c, lang, inputLabel, searchLabe
       }}>
       <div className="min-w-0 flex-1">
         <Field ref={input} id={id} label={inputLabel || c('searchProducts')} placeholder={c('productSearchPlaceholder')}
-          value={value} maxLength={160} autoComplete="off" role="combobox" aria-autocomplete="list"
+          value={displayValue} maxLength={160} autoComplete="off" role="combobox" aria-autocomplete="list"
           aria-expanded={showOptions} aria-controls={showOptions ? listId : undefined}
           aria-activedescendant={active ? `${listId}-${highlight}` : undefined}
           onFocus={() => setOpen(true)} onKeyDown={handleKeys}
           onChange={event => {
             setOpen(true);
             setHighlight(-1);
+            setSelectedProduct(null);
             onChange(event.target.value);
           }}/>
       </div>
@@ -94,7 +99,7 @@ export default function ProductTableSearch({ id, c, lang, inputLabel, searchLabe
               className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md px-3 py-2 text-sm hover:bg-emerald-50 aria-selected:bg-emerald-50 aria-selected:text-emerald-800"
               onMouseDown={event => event.preventDefault()} onClick={() => choose(product)}>
               <span className="min-w-0 break-words font-semibold">{product.name}</span>
-              {product.sku && <bdi className="min-w-0 break-all text-xs text-slate-500">{product.sku}</bdi>}
+              {product.sku && !generatedSkuPrefix(product.sku) && <bdi className="min-w-0 break-all text-xs text-slate-500">{product.sku}</bdi>}
             </li>
           ))}
         </ul>}

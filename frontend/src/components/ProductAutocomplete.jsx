@@ -1,3 +1,4 @@
+import { generatedSkuPrefix } from '../lib/productSku';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from './CopyableCode';
 import { useEffect, useRef, useState } from "react";
@@ -108,7 +109,7 @@ export function ProductAutocomplete({ products, value, onPick, onAdd, index, pre
               <span className="truncate">{p.name}</span>
               <span className="text-[11px] text-slate-400 tabular shrink-0">{formatQuantity(p.stock_qty ?? "")}</span>
             </button>
-            {p.sku && <span className="block px-3 pb-1 text-xs text-slate-500" onMouseDown={e=>e.preventDefault()}><CopyableCode>{p.sku}</CopyableCode></span>}
+            {p.sku && !generatedSkuPrefix(p.sku) && <span className="block px-3 pb-1 text-xs text-slate-500" onMouseDown={e=>e.preventDefault()}><CopyableCode>{p.sku}</CopyableCode></span>}
             </div>
           ))}
         </div>

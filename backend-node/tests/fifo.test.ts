@@ -98,7 +98,7 @@ it('uses oldest costs across receipts, snapshots COGS, and hides costs from cash
  const stockReport=await apiGet(`/workflows/reports?view=stock&from=${today}&to=${today}`);expect(stockReport.body.items[0].estimatedValue).toBe('35.0000');
  const balances=await apiGet(`/operations/inventory?locationId=${source}`);
  expect(balances.body.stockValuation).toEqual({currency:'USD',total:'35.0000'});
- expect(balances.body.items.find((row:{productId:string})=>row.productId===product).stockValue).toBe('35.0000');
+ expect(balances.body.items.find((row:{productId:string})=>row.productId===product)).toMatchObject({stockValue:'35.0000',unitCost:'7.0000'});
  const movements=await apiGet(`/operations/inventory?view=movements&locationId=${source}`);expect(movements.text).not.toContain('costLayers');
 });
 it('restores original FIFO costs on partial returns and ignores later catalogue price changes',async()=>{

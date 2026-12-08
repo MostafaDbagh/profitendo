@@ -9,7 +9,7 @@ import ProductForm from './ProductForm';
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }), { virtual: true });
 jest.mock('@/lib/quantity', () => jest.requireActual('../../lib/quantity'), { virtual: true });
 jest.mock('@/lib/utils', () => jest.requireActual('../../lib/utils'), { virtual: true });
-jest.mock('@/components/CopyableCode', () => ({ __esModule: true, default: ({ children }) => <span>{children}</span> }), { virtual: true });
+jest.mock('@/components/CopyableCode', () => jest.requireActual('../CopyableCode'), { virtual: true });
 jest.mock('../ui/dialog', () => ({
   Dialog: ({ children }) => <div role="dialog">{children}</div>,
   DialogContent: ({ children }) => <div>{children}</div>,
@@ -105,6 +105,18 @@ test('the Arabic products toolbar keeps search, options and export together whil
   expect(input.value).toBe('001-MILK');
   expect(host.querySelector('[role="listbox"]')).toBeNull();
   expect(paths.at(-1).searchParams.get('search')).toBe('001-MILK');
+});
+
+test.each(['ar', 'en'])('generated SKUs stay hidden in suggestions and after selection (%s)', async lang => {
+  const sku = 'PRD-10CDFD3F-5A02-4F7D-9567-8752832BE085';
+  const input = await render(lang, true, {products: [{...milk, sku}]});
+  await type(input, 'Mil');
+  const option = host.querySelector('[role="option"]');
+  expect(option.textContent).toBe(milk.name);
+  await act(async () => option.click());
+  expect(input.value).toBe(milk.name);
+  expect(host.textContent).not.toContain(sku);
+  expect(paths.at(-1).searchParams.get('search')).toBe(sku);
 });
 
 const submit = input => act(async () => input.form.dispatchEvent(new Event('submit', {bubbles:true, cancelable:true})));

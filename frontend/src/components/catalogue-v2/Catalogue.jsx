@@ -1,3 +1,4 @@
+import { generatedSkuPrefix } from '../../lib/productSku';
 import CustomizableTable from '../business-v2/CustomizableTable';
 import {rowButtonClass} from '../page-layout/tokens';
 import TableStatus from '../page-layout/TableStatus';
@@ -152,7 +153,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
         value={search} onChange={changeSearch} onSearch={submitSearch}
         results={lookingUp||found?null:suggestions}
         feedback={lookingUp ? <LoadingState className="p-2">{c('loading')}</LoadingState> :
-          found ? <p role="status" className="p-2 text-sm text-emerald-700">{c('productFound')}: <bdi>{found.name}</bdi> · <CopyableCode>{found.sku}</CopyableCode></p> :
+          found ? <p role="status" className="p-2 text-sm text-emerald-700">{c('productFound')}: <bdi>{found.name}</bdi>{found.sku && !generatedSkuPrefix(found.sku) && <> · <CopyableCode>{found.sku}</CopyableCode></>}</p> :
           lookupError ? <p role="alert" className="p-2 text-sm text-red-700">{errorText(lookupError,c,lang)}</p> : null}
         failed={query===search.trim()&&Boolean(error||allProducts.error)}
         onSelect={selectSuggestion} onAdd={create&&cost?addFromSearch:undefined}/>}

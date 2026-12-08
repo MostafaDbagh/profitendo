@@ -382,7 +382,7 @@ it('values all on-hand stock in the selected location across pages and product s
   const result=await get(path+suffix);
   expect(result.status,result.text).toBe(200);
   expect(result.body.stockValuation).toEqual({currency:'USD',total:'26.26'});
-  expect(result.body.items.every((r:{stockValue:string})=>r.stockValue==='1.01')).toBe(true);
+  expect(result.body.items.every((r:{stockValue:string;unitCost:string})=>r.stockValue==='1.01'&&Number(r.unitCost)===2.01)).toBe(true);
  }
  expect((await get(path+'&page=2')).body.items).toHaveLength(1);
  expect((await get(path,foreign,other)).status).toBe(404);
@@ -392,6 +392,7 @@ it('values all on-hand stock in the selected location across pages and product s
  expect(restricted.status).toBe(200);
  expect(restricted.body).not.toHaveProperty('stockValuation');
  expect(restricted.text).not.toContain('"stockValue"');
+ expect(restricted.text).not.toContain('"unitCost"');
 });
 it('posts bulk FIFO receipts exactly once and rolls back every line on balance overflow',async()=>{
  const makeProduct=(sku:string)=>db.product.create({data:{businessId:business,sku,name:sku,unit:'PIECE',purchasePrice:'0',sellingPrice:'0'}});
