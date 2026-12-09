@@ -1,23 +1,20 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {PackageOpen, Plus} from 'lucide-react';
-import {Feedback, Pager, primaryClass} from '../business-v2/UI';
+import {Feedback, Pager} from '../business-v2/UI';
 import {useResource} from '../business-v2/useBusinessApi';
-import ProductForm from '../catalogue-v2/ProductForm';
 import {unitLabel} from '../catalogue-v2/units';
 import {currencyFormatter} from '../../lib/currencyFormat';
 import {formatQuantity} from '../../lib/quantity';
 
-export default function SaleCatalog({api,root,path,text,shop,context,c,lang,add,busy,clear}) {
+export default function SaleCatalog({api,path,text,shop,context,c,lang,add,busy,clear}) {
   const ar = lang === 'ar';
   const [query,setQuery] = useState('');
   const [page,setPage] = useState(1);
-  const [creating,setCreating] = useState(false);
-  const trigger = useRef(null);
   useEffect(()=>{
     const timer=setTimeout(()=>{setQuery(text.trim());setPage(1);},180);
     return ()=>clearTimeout(timer);
   },[text]);
-  const {data,error,reload}=useResource(api,shop ? `${path}/products?locationId=${shop.id}&page=${page}&search=${encodeURIComponent(query)}` : null);
+  const {data,error,reload}=useResource(api,query && query===text.trim() ? `${path}/products?locationId=${shop.id}&page=${page}&search=${encodeURIComponent(query)}` : null);
   if(!shop)return null;
   const money=currencyFormatter(lang,{style:'currency',currency:context.business.baseCurrency});
   if(error)return <Feedback {...{c,error}} retry={reload}/>;
@@ -37,10 +34,9 @@ export default function SaleCatalog({api,root,path,text,shop,context,c,lang,add,
         <bdi>{money.format(p.sellingPrice)}</bdi><Plus aria-hidden="true" className="h-4 w-4 text-[#047756]"/>
       </button></li>)}</ul> : <div className="flex min-h-48 flex-col items-center justify-center gap-4 text-center lg:min-h-80">
       <PackageOpen aria-hidden="true" className="h-16 w-16 text-[#047756]" strokeWidth={1.3}/>
-      <strong>{query?(ar?'لا توجد نتائج':'No results'):(ar?'لا توجد منتجات في هذا المتجر':'No products in this store')}</strong>
-      {query?<button type="button" onClick={clear}>{ar?'مسح البحث':'Clear search'}</button>:context.permissions['catalogue.create']&&context.permissions['catalogue.cost']&&<button ref={trigger} type="button" className={`${primaryClass} !bg-[#047756] hover:!brightness-90`} onClick={()=>setCreating(true)}>{ar?'إضافة أول منتج':'Add first product'}</button>}
+      <strong>{ar?'لا توجد نتائج':'No results'}</strong>
+      <button type="button" onClick={clear}>{ar?'مسح البحث':'Clear search'}</button>
     </div>}
     {data.total>data.pageSize&&<Pager {...{data,setPage,c}}/>}
-    {creating&&<ProductForm {...{api,c,lang}} cost path={`${root}/products`} returnFocus={trigger.current} close={()=>setCreating(false)} done={saved=>{setCreating(false);if(saved)reload();}}/>}
   </>;
 }

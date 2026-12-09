@@ -18,6 +18,13 @@ const product={id:'p',name:'Milk',sku:'001',unit:'PIECE',sellingPrice:'2',availa
 beforeEach(()=>{let id=0;Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=>`key-${++id}`}});localStorage.clear();host=document.createElement('div');document.body.append(host);root=createRoot(host);done=jest.fn();api=jest.fn(async(path,options)=>{if(options?.method)throw new Error('NETWORK_ERROR');return path.includes('/locations')?{items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25}:{items:[product]};});});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 function fill(input,value){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}
+async function searchProducts(){
+ jest.useFakeTimers();
+ try{
+  act(()=>fill(host.querySelector('#pos-barcode'),'001'));
+  await act(async()=>jest.runOnlyPendingTimers());
+ }finally{jest.useRealTimers();}
+}
 async function render(lang,c=k=>k){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><Editor context={{business:{id:'b',baseCurrency:'USD'},permissions:{}}} {...{api,done,lang,c}} close={()=>{}}/></LanguageProvider>));}
 test('a restored sale cannot use a location removed from the current assignment',async()=>{
  const context={business:{id:'b',baseCurrency:'USD'},membershipId:'member',permissions:{}};
@@ -73,6 +80,7 @@ test('shows the shop’s available base quantity and unit for every catalogue ro
   ? {items: [{id: 'shop', name: 'Shop'}], total: 1, page: 1, pageSize: 25}
   : {items, total: items.length, page: 1, pageSize: 25});
  await render('ar',key=>businessCopy.ar[key]||key);
+ await searchProducts();
  expect(api.mock.calls.some(([path]) => path.includes('/products?locationId=shop&'))).toBe(true);
  const rows = [...host.querySelectorAll('#sale-products-panel li button')];
  const stockLabels = rows.map(row => row.querySelector('small').textContent);
@@ -118,33 +126,21 @@ test('editing a saved pack line retains its unit and total without a unit picker
  })}));
 });
 
-test.each(['en','ar'])('hides only the catalog and can still add a barcode to the basket (%s)',async lang=>{
+test.each(['en','ar'])('shows products only while searching (%s)',async lang=>{
  await render(lang);
- const toggle=host.querySelector('button[aria-controls="sale-products-panel"]');
- const panel=host.querySelector('#sale-products-panel');
  const input=host.querySelector('#pos-barcode');
- const add=input.form.querySelector('button');
- const hide=lang==='ar'?'إخفاء المنتجات':'Hide products';
- const show=lang==='ar'?'إظهار المنتجات':'Show products';
- expect(toggle.textContent).toBe(hide);
- act(()=>panel.querySelector('li button').click());
- act(()=>fill(input,'001'));
- act(()=>toggle.click());
- expect(panel.hidden).toBe(true);
- expect(toggle.getAttribute('aria-expanded')).toBe('false');
- expect(toggle.textContent).toBe(show);
- expect(input.closest('[hidden]')).toBeNull();
- expect(input.value).toBe('001');
- expect(add.disabled).toBe(false);
+ const panel=()=>host.querySelector('#sale-products-panel');
+ expect(panel()).toBeNull();
+ act(()=>fill(input,'   '));
+ expect(panel()).toBeNull();
+ expect(api.mock.calls.some(([path])=>path.includes('/products?'))).toBe(false);
+ await searchProducts();
+ expect(api.mock.calls.some(([path])=>path.endsWith('&search=001'))).toBe(true);
+ act(()=>panel().querySelector('li button').click());
  expect(host.querySelector('#sale-quantity-0').value).toBe('1');
- await act(async()=>add.click());
- expect(host.querySelector('#sale-quantity-0').value).toBe('2');
- expect(input.value).toBe('');
- expect(panel.hidden).toBe(true);
- act(()=>toggle.click());
- expect(toggle.getAttribute('aria-expanded')).toBe('true');
- expect(panel.hidden).toBe(false);
- expect(host.querySelector('#sale-quantity-0').value).toBe('2');
+ act(()=>fill(input,''));
+ expect(panel()).toBeNull();
+ expect(host.querySelector('button[aria-controls="sale-products-panel"]')).toBeNull();
 });
 
 test('retains a failed or ambiguous scan for selection without adding a basket line',async()=>{
@@ -163,6 +159,7 @@ test('retains a failed or ambiguous scan for selection without adding a basket l
 
 test('edits a basket price, validates it against cashier permissions and can restore catalogue pricing',async()=>{
  await render('en');
+ await searchProducts();
  await act(async()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
  const review=[...host.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
@@ -193,6 +190,7 @@ test('cashier pricing follows the saved business setting and turning editing off
  const context={role:'CASHIER',business:{id:'b',baseCurrency:'USD',allowCashierPriceChanges:false},permissions:{'sales.create':true}};
  const view=()=> <LanguageProvider><Editor {...{context,api,done}} lang="en" c={k=>k} close={()=>{}}/></LanguageProvider>;
  await act(async()=>root.render(view()));
+ await searchProducts();
  await act(async()=>host.querySelector('#sale-products-panel li button').click());
  expect(host.textContent).toContain('Fixed prices');
  expect(host.querySelector('#sale-price-editing')).toBeNull();
@@ -224,6 +222,7 @@ test('lowering the unit price replaces a manual discount and updates the percent
   return path.includes('/locations')?{items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25}:{items:[{...product,sellingPrice:'100000'}]};
  });
  await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done}} lang="ar" c={k=>k} close={()=>{}}/></LanguageProvider>));
+ await searchProducts();
  act(()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
  const price=host.querySelector('#sale-price-0'), rate=()=>host.querySelector('#sale-discount-0');
@@ -258,6 +257,7 @@ test('a product with a zero catalogue price keeps its manual discount as the ent
   return path.includes('/locations')?{items:[{id:'shop',name:'Shop'}],total:1,page:1,pageSize:25}:{items:[{...product,sellingPrice:'0.0000'}]};
  });
  await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done}} lang="en" c={k=>k} close={()=>{}}/></LanguageProvider>));
+ await searchProducts();
  act(()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
  const price=host.querySelector('#sale-price-0');
@@ -373,6 +373,7 @@ test.each(['close','saleEdit'])('opens a separate payment review, returns via %s
  const context={business:{id:'b',baseCurrency:'USD'},permissions:{'sales.create':true}};
  await act(async()=>root.render(<LanguageProvider><Sales {...{api,context}} lang="en" c={k=>k} initialAction="new"/></LanguageProvider>));
  const button=label=>[...host.querySelectorAll('button')].find(el=>el.textContent===label);
+ await searchProducts();
  await act(async()=>host.querySelector('#sale-products-panel li button').click());
  const expectReview=()=>{
   expect(host.querySelector('[data-testid="sale-receipt"]')).not.toBeNull();

@@ -38,7 +38,6 @@ function rowsFromDocument(doc) {
 export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const reviewing = Boolean(checkout);
  const [linked,setLinked]=useState(doc?.customerId??null);
- const [productsOpen,setProductsOpen]=useState(true);
  const continueButton=useRef(null), previouslyReviewing=useRef(false), saving=useRef(false);
  useEffect(()=>{
   if(previouslyReviewing.current && !reviewing)continueButton.current?.focus();
@@ -159,14 +158,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    {shopUnavailable&&rows.length>0&&<p role="status" className="text-sm text-slate-600">{lang==='ar'?'لم يعد موقع المسودة متاحًا. أزل أصنافها لاختيار موقع آخر.':'The draft location is no longer available. Remove its items to choose another location.'}</p>}
  <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
  <section aria-labelledby="sale-products-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-  <div className="flex items-center justify-between gap-3">
    <h2 id="sale-products-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</h2>
-   <button type="button" aria-expanded={productsOpen} aria-controls="sale-products-panel" onClick={()=>setProductsOpen(open=>!open)}
-    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
-    {productsOpen?(lang==='ar'?'إخفاء المنتجات':'Hide products'):(lang==='ar'?'إظهار المنتجات':'Show products')}
-    <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${productsOpen?'rotate-180':''}`}/>
-   </button>
-  </div>
   <div className="mt-3 min-w-0 space-y-3">
    <form ref={scanner} onSubmit={scan} className="min-w-0">
     <label htmlFor="pos-barcode" className="mb-1.5 block text-xs font-medium text-slate-600">{lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}</label>
@@ -174,9 +166,9 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     <button className={`${buttonClass} h-12 shrink-0`} disabled={!shop||busy||!barcode.trim()}><Plus className="h-4 w-4" aria-hidden="true"/>{lang==='ar'?'إضافة':'Add'}</button></div>
    </form>
    {pending>0&&<LoadingState className="text-xs text-[#047756]">{c('loading')}</LoadingState>}
-   <div id="sale-products-panel" hidden={!productsOpen} className="space-y-3">
-    <SaleCatalog key={shop?.id} {...{api,root,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
-   </div>
+   {shop && barcode.trim() && <div id="sale-products-panel" className="space-y-3">
+    <SaleCatalog key={shop?.id} {...{api,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
+   </div>}
  </div></section>
 
  <div className="min-w-0 space-y-4">
