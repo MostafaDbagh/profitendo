@@ -34,7 +34,7 @@ export function loyaltyRouter(auth:AuthService){
   }));
  });
  for(const register of [false,true]){
-  r.post(register?'/customers':'/customers/lookup',validateBody(register?z.object({phone,name:z.string().trim().min(1).max(150)}).strict():z.object({phone}).strict()),async(req,res)=>{
+  r.post(register?'/customers':'/customers/lookup',validateBody(register?z.object({phone,name:z.string().trim().min(1).max(150).optional()}).strict():z.object({phone}).strict()),async(req,res)=>{
    const bid=String((req as Request).params.businessId);
    res.json(await auth.transaction(async tx=>{
     const {business,permissions}=await requireBusiness(auth,tx,ctx(res),bid,'sales.create');
@@ -43,7 +43,7 @@ export function loyaltyRouter(auth:AuthService){
     if(!canonical)throw new ApiError(422,'INVALID_PHONE','Invalid phone number');
     const where={businessId_phone:{businessId:bid,phone:canonical}};
     if(register&&!(await billingState(tx,bid)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Subscription required');
-    const row=register?await tx.customer.upsert({where,update:{phone:canonical},create:{businessId:bid,phone:canonical,name:req.body.name}}):await tx.customer.findUnique({where});
+    const row=register?await tx.customer.upsert({where,update:{phone:canonical},create:{businessId:bid,phone:canonical,name:req.body.name??canonical}}):await tx.customer.findUnique({where});
     return {customer:row?{id:row.id,name:row.name,phone:row.phone}:null};
    }));
   });

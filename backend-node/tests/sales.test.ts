@@ -484,6 +484,15 @@ it('records cashier checkout and leaves unknown legacy roles unset',async()=>{
  expect((await get(`/${legacy.id}`)).body).toMatchObject({actorRole:null,actorName:legacy.actorName});
 });
 
+it('creates a customer with just a phone and reuses the same record on repeat entry',async()=>{
+ await db.business.update({where:{id:business},data:{countryCode:'SY'}});
+ const first=await write('/loyalty/customers',{phone:'٠٩٣٤ ٥٦٧ ٨٩٠'},cashier);
+ expect(first.status,first.text).toBe(200);
+ expect(first.body.customer).toMatchObject({phone:'+963934567890',name:'+963934567890'});
+ const repeat=await write('/loyalty/customers',{phone:'+963934567890',name:'Another name'},cashier);
+ expect(repeat.body.customer).toEqual(first.body.customer);
+});
+
 it('links a normalized customer, counts distinct local days and delivers each earned gift once',async()=>{
  const clock=Date.now(),zone='Asia/Dubai',today=new Date(clock).toISOString().slice(0,10);
  const start=new Date(today+'T20:05:00Z').getTime()-10*86400000;

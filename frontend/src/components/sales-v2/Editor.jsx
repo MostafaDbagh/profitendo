@@ -187,7 +187,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>}
   </div>
   {canEditPrice && rows.some(hasManualPrice) && <p className="text-xs text-slate-600">{lang==='ar'?'إيقاف تعديل الأسعار يعيد أسعار المنتجات المسجّلة لهذه السلة.':'Turning off price editing restores catalogue prices for this basket.'}</p>}
-  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
+  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
  {rows.map((r,i)=>{
   const lineTotal=basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
@@ -260,7 +260,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  <fieldset disabled={busy||pending>0} className="min-w-0 shrink-0">
   <OptionalFields title={[lang==='ar'?'العميل والخصم والملاحظات':'Customer, discount and notes',linked&&customer].filter(Boolean).join(' · ')}>
    {context.permissions['customers.view'] ?
-    <CustomerLink {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
+    <CustomerLink onPendingChange={active=>setPending(n=>active?n+1:n-1)} {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
     <div className="grid grid-cols-2 items-end gap-3">
      <Field id="sale-customer-phone" label={lang==='ar'?'رقم الهاتف':'Phone number'} type="tel" value={customerPhone} maxLength={40} onChange={e=>setCustomerPhone(e.target.value)}/>
      <Field id="sale-customer" label={c('saleCustomer')} value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/>
@@ -270,7 +270,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
      value={automaticRates[i]??row.discountPercent} dir="ltr" readOnly/>)}
    <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
   </OptionalFields>
- </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white p-4"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form>
+ </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white px-3 py-1"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form>
  </div></div>
  </PageLayout>;
 }
