@@ -60,6 +60,7 @@ test('decreasing the cart quantity from two to one replaces minus with an enable
  act(()=>quantity.nextElementSibling.click());
  expect(quantity.value).toBe('2');
  const decrease=quantity.previousElementSibling;
+ expect(quantity.parentElement.querySelectorAll('button')).toHaveLength(2);
  expect(decrease.textContent).toBe('−');
  act(()=>decrease.click());
  expect(quantity.value).toBe('1');
@@ -95,7 +96,6 @@ test('shows the shop’s available base quantity and unit for every catalogue ro
  expect(details.textContent).not.toContain('إجمالي الكمية المتاحة في الموقع');
  expect(details.querySelector('button[aria-label*="حذف"],button[aria-label*="إزالة"]')).toBeNull();
  const quantity=host.querySelector('#sale-quantity-0');
- act(()=>fill(quantity,'3'));
  const remove=quantity.parentElement.querySelector('button[aria-label^="'+businessCopy.ar.saleRemove+'"]');
  expect(remove).not.toBeNull();
  act(()=>remove.click());
@@ -138,7 +138,8 @@ test.each(['en','ar'])('shows products only while searching (%s)',async lang=>{
  expect(api.mock.calls.some(([path])=>path.endsWith('&search=001'))).toBe(true);
  act(()=>panel().querySelector('li button').click());
  expect(host.querySelector('#sale-quantity-0').value).toBe('1');
- act(()=>fill(input,''));
+ expect(input.value).toBe('');
+ expect(document.activeElement).toBe(input);
  expect(panel()).toBeNull();
  expect(host.querySelector('button[aria-controls="sale-products-panel"]')).toBeNull();
 });

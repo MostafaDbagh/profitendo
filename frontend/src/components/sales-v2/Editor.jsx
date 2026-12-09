@@ -71,6 +71,11 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
  const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'0',discountReason:''}];});}
+ function selectProduct(product){
+  add(product);
+  setBarcode('');
+  scanner.current?.focus();
+ }
  function scan(e){
   e.preventDefault();
   const value=barcode.trim();
@@ -160,14 +165,14 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  <section aria-labelledby="sale-products-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
    <h2 id="sale-products-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</h2>
   <div className="mt-3 min-w-0 space-y-3">
-   <form ref={scanner} onSubmit={scan} className="min-w-0">
+   <form onSubmit={scan} className="min-w-0">
     <label htmlFor="pos-barcode" className="mb-1.5 block text-xs font-medium text-slate-600">{lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}</label>
-    <div className="flex gap-2"><div className="relative min-w-0 flex-1"><Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/><input id="pos-barcode" className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#047756]" placeholder={lang==='ar'?'امسح الباركود أو اكتب الرمز':'Scan barcode or enter code'} value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={!shop||busy} autoComplete="off" maxLength={128}/></div>
+    <div className="flex gap-2"><div className="relative min-w-0 flex-1"><Barcode aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 h-5 w-5 text-slate-400"/><input ref={scanner} id="pos-barcode" className="h-12 w-full rounded-lg border border-slate-200 bg-white ps-10 pe-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#047756]" placeholder={lang==='ar'?'امسح الباركود أو اكتب الرمز':'Scan barcode or enter code'} value={barcode} onChange={e=>setBarcode(e.target.value)} disabled={!shop||busy} autoComplete="off" maxLength={128}/></div>
     <button className={`${buttonClass} h-12 shrink-0`} disabled={!shop||busy||!barcode.trim()}><Plus className="h-4 w-4" aria-hidden="true"/>{lang==='ar'?'إضافة':'Add'}</button></div>
    </form>
    {pending>0&&<LoadingState className="text-xs text-[#047756]">{c('loading')}</LoadingState>}
    {shop && barcode.trim() && <div id="sale-products-panel" className="space-y-3">
-    <SaleCatalog key={shop?.id} {...{api,path,shop,context,c,lang,add,busy}} text={barcode} clear={()=>setBarcode('')}/>
+    <SaleCatalog key={shop?.id} {...{api,path,shop,context,c,lang,busy}} add={selectProduct} text={barcode} clear={()=>setBarcode('')}/>
    </div>}
  </div></section>
 
@@ -225,8 +230,6 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
      <span className="text-xs text-slate-500"><bdi>{currency}</bdi> / {unitLabel(r.unit,c)}</span>
     </label> : <bdi className="whitespace-nowrap px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
     <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
-     {canDecrease&&<button type="button" aria-label={removeLabel} onClick={removeLine}
-       className="inline-flex h-11 w-9 items-center justify-center rounded-lg text-slate-500 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-red-500"><Trash2 aria-hidden="true" className="h-4 w-4"/></button>}
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
        aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
        onClick={canDecrease?()=>step(-10000n):removeLine}>
