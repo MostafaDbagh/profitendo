@@ -59,6 +59,7 @@ function EditUnitCost({row,api,context,c,lang,currency,close,returnFocus,reload}
   }catch(err){setError(err.message);}
   finally{submitting.current=false;setBusy(false);}
  }
+ const cancelButton=<button type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>;
  return <Modal title={`${c('stockUnitCost')} · ${row.product.name}`}
   description={lang==='ar'?'يسري سعر الشراء الجديد على هذا المنتج في جميع المواقع.':'The new purchase cost applies to this product at all locations.'}
   {...{c,lang,busy,close,returnFocus}}>
@@ -67,9 +68,10 @@ function EditUnitCost({row,api,context,c,lang,currency,close,returnFocus,reload}
    <Field id="stock-unit-cost" label={`${c('stockUnitCost')} (${currency})`} value={value}
     onChange={event=>setValue(event.target.value)} required dir="ltr" inputMode="decimal"
     pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" disabled={busy||conflict}/>
-   <div className="flex flex-wrap justify-end gap-2">
-    <button type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>
+   <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
+    {lang!=='ar'&&cancelButton}
     <button className={primaryClass} disabled={busy||conflict}>{c(busy?'saving':'save')}</button>
+    {lang==='ar'&&cancelButton}
    </div>
   </form>
  </Modal>;
