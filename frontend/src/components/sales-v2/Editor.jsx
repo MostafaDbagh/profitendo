@@ -128,6 +128,8 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   if(Number(row.legacyDiscount??row.discountPercent)>0||belowMinimumPrice(row))return null;
   return priceDiscountPercent(row.catalogueUnitPrice,row.unitPrice);
  });
+ const canDiscount = Boolean(context.permissions['sales.discount']);
+ const hasDiscountColumn = canDiscount || rows.some((row,i)=>automaticRates[i]!=null || Number(row.discountPercent)>0);
  return <PageLayout as="div" className="mx-auto w-full max-w-screen-2xl"><header dir={lang==='ar'?'rtl':'ltr'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
   <h1 className="flex items-center gap-3 text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
    <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShoppingCart className="h-6 w-6"/></span>
@@ -185,13 +187,17 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>}
   </div>
   {canEditPrice && rows.some(hasManualPrice) && <p className="text-xs text-slate-600">{lang==='ar'?'إيقاف تعديل الأسعار يعيد أسعار المنتجات المسجّلة لهذه السلة.':'Turning off price editing restores catalogue prices for this basket.'}</p>}
-  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
+  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} data-discount-column={hasDiscountColumn} className="sale-basket-lines min-w-0 space-y-1">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
+ {rows.length>0 && <div className="sale-line-grid sticky top-0 z-10 bg-white px-2 py-1 text-xs text-slate-600 sm:px-3">
+  <span id="sale-unit-heading" className="[grid-column:unit]">{lang==='ar'?'وحدة القياس':'Unit of measure'}</span>
+  {hasDiscountColumn && <span id="sale-discount-heading" className="text-center [grid-column:discount]">{lang==='ar'?'خصم (%)':'Discount (%)'}</span>}
+  {canEditPrice && <span className="sale-price-heading text-center [grid-column:price]">{rows.some(row=>row.packId)?c('salePrice'):lang==='ar'?'سعر الوحدة':'Unit price'}</span>}
+ </div>}
  {rows.map((r,i)=>{
   const lineTotal=basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
   const automaticRate=automaticRates[i];
-  const canDiscount = Boolean(context.permissions['sales.discount']);
   const showDiscount = canDiscount || automaticRate != null || Number(r.discountPercent) > 0;
   const unitTaken = id => rows.some(row => row.key !== r.key && row.productId === r.productId && (row.packId ?? null) === id);
   const hasDetails=Boolean(r.sku||automaticRate!=null);
@@ -212,38 +218,37 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    change(r.key,{quantity:formatQuantity(`${next/10000n}.${String(next%10000n).padStart(4,'0')}`)});
   }
   return <div key={r.key} className="rounded-lg bg-[#047756]/[0.04] px-2 py-2 even:bg-[#047756]/[0.08] sm:px-3">
-   <div className="flex w-full flex-wrap items-center justify-between gap-2">
-    <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="min-h-11 min-w-[5rem] max-w-full flex-1 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756] sm:flex-initial">
-     <span className="flex items-center gap-1 text-sm font-semibold"><bdi className="break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
+   <div className="sale-line-grid items-center">
+    <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="sale-line-name min-h-11 min-w-0 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
+     <span className="flex items-center gap-1 text-sm font-semibold"><bdi id={`sale-line-name-${i}`} className="min-w-0 break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
      <span className="text-xs text-slate-500">{canEditPrice
        ? <>{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi></>
        : <bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>}{pack&&` · ${pack.name}`}</span>
     </LineHeading>
-    <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs text-slate-600">
-     {lang==='ar'?'وحدة القياس':'Unit of measure'}
-     {r.packs.length ? <select id={`sale-unit-${i}`} value={r.packId??''} onChange={e=>change(r.key,{packId:e.target.value||null})}
-       className="h-11 max-w-40 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-900">
+    <div className="min-w-0 [grid-column:unit]">
+     {r.packs.length ? <select id={`sale-unit-${i}`} aria-labelledby={`sale-unit-heading sale-line-name-${i}`} value={r.packId??''} onChange={e=>change(r.key,{packId:e.target.value||null})}
+       className="h-11 w-full max-w-40 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-900">
        <option value="" disabled={unitTaken(null)}>{unitLabel(r.unit,c)}</option>
        {r.packs.map(option=><option key={option.id} value={option.id} disabled={unitTaken(option.id)}>{option.name}</option>)}
      </select> : <span className="flex h-11 items-center text-sm font-semibold text-slate-900">{unitLabel(r.unit,c)}</span>}
-    </label>
-    {canEditPrice ? <label htmlFor={priceId} className="flex w-28 flex-col gap-1 text-xs text-slate-600">
-     {pack ? c('salePrice') : lang==='ar'?'سعر الوحدة':'Unit price'}
+    </div>
+    {showDiscount && <div className="relative w-full max-w-28 justify-self-center [grid-column:discount]">
+     <input id={`sale-discount-${i}`} aria-labelledby={`sale-discount-heading sale-line-name-${i}`} title={automaticRate!=null?(lang==='ar'?'خصم تلقائي':'Automatic discount'):undefined} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
+       value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount} required
+       onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
+       className="sale-number-input sale-discount-input"/>
+     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-xs font-bold text-emerald-700">%</span>
+    </div>}
+    {canEditPrice ? <label htmlFor={priceId} className="flex w-full max-w-36 flex-col items-center justify-self-center gap-1 [grid-column:price] text-xs text-slate-600">
+     <span className="sale-price-row-label">{pack ? c('salePrice') : lang==='ar'?'سعر الوحدة':'Unit price'}</span>
      <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
-       className="h-11 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold tabular-nums text-slate-900 focus-visible:ring-2 focus-visible:ring-emerald-700"
+       className="sale-number-input sale-price-input"
        value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
-    </label> : <bdi className="whitespace-nowrap px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
-    {showDiscount && <label htmlFor={`sale-discount-${i}`} className="flex w-20 flex-col gap-1 text-xs text-slate-600">
-     {automaticRate!=null ? (lang==='ar'?'خصم تلقائي':'Auto discount') : (lang==='ar'?'خصم':'Discount')} (%)
-     <input id={`sale-discount-${i}`} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
-       value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount} required
-       onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
-       className="h-11 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold tabular-nums text-slate-900 read-only:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-700"/>
-    </label>}
-    <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
+    </label> : <bdi className="min-w-0 break-words [grid-column:price] text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
+    <div dir="ltr" className="inline-flex items-center justify-self-start rounded-lg border border-slate-200 [grid-column:quantity]">
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
        aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
        onClick={canDecrease?()=>step(-10000n):removeLine}>

@@ -104,7 +104,8 @@ html[dir="rtl"] textarea,
 html[dir="rtl"] select {
   text-align: right !important;
 }
-html[dir="rtl"] input.sale-quantity-input {
+html[dir="rtl"] input.sale-quantity-input,
+html[dir="rtl"] input.sale-number-input {
   text-align: center !important;
 }
 html[dir="rtl"] input::placeholder,
@@ -200,4 +201,65 @@ button[data-action="cancel"]:hover:not(:disabled) {
 button[data-action="cancel"]:focus-visible {
   outline: 2px solid #b91c1c;
   outline-offset: 2px;
+}
+
+/* Keep basket headings and values aligned to the width of the basket panel. */
+.sale-basket-lines {
+    container-type: inline-size;
+}
+.sale-line-grid {
+    display: grid;
+    grid-template-columns: [unit price] minmax(0, 1fr) [discount quantity] minmax(0, 1fr);
+    gap: 0.5rem;
+}
+.sale-line-name {
+    grid-column: 1 / -1;
+}
+.sale-price-heading {
+    display: none;
+}
+@container (min-width: 35rem) {
+    .sale-price-heading {
+        display: block;
+    }
+    .sale-price-row-label {
+        display: none;
+    }
+    .sale-line-grid {
+        /* Reserve the stepper width in the heading as well as each item. */
+        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr) [quantity] 7.625rem;
+    }
+    .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
+        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [discount] 6.5rem [price] minmax(0, 1.25fr) [quantity] 7.625rem;
+    }
+    .sale-line-name {
+        grid-column: name;
+    }
+}
+
+.sale-number-input {
+    @apply h-11 w-full min-w-0 border bg-white text-center text-sm font-bold tabular-nums shadow-sm;
+    transition: border-color 120ms, box-shadow 120ms;
+}
+.sale-price-input {
+    @apply rounded-lg border-emerald-200 border-b-2 border-b-emerald-600 px-2 text-slate-900;
+}
+.sale-discount-input {
+    @apply rounded-full border-emerald-200 bg-emerald-50 px-5 text-emerald-900;
+}
+.sale-number-input:hover:not(:read-only) {
+    @apply border-emerald-600;
+}
+.sale-number-input:focus-visible {
+    @apply outline-none ring-2 ring-emerald-700 ring-offset-1;
+}
+.sale-number-input:read-only {
+    @apply border-slate-200 bg-slate-50 text-slate-600 shadow-none;
+}
+.sale-discount-input:read-only + span {
+    @apply text-slate-500;
+}
+.sale-number-input[aria-invalid="true"],
+.sale-number-input:user-invalid {
+    @apply border-red-600;
 }
