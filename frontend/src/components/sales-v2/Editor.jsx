@@ -161,7 +161,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}
    {shopUnavailable&&rows.length>0&&<p role="status" className="text-sm text-slate-600">{lang==='ar'?'لم يعد موقع المسودة متاحًا. أزل أصنافها لاختيار موقع آخر.':'The draft location is no longer available. Remove its items to choose another location.'}</p>}
- <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+ <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
  <section aria-labelledby="sale-products-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
    <h2 id="sale-products-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</h2>
   <div className="mt-3 min-w-0 space-y-3">
@@ -179,7 +179,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  <div className="min-w-0 space-y-4">
  <form onSubmit={save} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#047756] pb-3">
-   <h2 id="sale-basket-heading" className="font-semibold">{lang==='ar'?'سلة البيع':'Sale basket'} ({rows.length})</h2>
+   <h2 id="sale-basket-heading" className="font-semibold">{lang==='ar'?'الاصناف':'Sale basket'} ({rows.length})</h2>
    {priceChangesAllowed ? <div className="flex items-center gap-2">
     <label htmlFor="sale-price-editing" className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-slate-700">{lang==='ar'?'تعديل الأسعار':'Edit prices'}</label>
     <Switch id="sale-price-editing" dir="ltr" checked={priceEditing} onCheckedChange={togglePrices} disabled={busy||pending>0}
