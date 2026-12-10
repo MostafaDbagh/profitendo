@@ -215,22 +215,13 @@ button[data-action="cancel"]:focus-visible {
 .sale-line-name {
     grid-column: 1 / -1;
 }
-.sale-price-heading {
-    display: none;
-}
 @container (min-width: 35rem) {
-    .sale-price-heading {
-        display: block;
-    }
-    .sale-price-row-label {
-        display: none;
-    }
     .sale-line-grid {
         /* Reserve the stepper width in the heading as well as each item. */
         grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr) [quantity] 7.625rem;
     }
     .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
-        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [discount] 6.5rem [price] minmax(0, 1.25fr) [quantity] 7.625rem;
+        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [discount] 5rem [price] minmax(0, 1.25fr) [quantity] 7.625rem;
     }
     .sale-line-name {
         grid-column: name;
@@ -238,26 +229,16 @@ button[data-action="cancel"]:focus-visible {
 }
 
 .sale-number-input {
-    @apply h-11 w-full min-w-0 border bg-white text-center text-sm font-bold tabular-nums shadow-sm;
-    transition: border-color 120ms, box-shadow 120ms;
-}
-.sale-price-input {
-    @apply rounded-lg border-emerald-200 border-b-2 border-b-emerald-600 px-2 text-slate-900;
-}
-.sale-discount-input {
-    @apply rounded-full border-emerald-200 bg-emerald-50 px-5 text-emerald-900;
+    @apply h-11 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-center text-sm font-semibold tabular-nums text-slate-900 shadow-sm;
 }
 .sale-number-input:hover:not(:read-only) {
-    @apply border-emerald-600;
+    @apply border-slate-400;
 }
 .sale-number-input:focus-visible {
-    @apply outline-none ring-2 ring-emerald-700 ring-offset-1;
+    @apply outline-none ring-2 ring-slate-500 ring-offset-1;
 }
 .sale-number-input:read-only {
-    @apply border-slate-200 bg-slate-50 text-slate-600 shadow-none;
-}
-.sale-discount-input:read-only + span {
-    @apply text-slate-500;
+    @apply text-slate-600 shadow-none;
 }
 .sale-number-input[aria-invalid="true"],
 .sale-number-input:user-invalid {

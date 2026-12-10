@@ -190,8 +190,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} data-discount-column={hasDiscountColumn} className="sale-basket-lines min-w-0 space-y-1">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
  {rows.length>0 && <div className="sale-line-grid sticky top-0 z-10 bg-white px-2 py-1 text-xs text-slate-600 sm:px-3">
   <span id="sale-unit-heading" className="[grid-column:unit]">{lang==='ar'?'وحدة القياس':'Unit of measure'}</span>
-  {hasDiscountColumn && <span id="sale-discount-heading" className="text-center [grid-column:discount]">{lang==='ar'?'خصم (%)':'Discount (%)'}</span>}
-  {canEditPrice && <span className="sale-price-heading text-center [grid-column:price]">{rows.some(row=>row.packId)?c('salePrice'):lang==='ar'?'سعر الوحدة':'Unit price'}</span>}
+  {hasDiscountColumn && <span id="sale-discount-heading" className="[grid-column:discount]">{lang==='ar'?'خصم (%)':'Discount (%)'}</span>}
  </div>}
  {rows.map((r,i)=>{
   const lineTotal=basketTotal([r],context.business);
@@ -232,19 +231,16 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
        {r.packs.map(option=><option key={option.id} value={option.id} disabled={unitTaken(option.id)}>{option.name}</option>)}
      </select> : <span className="flex h-11 items-center text-sm font-semibold text-slate-900">{unitLabel(r.unit,c)}</span>}
     </div>
-    {showDiscount && <div className="relative w-full max-w-28 justify-self-center [grid-column:discount]">
-     <input id={`sale-discount-${i}`} aria-labelledby={`sale-discount-heading sale-line-name-${i}`} title={automaticRate!=null?(lang==='ar'?'خصم تلقائي':'Automatic discount'):undefined} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
+    {showDiscount && <input id={`sale-discount-${i}`} aria-labelledby={`sale-discount-heading sale-line-name-${i}`} title={automaticRate!=null?(lang==='ar'?'خصم تلقائي':'Automatic discount'):undefined} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
        value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount} required
        onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
-       className="sale-number-input sale-discount-input"/>
-     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-xs font-bold text-emerald-700">%</span>
-    </div>}
-    {canEditPrice ? <label htmlFor={priceId} className="flex w-full max-w-36 flex-col items-center justify-self-center gap-1 [grid-column:price] text-xs text-slate-600">
-     <span className="sale-price-row-label">{pack ? c('salePrice') : lang==='ar'?'سعر الوحدة':'Unit price'}</span>
+       className="sale-number-input max-w-20 [grid-column:discount]"/>}
+    {canEditPrice ? <label htmlFor={priceId} className="flex w-full max-w-28 flex-col gap-1 [grid-column:price] text-xs text-slate-600">
+     {pack ? c('salePrice') : lang==='ar'?'سعر الوحدة':'Unit price'}
      <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
-       className="sale-number-input sale-price-input"
+       className="sale-number-input"
        value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
     </label> : <bdi className="min-w-0 break-words [grid-column:price] text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
