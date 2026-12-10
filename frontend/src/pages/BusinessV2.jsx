@@ -1,3 +1,4 @@
+import useLocationOptions from '../components/business-v2/useLocationOptions';
 import {deferredScreen} from '../components/DeferredScreen';
 import Brand from "../components/Brand";
 import Customers from '../components/loyalty/Customers';
@@ -50,14 +51,17 @@ const Team = deferredScreen(() => import('../components/business-v2/Team'));
 const Dashboard = deferredScreen(() => import('../components/business-v2/Dashboard'));
 
 const sections = [ ['dashboard',null,BarChart3], ['guidance',null,BookOpen], ['reports','reports.view',BarChart3], ['catalogue','catalogue.view',Package], ['sales','sales.view',ShoppingCart], ['customers','customers.view',Users], ['purchases','purchasing.view',ShoppingBag], ['inventory','inventory.view',Boxes], ['returns','returns.view',RotateCcw], ['expenses','payments.view',Receipt], ['payments','payments.view',Wallet], ['counts','counts.view',ClipboardCheck], ['damage','damage.view',Package], ['transfers','transfers.view',ArrowLeftRight], ['suppliers','suppliers.view',Users], ['partners','business.edit',Handshake], ['accounts','business.edit',BookOpen], ['locations','locations.view',Building2], ['billing','billing.manage',ShieldCheck], ['team','team.view',Users], ['roles','roles.view',ShieldCheck], ['audit','audit.view',History], ['contactSupport',null,Headset], ['security',null,ShieldCheck], ['settings','business.view',SettingsIcon] ];
-function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, businessControls }) {
+function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, locationId, businessControls }) {
   const { data: loadedContext, error, reload } = useResource(api, `/businesses/${businessId}`);
-  const shopsPath = loadedContext?.permissions['locations.view'] ? `/businesses/${businessId}/locations?kind=SHOP&state=active` : null;
-  const {data: shops, reload: refreshShops} = useResource(api, shopsPath);
-  const shopName = shops?.total === 1 ? shops.items[0]?.name : undefined;
+  const locationsPath = loadedContext?.permissions['locations.view'] ? `/businesses/${businessId}/locations?state=all` : null;
+  const locations = useLocationOptions(api, locationsPath);
+  const {items:locationList, reload: refreshShops} = locations;
+  const activeLocation = locationList.find(item => item.id === locationId)
+    ?? locationList.find(item => !item.archivedAt && item.kind === 'SHOP')
+    ?? locationList.find(item => !item.archivedAt) ?? locationList[0] ?? null;
   useEffect(() => {
-    onShopName({businessId, name: shopName});
-  }, [businessId, shopName, onShopName]);
+    onLocations({businessId, items:locationList, activeLocation});
+  }, [businessId, locationList, activeLocation, onLocations]);
   const [pinOverride, setPinStatus] = useState(null);
   const [, refreshPinExpiry] = useState(0);
   const ownerPin = pinOverride ?? loadedContext?.ownerPin;
@@ -69,7 +73,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, busin
       return () => clearTimeout(timer);
     }
   }, [ownerPin?.unlockedUntil]);
-  const context = loadedContext && {...loadedContext, ownerPin};
+  const context = loadedContext && {...loadedContext, ownerPin, activeLocation, locationOptions:locationsPath?locations:{...locations,loading:false}};
   const [params,setParams]=useSearchParams();
   const navigate=useNavigate();
   const [loggingOut,setLoggingOut]=useState(false),[logoutError,setLogoutError]=useState('');
@@ -171,7 +175,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onShopName, busin
       </nav>
     <PageContainer ref={contentRef} tabIndex={-1} className="flex-1 outline-none lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"><PageLayout as="div"><SubscriptionNotice {...{context,api,lang}} section={current} onSection={setSection}/>{initialAction==='setup'&&<button type="button" className={buttonClass} onClick={()=>setSection('guidance')}>{lang==='ar'?'العودة إلى خطوات البداية':'Back to setup steps'}</button>}{pinLocked && ['payments','expenses','partners','accounts'].includes(current)
       ? <OwnerPinUnlock {...{context,api,c,lang}} onPinStatus={setPinStatus} />
-      : <Component onLocationsChanged={refreshShops} pinLocked={pinLocked} onPinStatus={setPinStatus} visibleTabs={visible.map(([key])=>key)} onSection={setSection} mode={current} initialAction={initialAction} key={`${current}-${context.business.revision}-${initialAction ?? ''}`} {...{ context, api, c, lang, reload, onName }} />}{current==='settings'&&<TabPreferences {...{context,api,c,lang,hiddenTabs,tabOrder,ownerAsCashier}} availableTabs={availableTabs.filter(([key])=>!['guidance','contactSupport'].includes(key))} onTabsSaved={setSavedPreferences}/>}</PageLayout></PageContainer>
+      : <Component onLocationsChanged={refreshShops} pinLocked={pinLocked} onPinStatus={setPinStatus} visibleTabs={visible.map(([key])=>key)} onSection={setSection} mode={current} initialAction={initialAction} key={`${current}-${['sales','inventory'].includes(current)?activeLocation?.id??'':''}-${context.business.revision}-${initialAction ?? ''}`} {...{ context, api, c, lang, reload, onName }} />}{current==='settings'&&<TabPreferences {...{context,api,c,lang,hiddenTabs,tabOrder,ownerAsCashier}} availableTabs={availableTabs.filter(([key])=>!['guidance','contactSupport'].includes(key))} onTabsSaved={setSavedPreferences}/>}</PageLayout></PageContainer>
   </div></UpgradeContext.Provider></DraftScope.Provider>;
 }
 export default function BusinessV2() {
@@ -179,7 +183,8 @@ export default function BusinessV2() {
   const { lang, setLang } = useLanguage(), navigate = useNavigate(), api = useBusinessApi();
   const c = (key, fallback = 'failed') => businessCopy[lang]?.[key] || businessCopy.en[key] || businessCopy[lang]?.[fallback] || businessCopy.en[fallback];
   const [businesses, setBusinesses] = useState(null), [selected, setSelected] = useState(''), [error, setError] = useState(''), [version, setVersion] = useState(0);
-  const [headerShop, setHeaderShop] = useState(null);
+  const [headerLocations, setHeaderLocations] = useState(null);
+  const [locationIds,setLocationIds] = useState({});
   const onName = useCallback(name => setBusinesses(rows => rows?.map(b => b.id === selected ? { ...b, name } : b)), [selected]);
   useEffect(() => {
     const controller = new AbortController(); setError(''); setBusinesses(null);
@@ -192,8 +197,8 @@ export default function BusinessV2() {
     return () => controller.abort();
   }, [api, navigate, version]);
   const hasBusiness = businesses?.some(business => business.id === selected);
-  const activeName = headerShop?.businessId === selected && headerShop.name
-    ? headerShop.name : businesses?.find(b => b.id === selected)?.name;
+  const header = headerLocations?.businessId === selected ? headerLocations : null;
+  const activeName = header?.activeLocation?.name ?? businesses?.find(b => b.id === selected)?.name;
   const storeCaption = lang === 'ar' ? 'أنت تستخدم هذا المتجر' : "You’re using this store";
   const businessControls = surface => <>
         <button type="button" dir="ltr" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar', false)}>
@@ -206,8 +211,14 @@ export default function BusinessV2() {
           </span>
           <Store aria-hidden="true" className="h-6 w-6 shrink-0" />
           <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <select id={surface === 'desktop' ? 'active-business' : 'active-business-mobile'} aria-label={c('chooseBusiness')} value={selected} onChange={e=>setSelected(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-            {businesses.map(b => <option key={b.id} value={b.id}>{b.id === selected ? activeName : b.name}</option>)}
+          <select id={surface === 'desktop' ? 'active-business' : 'active-business-mobile'} aria-label={c('chooseLocation')} value={header?.activeLocation ? 'location:'+header.activeLocation.id : selected} onChange={e=>{
+            const value=e.target.value;
+            if(value.startsWith('location:'))setLocationIds(old=>({...old,[selected]:value.slice(9)}));
+            else setSelected(value);
+          }} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+            {businesses.map(b => b.id===selected && header?.items.length
+              ? <optgroup key={b.id} label={b.name}>{header.items.map(item=><option key={item.id} value={'location:'+item.id}>{item.name}{item.archivedAt && ` (${c('archived')})`}</option>)}</optgroup>
+              : <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </label>}
         {businesses?.length===0&&<Link className={buttonClass} to="/business-v2?tab=security">{c('security')}</Link>}
@@ -226,6 +237,6 @@ export default function BusinessV2() {
     {!businesses && !error && <WorkspaceLoader label={c('loading')} />}
     {businesses?.length === 0 && params.get('tab')==='security'&&<PageContainer><Security {...{api,lang}}/></PageContainer>}
     {businesses?.length === 0 && params.get('tab')!=='security' && <div className="px-4 md:px-8 space-y-4"><p className="text-sm text-slate-500">{c('noBusiness')}</p><Link className={buttonClass} to="/billing-v2">{lang==='ar'?'الفوترة وإلغاء الاشتراك':'Billing and cancellation'}</Link><Link className={`${buttonClass} ms-2`} to="/contact">{lang==='ar'?'تواصل معنا':'Contact Us'}</Link></div>}
-    {hasBusiness && <WorkspaceErrorBoundary key={selected} lang={lang}><DraftNotifications><BusinessWorkspace key={selected} businessId={selected} {...{ api, c, lang, businessControls }} onShopName={setHeaderShop} onName={onName} /></DraftNotifications></WorkspaceErrorBoundary>}
+    {hasBusiness && <WorkspaceErrorBoundary key={selected} lang={lang}><DraftNotifications><BusinessWorkspace key={selected} businessId={selected} {...{ api, c, lang, businessControls }} locationId={locationIds[selected]} onLocations={setHeaderLocations} onName={onName} /></DraftNotifications></WorkspaceErrorBoundary>}
   </div>;
 }

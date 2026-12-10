@@ -2,12 +2,11 @@ import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import {basketTotal} from './basketTotal';
 import {currencyFormatter} from '../../lib/currencyFormat';
-import {DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem} from '../ui/dropdown-menu';
 import SaleCatalog from './SaleCatalog';
 import { Switch } from '../ui/switch';
 import { useResource } from '../business-v2/useBusinessApi';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
-import { Barcode, ChevronDown, LockKeyhole, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
+import { Barcode, ChevronDown, LockKeyhole, Plus, ShoppingBasket, ShoppingCart, Trash2, X } from 'lucide-react';
 import useLocationOptions from '../business-v2/useLocationOptions';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -56,17 +55,14 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  useEffect(()=>{
   if(cashier && policy.data?.business?.allowCashierPriceChanges===false)togglePrices(false);
  },[cashier,policy.data]);
- const shops=useLocationOptions(api,doc?null:`${root}/locations?state=active`);
- const availableShop=shops.items.find(item=>item.id===requestedShop?.id);
- const shop=doc?{id:doc.locationId,name:doc.locationName}:availableShop;
- const onlyShop=shops.items.length===1?shops.items[0]:null;
- const shopUnavailable=!doc&&requestedShop&&!availableShop&&!shops.loading&&!shops.error;
- useEffect(()=>{
-  if(!doc&&!rows.length&&!pending&&!availableShop&&(onlyShop||shopUnavailable))setShop(onlyShop);
- },[doc,rows.length,pending,availableShop,onlyShop,shopUnavailable]);
- const shopLocked=!!doc||rows.length>0||pending>0||busy;
+ const localOptions=useLocationOptions(api,doc||context.locationOptions?null:`${root}/locations?state=active`);
+ const shops=context.locationOptions??localOptions;
+ const selectedShop='activeLocation' in context ? context.activeLocation : shops.items.length===1?shops.items[0]:null;
+ const activeShop=selectedShop&&!selectedShop.archivedAt?selectedShop:null;
+ const shopMismatch=!doc&&rows.length>0&&requestedShop&&requestedShop.id!==activeShop?.id;
+ const shop=doc?{id:doc.locationId,name:doc.locationName}:shopMismatch?null:activeShop;
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
- const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
+ const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop??shop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
  const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  const firstPriceInput=useRef(null);
  const [addedProduct,setAddedProduct]=useState(null);
@@ -81,6 +77,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  },[addedProduct,pending,enteredRows]);
 
  function add(p){
+  setShop(shop);
   setError('');
   setAddedProduct({id:p.id});
   const newKey=crypto.randomUUID();
@@ -165,31 +162,14 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    {doc?c('saleEdit'):lang==='ar'?'بيع':'Sale'}
   </h1>
   <div className="flex min-w-0 items-center gap-2">
-  <DropdownMenu dir={lang==='ar'?'rtl':'ltr'}>
-   <DropdownMenuTrigger id="sale-store" type="button" disabled={shopLocked||shops.loading||!shops.items.length}
-    aria-label={[c('chooseLocation'),shop?.name].filter(Boolean).join(' · ')}
-    className="group inline-flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-slate-700 enabled:hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-700">
-    <Store aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700"/>
-    <bdi className="min-w-0 truncate text-sm font-semibold">{shop?.name||c('chooseLocation')}</bdi>
-    <ChevronDown aria-hidden="true" className="ms-auto h-4 w-4 shrink-0 group-data-[state=open]:rotate-180"/>
-   </DropdownMenuTrigger>
-   <DropdownMenuContent align="start" sideOffset={6} collisionPadding={8} aria-label={c('chooseLocation')}
-    className="w-max min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(22rem,calc(100vw-1rem))] rounded-xl border-slate-200 bg-white p-1.5 shadow-lg">
-    <DropdownMenuRadioGroup value={shop?.id||''} onValueChange={id=>setShop(shops.items.find(item=>item.id===id)||null)}>
-     {shops.items.map(item=><DropdownMenuRadioItem key={item.id} value={item.id} textValue={item.name}
-      className="min-h-11 cursor-pointer rounded-lg text-slate-700 focus:bg-slate-100 data-[state=checked]:bg-emerald-50 data-[state=checked]:text-[#047756] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#047756]">
-      <bdi className="break-words">{item.name}</bdi>
-     </DropdownMenuRadioItem>)}
-    </DropdownMenuRadioGroup>
-   </DropdownMenuContent>
-  </DropdownMenu>
   <button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>
   </div>
  </header><LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/>
    {!doc&&<Feedback error={shops.error} c={c} retry={shops.reload}/>}
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}
-   {shopUnavailable&&rows.length>0&&<p role="status" className="text-sm text-slate-600">{lang==='ar'?'لم يعد موقع المسودة متاحًا. أزل أصنافها لاختيار موقع آخر.':'The draft location is no longer available. Remove its items to choose another location.'}</p>}
+   {shopMismatch&&<p role="status" className="text-sm text-slate-600">{lang==='ar'?'لمتابعة هذه المسودة، اختر متجرها من أعلى الصفحة أو أزل أصنافها.':'Select this draft’s store at the top to continue, or remove its items.'}</p>}
+   {!doc&&selectedShop?.archivedAt&&<p role="status">{lang==='ar'?'اختر متجرًا نشطًا من أعلى الصفحة لبدء البيع.':'Select an active store at the top to start a sale.'}</p>}
  <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
  <section aria-labelledby="sale-products-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
    <h2 id="sale-products-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ShoppingBasket className="h-4 w-4 text-[#047756]" aria-hidden="true"/>{lang==='ar'?'المنتجات':'Products'}</h2>

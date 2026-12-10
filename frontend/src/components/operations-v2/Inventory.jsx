@@ -2,15 +2,14 @@ import { Field } from '../auth-v2/Fields';
 import TableStatus from '../page-layout/TableStatus';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import { Boxes, ChevronDown, Info, Pencil, Store } from 'lucide-react';
+import { Boxes, ChevronDown, Info, Pencil } from 'lucide-react';
 import { currencyFormatter } from '@/lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 import { buttonClass, Feedback, Modal, Pager, primaryClass, Table } from '../business-v2/UI';
-import LocationChips, {locationIcons} from '../business-v2/LocationChips';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 function MovementDetails({row, location, timezone, c, lang, close, returnFocus}) {
  const ar=lang==='ar';
@@ -116,21 +115,20 @@ function StockRows({api,context,c,lang,location,view,setPage,resource,search,set
   {...{location,c,lang}} returnFocus={movementTrigger.current} close={()=>setMovement(null)}/>}
  </div>;
 }
-function InventorySelect({id,label,value,disabled,onChange,icon:Icon,display,badge,children}){
+function InventorySelect({id,label,value,disabled,onChange,display,children}){
  return <div className="min-w-0">
   <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
   <div className="relative flex h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700">
-   {Icon&&<Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700"/>}
    <bdi dir="auto" aria-hidden="true" className="truncate">{display}</bdi>
-   {badge&&<span id={`${id}-badge`} className="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">{badge}</span>}
    {!disabled&&<ChevronDown aria-hidden="true" className="ms-auto h-4 w-4 shrink-0 text-slate-600"/>}
-   <select id={id} value={value} disabled={disabled} onChange={onChange} aria-describedby={badge?`${id}-badge`:undefined}
+   <select id={id} value={value} disabled={disabled} onChange={onChange}
     className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default">{children}</select>
   </div>
  </div>;
 }
 export default function Inventory({context,api,c,lang}){
- const [location,setLocation]=useState(null);
+ const location=context.activeLocation;
+ const locations=context.locationOptions;
  const [view,setView]=useState('balances'),[page,setPage]=useState(1);
  const [search,setSearch]=useState(''),[query,setQuery]=useState('');
  useLiveSearch(search,query,setQuery,setPage);
@@ -138,13 +136,6 @@ export default function Inventory({context,api,c,lang}){
  const valuation=context.permissions?.['catalogue.cost']&&resource.data?.stockValuation;
  const formatter=valuation&&currencyFormatter(lang,{style:'currency',currency:valuation.currency,maximumFractionDigits:4});
  const formatValue=value=>value==null?c('stockValueUnavailable'):formatter.format(value);
- const selectLocation=useCallback(next=>{
-  setSearch('');
-  setQuery('');
-  setLocation(next);
-  setView('balances');
-  setPage(1);
- },[]);
  const ar=lang==='ar';
  return <PageLayout>
   <header dir={ar?'rtl':'ltr'} className="space-y-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
@@ -158,20 +149,16 @@ export default function Inventory({context,api,c,lang}){
     <bdi className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{formatValue(valuation.total)}</bdi>
    </div>}
    </div>
-   <div className="grid max-w-2xl gap-3 md:grid-cols-2">
-    <LocationChips {...{context,api,c,lang}} value={location} onChange={selectLocation} all defaultSingle renderSelector={({options,selected,soleOption})=>
-     <InventorySelect id="stock-location" label={c('chooseLocation')} value={selected?.id||''} disabled={options.length<2}
-      icon={locationIcons[selected?.kind]||Store} display={selected?.name||c('chooseLocation')}
-      badge={selected&&soleOption&&(ar?'افتراضيًا':'Default')} onChange={e=>selectLocation(options.find(item=>item.id===e.target.value))}>
-      <option value="" disabled>{c('chooseLocation')}</option>
-      {options.map(item=><option key={item.id} value={item.id} dir="auto">{item.name}</option>)}
-     </InventorySelect>}/>
+   <div className="max-w-sm">
     <InventorySelect id="stock-view" label={ar?'عرض المخزون':'Inventory view'} value={view} display={c(view)} disabled={!location}
      onChange={e=>{setView(e.target.value);setPage(1);}}>
      {['balances','movements'].map(key=><option key={key} value={key}>{c(key)}</option>)}
     </InventorySelect>
    </div>
   </header>
+ {locations?.error&&<Feedback c={c} error={locations.error} retry={locations.reload}/>}
+ {locations?.loading&&<LoadingState>{c('loading')}</LoadingState>}
+ {!location&&!locations?.loading&&!locations?.error&&<p>{ar?'لا توجد مواقع متاحة.':'No locations available.'}</p>}
  {location&&<StockRows key={location.id} {...{api,context,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}}/>}
  </PageLayout>;
 }
