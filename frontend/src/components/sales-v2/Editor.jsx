@@ -187,10 +187,11 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>}
   </div>
   {canEditPrice && rows.some(hasManualPrice) && <p className="text-xs text-slate-600">{lang==='ar'?'إيقاف تعديل الأسعار يعيد أسعار المنتجات المسجّلة لهذه السلة.':'Turning off price editing restores catalogue prices for this basket.'}</p>}
-  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} data-discount-column={hasDiscountColumn} className="sale-basket-lines min-w-0 space-y-1">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
+  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} data-discount-column={hasDiscountColumn} data-price-editing={canEditPrice} className="sale-basket-lines min-w-0 space-y-1">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
  {rows.length>0 && <div className="sale-line-grid sticky top-0 z-10 bg-white px-2 py-1 text-xs text-slate-600 sm:px-3">
   <span id="sale-unit-heading" className="[grid-column:unit]">{lang==='ar'?'وحدة القياس':'Unit of measure'}</span>
   {hasDiscountColumn && <span id="sale-discount-heading" className="[grid-column:discount]">{lang==='ar'?'خصم (%)':'Discount (%)'}</span>}
+  {canEditPrice && <span id="sale-price-heading" className="w-full max-w-28 text-center [grid-column:price]">{rows.some(row=>row.packId)?c('salePrice'):lang==='ar'?'سعر الوحدة':'Unit price'}</span>}
  </div>}
  {rows.map((r,i)=>{
   const lineTotal=basketTotal([r],context.business);
@@ -234,17 +235,15 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     {showDiscount && <input id={`sale-discount-${i}`} aria-labelledby={`sale-discount-heading sale-line-name-${i}`} title={automaticRate!=null?(lang==='ar'?'خصم تلقائي':'Automatic discount'):undefined} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
        value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount} required
        onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
-       className="sale-number-input max-w-20 [grid-column:discount]"/>}
-    {canEditPrice ? <label htmlFor={priceId} className="flex w-full max-w-28 flex-col gap-1 [grid-column:price] text-xs text-slate-600">
-     {pack ? c('salePrice') : lang==='ar'?'سعر الوحدة':'Unit price'}
-     <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
+       className="sale-number-input max-h-[32px] max-w-[72px] [grid-column:discount]"/>}
+    {canEditPrice ? <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
-       className="sale-number-input"
+       className="sale-number-input max-w-28 [grid-column:price]"
        value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
-    </label> : <bdi className="min-w-0 break-words [grid-column:price] text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
-    <div dir="ltr" className="inline-flex items-center justify-self-start rounded-lg border border-slate-200 [grid-column:quantity]">
+    : <bdi className="min-w-0 break-words [grid-column:price] text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
+    <div dir="ltr" className="sale-line-quantity inline-flex items-center justify-self-start rounded-lg border border-slate-200 [grid-column:quantity]">
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
        aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
        onClick={canDecrease?()=>step(-10000n):removeLine}>

@@ -215,6 +215,18 @@ button[data-action="cancel"]:focus-visible {
 .sale-line-name {
     grid-column: 1 / -1;
 }
+@container (width < 35rem) {
+    .sale-basket-lines[data-price-editing="true"] .sale-line-grid {
+        grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1fr);
+    }
+    .sale-basket-lines[data-price-editing="true"][data-discount-column="true"] .sale-line-grid {
+        grid-template-columns: [unit] minmax(0, 1fr) [discount] minmax(0, .8fr) [price] minmax(0, 1.2fr);
+    }
+    .sale-basket-lines[data-price-editing="true"] .sale-line-quantity {
+        grid-column: 1 / -1;
+        justify-self: end;
+    }
+}
 @container (min-width: 35rem) {
     .sale-line-grid {
         /* Reserve the stepper width in the heading as well as each item. */
