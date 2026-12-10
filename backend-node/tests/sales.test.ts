@@ -49,6 +49,7 @@ afterAll(async()=>{
   await tx.$executeRawUnsafe('ALTER TABLE stock_movements ENABLE TRIGGER stock_history_immutable');
   for(const [table,trigger] of [['sale_payments','sale_payments_immutable'],['sale_lines','completed_sale_lines_immutable'],['sales','completed_sale_immutable']])await tx.$executeRawUnsafe(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
   await tx.$queryRaw`SELECT set_config('profitlens.reset_business', ${business}, true)`;
+  await tx.moneyEntry.deleteMany({where:{businessId:business}});
   await tx.adjustmentLine.deleteMany({where:{businessId:business}});await tx.adjustment.deleteMany({where:{businessId:business}});
   await tx.loyaltyReward.deleteMany({where:{businessId:{in:bids}}});await tx.loyaltyVisit.deleteMany({where:{businessId:{in:bids}}});
   await tx.salePayment.deleteMany({where:{businessId:{in:bids}}});await tx.saleLine.deleteMany({where:{businessId:{in:bids}}});await tx.sale.deleteMany({where:{businessId:{in:bids}}});
@@ -608,4 +609,15 @@ it('finds an exact SKU or full length barcode for POS and exposes ambiguous code
  expect((await scan(longBarcode)).body.items.map((row:{id:string})=>row.id)).toEqual([otherItem]);
  expect((await scan(item.sku)).body.items.map((row:{id:string})=>row.id).sort()).toEqual([product,otherItem].sort());
  expect((await scan(longBarcode.slice(0,100))).body.items).toEqual([]);
+});
+
+it('saves customer details and notes with the payment and replays the same receipt',async()=>{
+ const customer=await write('/loyalty/customers',{phone:'+963955555551',name:'Review customer'});
+ const doc=await draft({notes:'Old note'});
+ const input=checkoutBody(doc,{customerDetails:{customerId:customer.body.customer.id,customerName:'',notes:'Delivery'}});
+ const paid=await checkout(doc,input);
+ expect(paid.status,paid.text).toBe(200);
+ expect(paid.body).toMatchObject({customerId:customer.body.customer.id,customerName:'Review customer',notes:'Delivery'});
+ const replay=await checkout(doc,input);
+ expect(replay.body).toEqual(paid.body);
 });

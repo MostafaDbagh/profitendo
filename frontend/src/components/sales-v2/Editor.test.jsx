@@ -103,14 +103,14 @@ test('shows the shop’s available base quantity and unit for every catalogue ro
 
 });
 
-test('editing a saved pack line retains its unit and total without a unit picker',async()=>{
+test('editing a saved pack line retains its selected unit and total',async()=>{
  const doc={id:'old-sale',revision:2,locationId:'shop',locationName:'Shop',currency:'USD',
   lines:[{productId:'p',name:'Milk',sku:'001',unit:'PIECE',packId:'pack',packName:'Six bottles',factor:'6.0000',
    unitPrice:'2',quantity:'2',discountPercent:'0',discountReason:''}]};
  const context={business:{id:'b',baseCurrency:'USD'},permissions:{}};
  await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done,doc}} lang="en" c={k=>k} close={()=>{}}/></LanguageProvider>));
  act(()=>host.querySelector('[aria-controls="line-details-0"]').click());
- expect(host.querySelector('#line-details-0 select')).toBeNull();
+ expect(host.querySelector('#sale-unit-0').value).toBe('pack');
  expect(host.querySelector('[aria-controls="line-details-0"]').textContent).toContain('Six bottles');
  const quantity=host.querySelector('#sale-quantity-0');
  act(()=>fill(quantity,'3'));
@@ -227,28 +227,25 @@ test('lowering the unit price replaces a manual discount and updates the percent
  act(()=>host.querySelector('#sale-products-panel li button').click());
  act(()=>host.querySelector('#sale-price-editing').click());
  const price=host.querySelector('#sale-price-0'), rate=()=>host.querySelector('#sale-discount-0');
- const details=host.querySelector('#sale-notes').closest('details');
- act(()=>details.querySelector('summary').click());
- const summaryRate=details.querySelector('#sale-summary-discount-0');
- expect(summaryRate.value).toBe('0');
+ expect(host.querySelector('#sale-notes')).toBeNull();
  const heading=host.querySelector('[aria-controls="line-details-0"]');
  act(()=>heading.click());
  act(()=>fill(rate(),'10'));
  act(()=>heading.click());
  act(()=>fill(price,'80000'));
- expect(summaryRate.value).toBe('20');
+
  expect(rate().value).toBe('20');expect(rate().readOnly).toBe(true);
  expect(host.querySelector('#sale-reason-0').required).toBe(false);
  expect(heading.getAttribute('aria-expanded')).toBe('false');
  expect(heading.textContent).toContain('80,000');
- expect(heading.textContent).toContain('20%');
+ expect(rate().closest('[hidden]')).toBeNull();
  await act(async()=>price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  const [,opts]=api.mock.calls.find(([,opts])=>opts?.method);
  expect(opts.body.lines[0]).toMatchObject({unitPriceOverride:'80000',discountPercent:'0',discountReason:''});
- act(()=>fill(price,'70000'));expect(rate().value).toBe('30');expect(summaryRate.value).toBe('30');
- act(()=>fill(price,'0'));expect(rate().value).toBe('100');expect(summaryRate.value).toBe('100');
- act(()=>fill(price,'100000'));expect(rate().value).toBe('0');expect(rate().readOnly).toBe(false);expect(summaryRate.value).toBe('0');
- act(()=>fill(price,'110000'));expect(rate().readOnly).toBe(false);expect(summaryRate.value).toBe('0');
+ act(()=>fill(price,'70000'));expect(rate().value).toBe('30');
+ act(()=>fill(price,'0'));expect(rate().value).toBe('100');
+ act(()=>fill(price,'100000'));expect(rate().value).toBe('0');expect(rate().readOnly).toBe(false);
+ act(()=>fill(price,'110000'));expect(rate().readOnly).toBe(false);
 });
 
 test('a product with a zero catalogue price keeps its manual discount as the entered price changes',async()=>{
@@ -264,7 +261,7 @@ test('a product with a zero catalogue price keeps its manual discount as the ent
  const price=host.querySelector('#sale-price-0');
  act(()=>fill(price,'100000'));
  act(()=>host.querySelector('[aria-controls="line-details-0"]').click());
- act(()=>host.querySelector('#line-details-0 summary').click());
+
  const manual=host.querySelector('#sale-discount-0');
  expect(manual.readOnly).toBe(false);
  act(()=>fill(manual,'5'));
@@ -383,6 +380,12 @@ test.each(['close','saleEdit'])('opens a separate payment review, returns via %s
  };
  await act(async()=>button('reviewSale').click());
  expectReview();
+ const section=host.querySelector('#sale-notes').closest('details');
+ expect(section.querySelector('summary').textContent).toBe('Customer and notes');
+ expect(section.querySelector('[id*="discount"]')).toBeNull();
+ act(()=>section.querySelector('summary').click());
+ await act(async()=>fill(host.querySelector('#sale-customer'),'Sara'));
+ await act(async()=>fill(host.querySelector('#sale-notes'),'Delivery'));
  expect(host.querySelector('#sale-received').value).toBe('2');
  expect(writes.map(([url])=>url)).toEqual(['/businesses/b/sales']);
  await act(async()=>button(backAction).click());
@@ -396,13 +399,14 @@ test.each(['close','saleEdit'])('opens a separate payment review, returns via %s
  await act(async()=>button('refreshSale').click());
  expect(writes[1][0]).toBe('/businesses/b/sales/id1');
  expect(writes[1][1].method).toBe('PATCH');
+ expect(host.querySelector('#sale-notes').value).toBe('Delivery');
  expect(host.querySelector('#sale-received').value).toBe('4');
  await act(async()=>button('completeSale').click());
  expectReview();
  await act(async()=>button('completeSale').click());
  expect(writes.slice(2).map(([url])=>url)).toEqual(Array(2).fill('/businesses/b/sales/id1/checkout'));
  expect(writes[2][1].body).toEqual(writes[3][1].body);
- expect(writes[3][1].body).toMatchObject({expectedTotal:'4',revision:2,confirm:true});
+ expect(writes[3][1].body).toMatchObject({expectedTotal:'4',revision:2,confirm:true,customerDetails:{customerName:'Sara',notes:'Delivery'}});
  expect(button('printReceipt')).toBeDefined();
  expect(host.querySelector('#sale-basket-heading, #sale-products-heading, #sale-method')).toBeNull();
 });

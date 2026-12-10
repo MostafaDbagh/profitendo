@@ -1,4 +1,3 @@
-import CustomerLink from '../loyalty/CustomerLink';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import {basketTotal} from './basketTotal';
@@ -7,7 +6,6 @@ import {DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadi
 import SaleCatalog from './SaleCatalog';
 import { Switch } from '../ui/switch';
 import { useResource } from '../business-v2/useBusinessApi';
-import {OptionalFields} from '../business-v2/Disclosure';
 import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
 import { Barcode, ChevronDown, LockKeyhole, Plus, ShoppingBasket, ShoppingCart, Store, Trash2, X } from 'lucide-react';
 import useLocationOptions from '../business-v2/useLocationOptions';
@@ -69,7 +67,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const shopLocked=!!doc||rows.length>0||pending>0||busy;
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
  const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
- const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
+ const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'0',discountReason:''}];});}
  function selectProduct(product){
   add(product);
@@ -193,7 +191,10 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
   const automaticRate=automaticRates[i];
-  const hasDetails=Boolean(r.sku||context.permissions['sales.discount']||automaticRate!=null);
+  const canDiscount = Boolean(context.permissions['sales.discount']);
+  const showDiscount = canDiscount || automaticRate != null || Number(r.discountPercent) > 0;
+  const unitTaken = id => rows.some(row => row.key !== r.key && row.productId === r.productId && (row.packId ?? null) === id);
+  const hasDetails=Boolean(r.sku||automaticRate!=null);
   const LineHeading=hasDetails?'button':'div';
   const expanded=hasDetails&&expandedLine===r.key;
   const priceId=`sale-price-${i}`;
@@ -217,18 +218,31 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
      <span className="text-xs text-slate-500">{canEditPrice
        ? <>{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi></>
        : <bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>}{pack&&` · ${pack.name}`}</span>
-     {automaticRate!=null&&<span className="block text-xs font-semibold text-emerald-700">{lang==='ar'?'خصم':'Discount'} <bdi dir="ltr">{automaticRate}%</bdi></span>}
     </LineHeading>
-    {canEditPrice ? <label htmlFor={priceId}
-      className="flex min-h-11 w-28 cursor-text flex-col justify-center rounded-md border border-slate-200 bg-white px-2 py-1 focus-within:ring-2 focus-within:ring-emerald-700">
+    <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs text-slate-600">
+     {lang==='ar'?'وحدة القياس':'Unit of measure'}
+     {r.packs.length ? <select id={`sale-unit-${i}`} value={r.packId??''} onChange={e=>change(r.key,{packId:e.target.value||null})}
+       className="h-11 max-w-40 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-900">
+       <option value="" disabled={unitTaken(null)}>{unitLabel(r.unit,c)}</option>
+       {r.packs.map(option=><option key={option.id} value={option.id} disabled={unitTaken(option.id)}>{option.name}</option>)}
+     </select> : <span className="flex h-11 items-center text-sm font-semibold text-slate-900">{unitLabel(r.unit,c)}</span>}
+    </label>
+    {canEditPrice ? <label htmlFor={priceId} className="flex w-28 flex-col gap-1 text-xs text-slate-600">
+     {pack ? c('salePrice') : lang==='ar'?'سعر الوحدة':'Unit price'}
      <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
-       className="w-full min-w-0 cursor-text bg-transparent text-sm font-semibold tabular-nums"
+       className="h-11 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold tabular-nums text-slate-900 focus-visible:ring-2 focus-visible:ring-emerald-700"
        value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
-     <span className="text-xs text-slate-500"><bdi>{currency}</bdi> / {unitLabel(r.unit,c)}</span>
     </label> : <bdi className="whitespace-nowrap px-1 text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
+    {showDiscount && <label htmlFor={`sale-discount-${i}`} className="flex w-20 flex-col gap-1 text-xs text-slate-600">
+     {automaticRate!=null ? (lang==='ar'?'خصم تلقائي':'Auto discount') : (lang==='ar'?'خصم':'Discount')} (%)
+     <input id={`sale-discount-${i}`} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
+       value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount} required
+       onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
+       className="h-11 w-full rounded-md border border-slate-200 bg-white px-2 text-sm font-semibold tabular-nums text-slate-900 read-only:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-700"/>
+    </label>}
     <div dir="ltr" className="inline-flex shrink-0 items-center rounded-lg border border-slate-200">
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
        aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
@@ -244,33 +258,20 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   {lang==='ar'?'الكمية المطلوبة أكبر من المتاح في هذا الموقع.':'Requested quantity exceeds available stock at this location.'}{' '}
   {c('saleAvailable')}: <bdi>{formatQuantity(available.get(r.productId))}</bdi> {unitLabel(r.unit,c)}
  </p>}
-   {hasDetails&&<div id={`line-details-${i}`} hidden={!expanded} onInvalidCapture={()=>setExpandedLine(r.key)}>
+   {canDiscount && automaticRate==null && (Number(r.discountPercent)>0 || r.discountReason) && <Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} required={Number(r.discountPercent)>0} minLength={Number(r.discountPercent)>0?5:undefined} maxLength={500}/>}
+   {hasDetails&&<div id={`line-details-${i}`} hidden={!expanded}>
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
-     {automaticRate!=null ? <div className="grid gap-4 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2 sm:grid-cols-2">
-       <Field id={`sale-discount-${i}`} label={lang==='ar'?'خصم تلقائي (%)':'Automatic discount (%)'} value={automaticRate} readOnly dir="ltr"
-         hint={<>{lang==='ar'?'سعر الوحدة قبل الخصم':'Original unit price'}: <bdi>{money.format(r.catalogueUnitPrice)}</bdi></>}/>
-       <Field id={`sale-reason-${i}`} label={lang==='ar'?'سبب الخصم (اختياري)':'Discount reason (optional)'} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>
-     </div> : context.permissions['sales.discount']&&<OptionalFields className="sm:col-span-2 " title={lang==='ar'?'إضافة خصم (اختياري)':'Add discount (optional)'} hasValue={Boolean(Number(r.discountPercent)||Number(r.legacyDiscount)||r.discountReason)}><div className="grid gap-4 sm:grid-cols-2"><Field id={`sale-discount-${i}`} label={`${c('saleDiscount')} (%)`} placeholder="0" value={r.discountPercent} onChange={e=>change(r.key,{discountPercent:e.target.value})} onFocus={e=>{if(Number(e.currentTarget.value)===0)e.currentTarget.select();}} inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?" hint={lang==='ar'?'نسبة من إجمالي الصنف قبل الضريبة، من 0 إلى 100%.':'Percentage of the item subtotal before tax, from 0 to 100%.'} required/><Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} required={Number(r.discountPercent)>0} minLength={Number(r.discountPercent)>0?5:undefined} maxLength={500}/></div></OptionalFields>}
+     {automaticRate!=null && <>
+      <p className="text-xs text-slate-600">{lang==='ar'?'سعر الوحدة قبل الخصم':'Original unit price'}: <bdi>{money.format(r.catalogueUnitPrice)}</bdi></p>
+      <Field id={`sale-reason-${i}`} label={lang==='ar'?'سبب الخصم (اختياري)':'Discount reason (optional)'} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>
+     </>}
     </div>
    </div>}
   </div>;
  })}
  </fieldset>
- <fieldset disabled={busy||pending>0} className="min-w-0 shrink-0">
-  <OptionalFields title={[lang==='ar'?'العميل والخصم والملاحظات':'Customer, discount and notes',linked&&customer].filter(Boolean).join(' · ')}>
-   {context.permissions['customers.view'] ?
-    <CustomerLink onPendingChange={active=>setPending(n=>active?n+1:n-1)} {...{api,c,lang,linked}} path={path+'/loyalty'} phone={customerPhone} setPhone={setCustomerPhone} name={customer} setName={setCustomer} locationId={context.permissions['loyalty.redeem']?shop?.id:null} onLink={item=>{setLinked(item?.id??null);setCustomer(item?.name??'');setCustomerPhone(item?.phone??'');}}/> :
-    <div className="grid grid-cols-2 items-end gap-3">
-     <Field id="sale-customer-phone" label={lang==='ar'?'رقم الهاتف':'Phone number'} type="tel" value={customerPhone} maxLength={40} onChange={e=>setCustomerPhone(e.target.value)}/>
-     <Field id="sale-customer" label={c('saleCustomer')} value={customer} maxLength={150} onChange={e=>setCustomer(e.target.value)}/>
-    </div>}
-   {canEditPrice&&rows.map((row,i)=>Number(row.catalogueUnitPrice??row.unitPrice)>0&&<Field key={row.key} id={`sale-summary-discount-${i}`}
-     label={[`${c('saleDiscount')} (%)`,row.name,row.packs.find(pack=>pack.id===row.packId)?.name].filter(Boolean).join(' · ')}
-     value={automaticRates[i]??row.discountPercent} dir="ltr" readOnly/>)}
-   <Field id="sale-notes" label={c('saleNotes')} placeholder={c('saleNotesPlaceholder')} value={notes} onChange={e=>setNotes(e.target.value)} maxLength={2000}/>
-  </OptionalFields>
- </fieldset><div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white px-3 py-1"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form>
+ <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-xl border border-[#047756]/25 bg-white px-3 py-1"><span className="text-sm text-slate-600">{lang==='ar'?'الإجمالي':'Total'}: <bdi className="font-bold text-slate-900">{total===null?'—':money.format(total)}</bdi></span><button ref={continueButton} className={`${primaryClass} !bg-[#047756] hover:!brightness-90 min-h-11`} disabled={!shop||!rows.length||busy||pending>0||insufficientStock||invalidPrice}>{c(busy?'saving':doc?'refreshSale':'reviewSale')}</button></div></form>
  </div></div>
  </PageLayout>;
 }

@@ -176,19 +176,23 @@ export class SalesService{
    if(line.catalogueUnitPrice!==null)checkUnitPriceChange(access,line.catalogueUnitPrice.gt(line.unitPrice));
    if(!access.permissions['sales.discount']&&line.priceDiscountPercent===null&&(line.discount.gt(0)||line.discountPercent?.gt(0)))fail('FORBIDDEN',403);
   }
+  const details=input.customerDetails;
+  if(details?.customerId!==undefined && details.customerId!==doc.customerId && !access.permissions['customers.view'])fail('FORBIDDEN',403);
+  const customerId=details?.customerId===undefined?doc.customerId:details.customerId;
+  const metadata=details?{...await customerFields(tx,bid,{...details,customerId}),notes:details.notes}:{};
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
   for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
    const p=await tx.product.findFirst({where:{businessId:bid,id:line.productId,active:true}});if(!p)fail('PRODUCT_INACTIVE');if(!p.sellingPrice.equals(line.catalogueUnitPrice??line.unitPrice))fail('PRICE_CHANGED');
-   const movement=await postStock(tx,{businessId:bid,locationId:doc.locationId,productId:line.productId,delta:fixed(-scaled(line.baseQuantity.toFixed(4))),type:'SALE',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes});
+   const movement=await postStock(tx,{businessId:bid,locationId:doc.locationId,productId:line.productId,delta:fixed(-scaled(line.baseQuantity.toFixed(4))),type:'SALE',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:details?.notes??doc.notes});
    if(movement.costAmount!==null)await tx.saleLine.update({where:{id:line.id},data:{costAmount:movement.costAmount}});
   }
   await tx.salePayment.create({data:{businessId:bid,saleId:id,method:input.payment.method,createdAt:postedAt,amount:doc.total,received:input.payment.received,change:checked(received-total),reference:input.payment.reference,actorId:ctx.user.id,actorName:ctx.user.name}});
   const program=programOf(access.business.loyaltyProgram);
-  const day=doc.customerId&&program.enabled?businessDay(postedAt,access.business.timezone):null;
-  if(doc.customerId&&day)await recordVisit(tx,bid,doc.customerId,id,day,program);
-  await tx.sale.update({where:{id},data:{loyaltyDay:day,status:'COMPLETED',revision:{increment:1},checkoutKey:input.clientKey,checkoutHash:requestHash,completedBy:ctx.user.id,completedName:access.user.name,completedRole:access.membership.role,completedAt:postedAt}});
+  const day=customerId&&program.enabled?businessDay(postedAt,access.business.timezone):null;
+  if(customerId&&day)await recordVisit(tx,bid,customerId,id,day,program);
+  await tx.sale.update({where:{id},data:{...metadata,loyaltyDay:day,status:'COMPLETED',revision:{increment:1},checkoutKey:input.clientKey,checkoutHash:requestHash,completedBy:ctx.user.id,completedName:access.user.name,completedRole:access.membership.role,completedAt:postedAt}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.completed',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  }).catch(error=>{if((error as {code?:string}).code==='P2002')fail('IDEMPOTENCY_CONFLICT');throw error;});}
 }
