@@ -239,6 +239,10 @@ button[data-action="cancel"]:focus-visible {
 
 .sale-number-input {
     @apply h-[32px] w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-center text-sm font-semibold tabular-nums text-slate-900 shadow-sm;
+    -webkit-tap-highlight-color: transparent;
+}
+.sale-number-input:is(:hover, :active, :focus) {
+    background-color: #fff;
 }
 .sale-number-input:hover:not(:read-only) {
     @apply border-slate-400;
