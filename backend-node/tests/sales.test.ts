@@ -134,7 +134,8 @@ it('rejects malformed input, excessive discounts and unauthorized discounts',asy
  for(const lines of [[],[{productId:product,quantity:'1e2'}],[{productId:product,quantity:'0'}],[{productId:product,quantity:'1',unitPrice:'1'}]])expect((await write('',body({lines}))).status).toBe(422);
  expect((await write('',body({lines:[{productId:product,quantity:'1',discount:'1',discountReason:'Customer promotion'}]}),cashier)).status).toBe(403);
  expect((await write('',body({lines:[{productId:product,quantity:'1',discount:'13',discountReason:'Customer promotion'}]}))).body.error.code).toBe('DISCOUNT_EXCEEDED');
- expect((await write('',body({lines:[{productId:product,quantity:'1',discount:'1'}]}))).body.error.code).toBe('DISCOUNT_REASON_REQUIRED');
+ const fixedDiscount=await draft({lines:[{productId:product,quantity:'1',discount:'1'}]});
+ expect(fixedDiscount.lines[0]).toMatchObject({discount:'1',discountReason:''});
 });
 it('rounds server line totals exactly and accepts currency precision only',async()=>{
  const p=await funded('10');await db.product.update({where:{id:p},data:{sellingPrice:'1.005'}});
@@ -422,14 +423,15 @@ it('prices percentage discounts server-side, persists rates and validates permis
  for(const rate of ['-1','100.0001','101','١٠','1.23456'])expect((await write('',body({lines:[{productId:product,quantity:'1',discountPercent:rate}]}))).status).toBe(422);
  expect((await write('',body({lines:[{productId:product,quantity:'1',discountPercent:'10',discount:'1',discountReason:'Promotion discount'}]}))).status).toBe(422);
  expect((await write('',body({lines:[{productId:product,quantity:'1',discountPercent:'10',discountReason:'Promotion discount'}]}),cashier)).status).toBe(403);
- expect((await write('',body({lines:[{productId:product,quantity:'1',discountPercent:'10'}]}))).body.error.code).toBe('DISCOUNT_REASON_REQUIRED');
+
  const p=await funded();
- const d=await draft({lines:[{productId:p,quantity:'2',discountPercent:'12.5',discountReason:'Promotion discount'}]});
+ const d=await draft({lines:[{productId:p,quantity:'2',discountPercent:'12.5'}]});
+ expect(d.lines[0].discountReason).toBe('');
  expect(d.subtotal).toBe('24');expect(d.discount).toBe('3');expect(d.total).toBe('21');expect(d.lines[0].discountPercent).toBe('12.5');
  expect((await get(`/${d.id}`)).body.lines[0].discountPercent).toBe('12.5');
- const edited=await write(`/${d.id}`,{revision:d.revision,lines:[{productId:p,quantity:'4',discountPercent:'12.5',discountReason:'Promotion discount'}]},owner,'patch');
- expect(edited.status).toBe(200);expect(edited.body.discount).toBe('6');expect(edited.body.total).toBe('42');
- const free=await draft({lines:[{productId:p,quantity:'1',discountPercent:'100',discountReason:'Complimentary item'}]});expect(free.total).toBe('0');
+ const edited=await write(`/${d.id}`,{revision:d.revision,lines:[{productId:p,quantity:'4',discountPercent:'12.5',discountReason:'VIP'}]},owner,'patch');
+ expect(edited.status).toBe(200);expect(edited.body.discount).toBe('6');expect(edited.body.total).toBe('42');expect(edited.body.lines[0].discountReason).toBe('VIP');
+ const free=await draft({lines:[{productId:p,quantity:'1',discountPercent:'100',discountReason:''}]});expect(free.total).toBe('0');
  const original=await db.business.findUniqueOrThrow({where:{id:business}});
  try{
   for(const currency of ['USD','SYP']){

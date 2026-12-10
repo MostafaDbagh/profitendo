@@ -256,13 +256,13 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   {lang==='ar'?'الكمية المطلوبة أكبر من المتاح في هذا الموقع.':'Requested quantity exceeds available stock at this location.'}{' '}
   {c('saleAvailable')}: <bdi>{formatQuantity(available.get(r.productId))}</bdi> {unitLabel(r.unit,c)}
  </p>}
-   {canDiscount && automaticRate==null && (Number(r.discountPercent)>0 || r.discountReason) && <Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} required={Number(r.discountPercent)>0} minLength={Number(r.discountPercent)>0?5:undefined} maxLength={500}/>}
+   {canDiscount && automaticRate==null && (Number(r.discountPercent)>0 || r.discountReason) && <Field id={`sale-reason-${i}`} label={c('saleReason')} placeholder={c('saleReasonPlaceholder')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>}
    {hasDetails&&<div id={`line-details-${i}`} hidden={!expanded}>
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
      {automaticRate!=null && <>
       <p className="text-xs text-slate-600">{lang==='ar'?'سعر الوحدة قبل الخصم':'Original unit price'}: <bdi>{money.format(r.catalogueUnitPrice)}</bdi></p>
-      <Field id={`sale-reason-${i}`} label={lang==='ar'?'سبب الخصم (اختياري)':'Discount reason (optional)'} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>
+      <Field id={`sale-reason-${i}`} label={c('saleReason')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>
      </>}
     </div>
    </div>}

@@ -78,7 +78,7 @@ export class SalesService{
    const agreedGross=lineGross(baseQuantity,unitPrice,digits);
    const manualReduction=entry.discountPercent===undefined?exactMoney(entry.discount,digits):scaled(exclusiveTax(agreedGross,entry.discountPercent,digits));
    const manualDiscount=manualReduction>0n||Number(entry.discountPercent??0)>0;
-   if(manualDiscount){if(!access.permissions['sales.discount'])fail('FORBIDDEN',403);if(entry.discountReason.length<5)fail('DISCOUNT_REASON_REQUIRED',422);}
+   if(manualDiscount&&!access.permissions['sales.discount'])fail('FORBIDDEN',403);
    if(manualReduction>scaled(agreedGross))fail('DISCOUNT_EXCEEDED',422);
    // Explicit discounts on older negotiated drafts are relative to their agreed price.
    const automaticRate=manualDiscount?null:priceDiscountPercent(listPrice,unitPrice);

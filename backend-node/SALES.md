@@ -11,8 +11,7 @@ isolated test PostgreSQL only. No production deployment or legacy data migration
    may have separate base-unit and pack lines. Existing pack definitions come
    from the catalogue API; catalogue pack-management UI is still pending.
 3. Review a server-priced draft. Prices always come from the product catalogue;
-   no client price override is accepted. Line discounts require a permission
-   and a reason. Drafts expire after 15 minutes and do not reserve stock.
+   no client price override is accepted. Line discounts require the discount permission. The reason is optional. Drafts expire after 15 minutes and do not reserve stock.
 4. Record money already received: cash, card through an external terminal, or
    bank transfer. This module does not charge a processor. Noncash payment must
    equal the sale total and include a reference. Cash may exceed the total;

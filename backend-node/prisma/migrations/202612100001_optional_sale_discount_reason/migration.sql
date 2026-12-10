@@ -1,0 +1,1 @@
+ALTER TABLE sale_lines DROP CONSTRAINT sale_lines_discount_reason_check;
