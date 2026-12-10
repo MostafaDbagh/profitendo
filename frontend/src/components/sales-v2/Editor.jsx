@@ -219,21 +219,10 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   }
   return <div key={r.key} className="rounded-lg bg-[#047756]/[0.04] px-2 py-2 even:bg-[#047756]/[0.08] sm:px-3">
    <div className="sale-line-grid items-center">
-    <div className="sale-line-product">
-     <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="sale-line-name min-h-11 min-w-0 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
-      <span className="flex items-center gap-1 text-sm font-semibold"><bdi id={`sale-line-name-${i}`} className="min-w-0 break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
-      <span className="text-xs text-slate-500">{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi>{pack&&` · ${pack.name}`}</span>
-     </LineHeading>
-     <div dir="ltr" className="sale-line-quantity inline-flex items-center justify-self-start rounded-lg border border-slate-200 [grid-column:quantity]">
-      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
-        aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
-        onClick={canDecrease?()=>step(-10000n):removeLine}>
-        {canDecrease?'−':<Trash2 aria-hidden="true" className="h-4 w-4"/>}
-      </button>
-      <input id={`sale-quantity-${i}`} {...selectInputOnFocus} aria-label={`${c('saleQuantity')} · ${r.name}`} className="sale-quantity-input h-10 w-12 min-w-0 rounded text-center text-sm font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-[#047756]" value={r.quantity} onChange={e=>change(r.key,{quantity:e.target.value})} inputMode="decimal" pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" required/>
-      <button type="button" className="h-11 w-9 font-bold text-[#047756]" aria-label={`${lang==='ar'?'زيادة الكمية':'Increase quantity'} · ${r.name}`} disabled={!validQuantity} onClick={()=>step(10000n)}>+</button>
-     </div>
-    </div>
+    <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="sale-line-name min-h-11 min-w-0 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
+     <span className="flex items-center gap-1 text-sm font-semibold"><bdi id={`sale-line-name-${i}`} className="min-w-0 break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
+     <span className="text-xs text-slate-500">{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi>{pack&&` · ${pack.name}`}</span>
+    </LineHeading>
     <div className="min-w-0 [grid-column:unit]">
      {r.packs.length ? <select id={`sale-unit-${i}`} aria-labelledby={`sale-unit-heading sale-line-name-${i}`} value={r.packId??''} onChange={e=>change(r.key,{packId:e.target.value||null})}
        className="h-11 w-full max-w-40 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-900">
@@ -252,6 +241,15 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
        value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount}
        onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
        className="sale-number-input sale-discount-input max-w-[72px] [grid-column:discount]"/>}
+    <div dir="ltr" className="sale-line-quantity inline-flex items-center justify-self-start rounded-lg border border-slate-200 [grid-column:quantity]">
+     <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
+       aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}
+       onClick={canDecrease?()=>step(-10000n):removeLine}>
+       {canDecrease?'−':<Trash2 aria-hidden="true" className="h-4 w-4"/>}
+     </button>
+     <input id={`sale-quantity-${i}`} {...selectInputOnFocus} aria-label={`${c('saleQuantity')} · ${r.name}`} className="sale-quantity-input h-10 w-12 min-w-0 rounded text-center text-sm font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-[#047756]" value={r.quantity} onChange={e=>change(r.key,{quantity:e.target.value})} inputMode="decimal" pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" required/>
+     <button type="button" className="h-11 w-9 font-bold text-[#047756]" aria-label={`${lang==='ar'?'زيادة الكمية':'Increase quantity'} · ${r.name}`} disabled={!validQuantity} onClick={()=>step(10000n)}>+</button>
+    </div>
    </div>
    {canEditPrice&&belowMinimum&&<p id={`${priceId}-minimum`} className="text-xs text-red-700">{lang==='ar'?'الحد الأدنى للسعر':'Minimum price'}: <bdi>{formatQuantity(r.catalogueUnitPrice)} {currency}</bdi></p>}
  {exceedsStock(r.productId)&&<p role="alert" className="text-sm text-red-700">
