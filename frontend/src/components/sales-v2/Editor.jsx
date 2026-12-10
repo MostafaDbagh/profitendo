@@ -187,7 +187,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>}
   </div>
   {canEditPrice && rows.some(hasManualPrice) && <p className="text-xs text-slate-600">{lang==='ar'?'إيقاف تعديل الأسعار يعيد أسعار المنتجات المسجّلة لهذه السلة.':'Turning off price editing restores catalogue prices for this basket.'}</p>}
-  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'السلة فارغة':'Basket is empty'}</p></div>}
+  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} className="min-w-0 max-h-[min(32rem,48dvh)] space-y-1 overflow-y-auto">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
  {rows.map((r,i)=>{
   const lineTotal=basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
