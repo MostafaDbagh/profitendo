@@ -1,3 +1,5 @@
+import {discountPayload} from './discount';
+
 // Round gross, discount and tax per line using the sale currency's minor unit.
 export function basketTotal(rows,business) {
   const digits=new Intl.NumberFormat('en',{style:'currency',currency:business.baseCurrency}).resolvedOptions().maximumFractionDigits;
@@ -16,7 +18,8 @@ export function basketTotal(rows,business) {
       const units=fixed(row.quantity)*fixed(factor);
       if(units%10000n)return null;
       const gross=round(units/10000n*fixed(row.unitPrice),10000n*quantum);
-      const discount=row.legacyDiscount!=null?fixed(row.legacyDiscount)/quantum:round(gross*fixed(row.discountPercent),1000000n);
+      const {discount:amount,discountPercent}=discountPayload(row);
+      const discount=amount!=null?fixed(amount)/quantum:round(gross*fixed(discountPercent),1000000n);
       const net=gross-discount;
       if(net<0n)return null;
       total+=net+round(net*fixed(business.countryCode==='SY'?0:business.salesTaxRate??0),1000000n);

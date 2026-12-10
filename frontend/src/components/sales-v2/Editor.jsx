@@ -68,7 +68,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
  const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
  const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
- function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'0',discountReason:''}];});}
+ function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'',discountReason:''}];});}
  function selectProduct(product){
   add(product);
   setBarcode('');
@@ -187,11 +187,11 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    </div> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><LockKeyhole aria-hidden="true" className="h-4 w-4"/>{lang==='ar'?'أسعار ثابتة':'Fixed prices'}</span>}
   </div>
   {canEditPrice && rows.some(hasManualPrice) && <p className="text-xs text-slate-600">{lang==='ar'?'إيقاف تعديل الأسعار يعيد أسعار المنتجات المسجّلة لهذه السلة.':'Turning off price editing restores catalogue prices for this basket.'}</p>}
-  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} data-discount-column={hasDiscountColumn} data-price-editing={canEditPrice} className="sale-basket-lines min-w-0 space-y-1">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
+  <fieldset aria-labelledby="sale-basket-heading" disabled={busy||pending>0} data-discount-column={hasDiscountColumn} className="sale-basket-lines min-w-0 space-y-1">{!rows.length&&<div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-3 text-sm text-slate-500"><ShoppingBasket className="h-6 w-6 shrink-0 text-slate-400" aria-hidden="true"/><p>{lang==='ar'?'لايوجد اصناف':'Basket is empty'}</p></div>}
  {rows.length>0 && <div className="sale-line-grid sticky top-0 z-10 bg-white px-2 py-1 text-xs text-slate-600 sm:px-3">
   <span id="sale-unit-heading" className="[grid-column:unit]">{lang==='ar'?'وحدة القياس':'Unit of measure'}</span>
   {hasDiscountColumn && <span id="sale-discount-heading" className="[grid-column:discount]">{lang==='ar'?'خصم (%)':'Discount (%)'}</span>}
-  {canEditPrice && <span id="sale-price-heading" className="w-full max-w-28 text-center [grid-column:price]">{rows.some(row=>row.packId)?c('salePrice'):lang==='ar'?'سعر الوحدة':'Unit price'}</span>}
+  <span id="sale-price-heading" className="w-full max-w-28 text-center [grid-column:price]">{rows.some(row=>row.packId)?c('salePrice'):lang==='ar'?'سعر الوحدة':'Unit price'}</span>
  </div>}
  {rows.map((r,i)=>{
   const lineTotal=basketTotal([r],context.business);
@@ -221,9 +221,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
    <div className="sale-line-grid items-center">
     <LineHeading {...(hasDetails && {type:'button','aria-expanded':expanded,'aria-controls':`line-details-${i}`,onClick:()=>setExpandedLine(expanded?null:r.key)})} className="sale-line-name min-h-11 min-w-0 rounded-md text-start focus-visible:ring-2 focus-visible:ring-[#047756]">
      <span className="flex items-center gap-1 text-sm font-semibold"><bdi id={`sale-line-name-${i}`} className="min-w-0 break-words">{r.name}</bdi>{hasDetails&&<ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-slate-500"/>}</span>
-     <span className="text-xs text-slate-500">{canEditPrice
-       ? <>{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi></>
-       : <bdi>{r.quantity||'—'} × {pricePattern.test(r.unitPrice)?money.format(Number(r.unitPrice)*Number(pack?.baseQuantity??1)):'—'}</bdi>}{pack&&` · ${pack.name}`}</span>
+     <span className="text-xs text-slate-500">{lang==='ar'?'الإجمالي':'Total'} <bdi>{formattedLineTotal}</bdi>{pack&&` · ${pack.name}`}</span>
     </LineHeading>
     <div className="min-w-0 [grid-column:unit]">
      {r.packs.length ? <select id={`sale-unit-${i}`} aria-labelledby={`sale-unit-heading sale-line-name-${i}`} value={r.packId??''} onChange={e=>change(r.key,{packId:e.target.value||null})}
@@ -233,16 +231,16 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
      </select> : <span className="flex h-11 items-center text-sm font-semibold text-slate-900">{unitLabel(r.unit,c)}</span>}
     </div>
     {showDiscount && <input id={`sale-discount-${i}`} aria-labelledby={`sale-discount-heading sale-line-name-${i}`} title={automaticRate!=null?(lang==='ar'?'خصم تلقائي':'Automatic discount'):undefined} dir="ltr" inputMode="decimal" pattern="(0|[1-9][0-9]?)(\.[0-9]{1,4})?|100(\.0{1,4})?"
-       value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount} required
+       value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount}
        onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:e.target.value})}
-       className="sale-number-input max-h-[32px] max-w-[72px] [grid-column:discount]"/>}
+       className="sale-number-input sale-discount-input max-w-[72px] [grid-column:discount]"/>}
     {canEditPrice ? <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
        className="sale-number-input max-w-28 [grid-column:price]"
        value={r.unitPrice} onChange={e=>changePrice(e.target.value)}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
-    : <bdi className="min-w-0 break-words [grid-column:price] text-sm font-bold tabular-nums">{formattedLineTotal}</bdi>}
+    : <bdi className="w-full min-w-0 max-w-28 break-words text-center [grid-column:price] text-sm font-bold tabular-nums">{pricePattern.test(r.unitPrice)?money.format(r.unitPrice):'—'}</bdi>}
     <div dir="ltr" className="sale-line-quantity inline-flex items-center justify-self-start rounded-lg border border-slate-200 [grid-column:quantity]">
      <button type="button" className="inline-flex h-11 w-9 items-center justify-center font-bold text-[#047756] disabled:text-slate-400"
        aria-label={canDecrease?`${lang==='ar'?'تقليل الكمية':'Decrease quantity'} · ${r.name}`:removeLabel}

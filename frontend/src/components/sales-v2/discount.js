@@ -23,5 +23,5 @@ export function percentageRow(row) {
   return {...row,discountPercent:`${rate/10000n}.${String(rate%10000n).padStart(4,'0')}`,legacyDiscount:row.discount??'0'};
 }
 export function discountPayload(row) {
-  return row.legacyDiscount!=null?{discount:row.legacyDiscount}:{discountPercent:row.discountPercent};
+  return row.legacyDiscount!=null?{discount:row.legacyDiscount}:{discountPercent:row.discountPercent || '0'};
 }

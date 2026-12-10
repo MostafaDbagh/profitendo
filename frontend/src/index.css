@@ -209,20 +209,17 @@ button[data-action="cancel"]:focus-visible {
 }
 .sale-line-grid {
     display: grid;
-    grid-template-columns: [unit price] minmax(0, 1fr) [discount quantity] minmax(0, 1fr);
+    grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1fr);
     gap: 0.5rem;
 }
 .sale-line-name {
     grid-column: 1 / -1;
 }
 @container (width < 35rem) {
-    .sale-basket-lines[data-price-editing="true"] .sale-line-grid {
-        grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1fr);
-    }
-    .sale-basket-lines[data-price-editing="true"][data-discount-column="true"] .sale-line-grid {
+    .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
         grid-template-columns: [unit] minmax(0, 1fr) [discount] minmax(0, .8fr) [price] minmax(0, 1.2fr);
     }
-    .sale-basket-lines[data-price-editing="true"] .sale-line-quantity {
+    .sale-basket-lines .sale-line-quantity {
         grid-column: 1 / -1;
         justify-self: end;
     }
@@ -241,7 +238,7 @@ button[data-action="cancel"]:focus-visible {
 }
 
 .sale-number-input {
-    @apply h-11 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-center text-sm font-semibold tabular-nums text-slate-900 shadow-sm;
+    @apply h-[32px] w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-center text-sm font-semibold tabular-nums text-slate-900 shadow-sm;
 }
 .sale-number-input:hover:not(:read-only) {
     @apply border-slate-400;
@@ -255,4 +252,14 @@ button[data-action="cancel"]:focus-visible {
 .sale-number-input[aria-invalid="true"],
 .sale-number-input:user-invalid {
     @apply border-red-600;
+}
+
+.sale-discount-input {
+    @apply border-0 shadow-none;
+}
+.sale-discount-input:focus-visible {
+    @apply bg-slate-100 shadow-none ring-0 ring-offset-0;
+}
+.sale-discount-input:user-invalid {
+    @apply text-red-700;
 }
