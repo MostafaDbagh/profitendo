@@ -212,25 +212,29 @@ button[data-action="cancel"]:focus-visible {
     grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1fr);
     gap: 0.5rem;
 }
-.sale-line-name {
+.sale-line-product {
     grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
 }
 @container (width < 35rem) {
     .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
-        grid-template-columns: [unit] minmax(0, 1fr) [discount] minmax(0, .8fr) [price] minmax(0, 1.2fr);
-    }
-    .sale-basket-lines .sale-line-quantity {
-        grid-column: 1 / -1;
-        justify-self: end;
+        grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1.2fr) [discount] minmax(0, .8fr);
     }
 }
 @container (min-width: 35rem) {
     .sale-line-grid {
         /* Reserve the stepper width in the heading as well as each item. */
-        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr) [quantity] 7.625rem;
+        grid-template-columns: [name] minmax(0, 2fr) [quantity] 7.625rem [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr);
     }
     .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
-        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [discount] 5rem [price] minmax(0, 1.25fr) [quantity] 7.625rem;
+        grid-template-columns: [name] minmax(0, 2fr) [quantity] 7.625rem [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr) [discount] 5rem;
+    }
+    .sale-line-product {
+        display: contents;
     }
     .sale-line-name {
         grid-column: name;
