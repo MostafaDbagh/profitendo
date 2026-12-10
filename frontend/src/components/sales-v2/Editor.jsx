@@ -14,7 +14,7 @@ import CopyableCode from '@/components/CopyableCode';
 import { percentageRow, discountPayload, priceDiscountPercent, pricePattern } from './discount';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { unitLabel } from '../catalogue-v2/units';
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useLayoutEffect,useRef,useState } from 'react';
 import { Field } from '../auth-v2/Fields';
 import { Feedback,buttonClass,primaryClass } from '../business-v2/UI';
 
@@ -68,11 +68,40 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
  const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
  const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
- function add(p){setError('');setRows(old=>{const same=old.find(r=>r.productId===p.id&&!r.packId);if(same){if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){setError('VALIDATION_ERROR');return old;}return old.map(r=>r.key===same.key?{...r,quantity:formatQuantity(plusOne(r.quantity)),legacyDiscount:undefined}:r);}return [...old,{key:crypto.randomUUID(),productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'',discountReason:''}];});}
+ const firstPriceInput=useRef(null);
+ const [addedProduct,setAddedProduct]=useState(null);
+ useLayoutEffect(()=>{
+  if(!addedProduct || pending)return;
+  const input=firstPriceInput.current;
+  if(input && enteredRows[0]?.productId===addedProduct.id){
+   input.focus();
+   input.select();
+  }
+  setAddedProduct(null);
+ },[addedProduct,pending,enteredRows]);
+
+ function add(p){
+  setError('');
+  setAddedProduct({id:p.id});
+  const newKey=crypto.randomUUID();
+  setRows(old=>{
+   const same=old.find(row=>row.productId===p.id&&!row.packId);
+   if(same){
+    if(!/^(0|[1-9]\d{0,12})(\.\d{1,4})?$/.test(same.quantity)){
+     setError('VALIDATION_ERROR');
+     setAddedProduct(null);
+     return old;
+    }
+    const updated={...same,quantity:formatQuantity(plusOne(same.quantity)),legacyDiscount:undefined};
+    return [updated,...old.filter(row=>row.key!==same.key)];
+   }
+   return [{key:newKey,productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'1',packId:null,packs:p.packs,unitPrice:p.sellingPrice,available:p.available,discountPercent:'',discountReason:''},...old];
+  });
+ }
  function selectProduct(product){
   add(product);
   setBarcode('');
-  scanner.current?.focus();
+  if(!canEditPrice)scanner.current?.focus();
  }
  function scan(e){
   e.preventDefault();
@@ -230,7 +259,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
        {r.packs.map(option=><option key={option.id} value={option.id} disabled={unitTaken(option.id)}>{option.name}</option>)}
      </select> : <span className="flex h-11 items-center text-sm font-semibold text-slate-900">{unitLabel(r.unit,c)}</span>}
     </div>
-    {canEditPrice ? <input id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
+    {canEditPrice ? <input ref={i===0?firstPriceInput:null} id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={!pricePattern.test(r.unitPrice)||belowMinimum} aria-describedby={belowMinimum?`${priceId}-minimum`:undefined}
        className="sale-number-input max-w-28 [grid-column:price]"

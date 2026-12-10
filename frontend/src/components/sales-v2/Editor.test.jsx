@@ -52,6 +52,31 @@ for(const lang of ['en','ar'])test(`scan, stock limit and failed save preserve s
  const writes=api.mock.calls.filter(([,options])=>options?.method);expect(writes).toHaveLength(1);expect(writes[0][1].body.lines[0].quantity).toBe('2');
 });
 
+test('moves each scanned product to the top and selects its editable price',async()=>{
+ await render('ar');
+ const barcode=host.querySelector('#pos-barcode');
+ async function scan(item){
+  api.mockResolvedValueOnce({items:[item]});
+  await act(async()=>{
+   fill(barcode,item.sku);
+   barcode.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  });
+ }
+ await scan(product);
+ act(()=>host.querySelector('#sale-price-editing').click());
+ const lipstick={...product,id:'lipstick',sku:'002',name:'حمرة صيني',sellingPrice:'1000'};
+ for(const item of [lipstick,product]){
+  await scan(item);
+  expect(host.querySelector('#sale-line-name-0').textContent).toBe(item.name);
+  const price=host.querySelector('#sale-price-0');
+  expect(document.activeElement).toBe(price);
+  expect([price.selectionStart,price.selectionEnd]).toEqual([0,item.sellingPrice.length]);
+ }
+ expect(host.querySelector('#sale-quantity-0').value).toBe('2');
+ expect(host.querySelector('#sale-line-name-1').textContent).toBe(lipstick.name);
+ expect(host.querySelector('#sale-quantity-2')).toBeNull();
+});
+
 test('decreasing the cart quantity from two to one replaces minus with an enabled remove button',async()=>{
  await render('en');
  const barcode=host.querySelector('#pos-barcode');
