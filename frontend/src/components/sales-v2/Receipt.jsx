@@ -8,7 +8,7 @@ export function money(value,doc,lang){return currencyFormatter(lang==='ar'?'ar':
 export default function Receipt({doc,c,lang,renderLineDetails,onEditInvoiceDate}) {
  const ar=lang==='ar',amount=v=>money(v,doc,lang);
  const customerName=doc.customerName?.trim();
- const date=doc.completedAt||doc.createdAt;
+ const date=doc.invoiceDate||doc.completedAt||doc.createdAt;
  const invoiceStatus=doc.invoiceStatus||doc.status;
  const totals=[['saleSubtotal',doc.subtotal]];
  if(Number(doc.discount)>0)totals.push(['saleDiscount',doc.discount]);
