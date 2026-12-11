@@ -1,3 +1,4 @@
+import { updateSixDigitCode } from '../lib/updateSixDigitCode';
 import { useState } from "react";
 import { Lock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -39,8 +40,9 @@ export default function PinGate({ onSuccess, testid = "pin-gate" }) {
             inputMode="numeric"
             required minLength={6} maxLength={6} pattern="[0-9]{6}"
             autoComplete="off"
+            disabled={loading}
             value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => updateSixDigitCode(e.currentTarget, e.target.value.replace(/\D/g, ""), setPin)}
             placeholder={t("pinEnter")}
             className="w-full px-4 py-3 rounded-lg border border-slate-200 text-center text-lg tracking-widest tabular focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
             dir="ltr"

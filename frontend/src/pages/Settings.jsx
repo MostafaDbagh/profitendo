@@ -1,3 +1,4 @@
+import { updateSixDigitCode } from '../lib/updateSixDigitCode';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -170,8 +171,9 @@ export default function Settings() {
               autoComplete="off"
               minLength={6}
               maxLength={6}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              disabled={savingPin}
+            value={pin}
+              onChange={(e) => updateSixDigitCode(e.currentTarget, e.target.value.replace(/\D/g, ""), setPin)}
               placeholder={t("pinEnter")}
               className={`${inputCls} tabular`}
               dir="ltr"

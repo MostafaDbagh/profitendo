@@ -1,3 +1,4 @@
+import { updateSixDigitCode } from '../../lib/updateSixDigitCode';
 import RequiredMark from '../RequiredMark';
 import { useState } from 'react';
 
@@ -25,14 +26,14 @@ export default function OwnerPinField({ id, label, hint, value, onChange, disabl
             value={value}
             onChange={event => {
               const input = event.currentTarget;
-              onChange(input.value.replace(/[^0-9]/g, ''));
+              updateSixDigitCode(input, input.value.replace(/[^0-9]/g, ''), onChange);
               setCursor(input.selectionStart ?? input.value.length);
             }}
             onPaste={event => {
               const digits = event.clipboardData.getData('text').replace(/[^0-9]/g, '').slice(0, 6);
               event.preventDefault();
               if (!digits) return;
-              onChange(digits);
+              updateSixDigitCode(event.currentTarget, digits, onChange);
               setCursor(digits.length);
             }}
             onSelect={event => setCursor(event.currentTarget.selectionStart ?? value.length)}
