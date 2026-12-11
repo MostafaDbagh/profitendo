@@ -1,10 +1,11 @@
 import {Fragment} from 'react';
+import {Pencil} from 'lucide-react';
 import TableStatus from '../page-layout/TableStatus';
 import { saleStaff } from './saleStaff';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
 export function money(value,doc,lang){return currencyFormatter(lang==='ar'?'ar':'en',{style:'currency',currency:doc.currency,minimumFractionDigits:doc.currencyDigits,maximumFractionDigits:doc.currencyDigits}).format(value);}
-export default function Receipt({doc,c,lang,renderLineDetails}) {
+export default function Receipt({doc,c,lang,renderLineDetails,onEditInvoiceDate}) {
  const ar=lang==='ar',amount=v=>money(v,doc,lang);
  const customerName=doc.customerName?.trim();
  const date=doc.completedAt||doc.createdAt;
@@ -26,7 +27,9 @@ export default function Receipt({doc,c,lang,renderLineDetails}) {
    {customerName&&<div className="flex items-baseline gap-2"><dt className="text-slate-500">{ar?'اسم العميل':'Customer name'}</dt><dd className="font-medium text-end"><bdi>{customerName}</bdi></dd></div>}
    <div className="flex items-baseline gap-2"><dt className="text-slate-500">{saleStaff(doc,c).label}</dt><dd className="text-end"><bdi className="font-semibold text-emerald-700">{saleStaff(doc,c).name}</bdi></dd></div>
    {date&&<div className="basis-full flex flex-wrap items-baseline gap-2"><dt className="text-slate-500">{ar?'تاريخ الفاتورة':'Invoice date'}</dt>
-    <dd><bdi><time dateTime={date}>{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi></dd>
+    <dd className="flex items-center gap-2"><bdi><time dateTime={date}>{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi>
+     {onEditInvoiceDate&&<button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600" aria-label={ar?'تعديل تاريخ الفاتورة':'Edit invoice date'} onClick={onEditInvoiceDate}><Pencil aria-hidden="true" className="h-4 w-4"/></button>}
+    </dd>
    </div>}
   </dl>
   <table className="w-full table-fixed text-start text-xs sm:text-sm">

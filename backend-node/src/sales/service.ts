@@ -154,6 +154,12 @@ export class SalesService{
   await tx.sale.update({where:{id},data:{...pricing,...await customerFields(tx,bid,{...input,customerId:input.customerId===undefined?doc.customerId:input.customerId}),notes:input.notes,pricedBy:ctx.user.id,pricedName:ctx.user.name,revision:{increment:1}}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.repriced',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  });}
+ async updateInvoiceDate(ctx:AuthContext,bid:string,id:string,revision:number,invoiceDate:Date){return this.auth.transaction(async tx=>{
+  const {doc,access}=await this.document(tx,ctx,bid,id,true);this.edit(doc,access,revision);
+  const updated=await tx.sale.update({where:{id},data:{invoiceDate,revision:{increment:1}},include});
+  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.invoice_date_changed',targetId:id,changes:{invoiceDate:invoiceDate.toISOString()}}});
+  return present(updated,access);
+ });}
  async closeDraft(ctx:AuthContext,bid:string,id:string,revision:number,status:'CANCELLED'|'DELETED'){
   return this.auth.transaction(async tx=>{
    const {doc,access}=await this.document(tx,ctx,bid,id,true);

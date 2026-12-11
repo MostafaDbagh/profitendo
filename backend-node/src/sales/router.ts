@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AuthService } from '../auth/service.js';
 import { authHttp } from '../auth/http.js';
 import { ApiError, validateBody } from '../errors.js';
-import { saleSchema,salePatch,cancelSchema,checkoutSchema } from './contracts.js';
+import { saleSchema,salePatch,cancelSchema,checkoutSchema,invoiceDateSchema } from './contracts.js';
 import { SalesService } from './service.js';
 export function salesRouter(auth:AuthService){
  const router=Router({mergeParams:true}),service=new SalesService(auth),{ctx,origin,attach,full,csrf}=authHttp(auth);
@@ -27,6 +27,7 @@ export function salesRouter(auth:AuthService){
  router.get('/:id',async(req,res)=>res.json(await service.read(ctx(res),bid(req),id(req))));
  router.post('/',validateBody(saleSchema),async(req,res)=>res.status(201).json(await service.create(ctx(res),bid(req),req.body)));
  router.patch('/:id',validateBody(salePatch),async(req,res)=>res.json(await service.update(ctx(res),bid(req),id(req),req.body)));
+ router.patch('/:id/invoice-date',validateBody(invoiceDateSchema),async(req,res)=>res.json(await service.updateInvoiceDate(ctx(res),bid(req),id(req),req.body.revision,new Date(req.body.invoiceDate))));
  router.post('/:id/cancel',validateBody(cancelSchema),async(req,res)=>res.json(await service.closeDraft(ctx(res),bid(req),id(req),req.body.revision,'CANCELLED')));
  router.post('/:id/delete',validateBody(cancelSchema),async(req,res)=>res.json(await service.closeDraft(ctx(res),bid(req),id(req),req.body.revision,'DELETED')));
  router.post('/:id/checkout',validateBody(checkoutSchema),async(req,res)=>res.json(await service.checkout(ctx(res),bid(req),id(req),req.body)));

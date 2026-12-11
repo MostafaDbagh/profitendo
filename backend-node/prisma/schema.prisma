@@ -740,6 +740,7 @@ model Sale {
   completedName String? @map("completed_name")
   completedRole String? @map("completed_role")
   completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  invoiceDate DateTime? @map("invoice_date") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   location Location @relation(fields:[businessId,locationId],references:[businessId,id],onDelete:Restrict)

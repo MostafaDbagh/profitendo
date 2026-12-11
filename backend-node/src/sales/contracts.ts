@@ -8,6 +8,7 @@ export const saleSchema=z.object({clientKey:z.uuid(),locationId:z.uuid(),...cont
 export const salePatch=z.object({revision:z.number().int().nonnegative(),...content}).strict();
 export const cancelSchema=z.object({revision:z.number().int().nonnegative(),confirm:z.literal(true)}).strict();
 export const checkoutSchema=z.object({clientKey:z.uuid(),revision:z.number().int().nonnegative(),expectedTotal:decimal,customerDetails:customerDetails.optional(),confirm:z.literal(true),payment:z.object({method:z.enum(['CASH','CARD','TRANSFER']),received:decimal,reference:z.string().trim().max(150).default('')}).strict()}).strict();
+export const invoiceDateSchema=z.object({revision:z.number().int().nonnegative(),invoiceDate:z.iso.datetime({offset:true})}).strict();
 export type SaleInput=z.infer<typeof saleSchema>;
 export type SalePatch=z.infer<typeof salePatch>;
 export type Checkout=z.infer<typeof checkoutSchema>;
