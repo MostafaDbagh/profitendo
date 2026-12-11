@@ -135,7 +135,7 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  {!invalidRange&&!resource.data&&!resource.error&&<LoadingState>{c('loading')}</LoadingState>}
  <CustomizableTable tableName="sales" actionKey="newSale" {...{context,api,lang}} reload={reload} showRows={!!resource.data} tools={false}
    c={c} headers={['reference','saleDate','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions']} empty={!resource.data?.items.length}>{resource.data?.items.map(row=>{
-    const timestamp=row.completedAt||row.createdAt;
+    const timestamp=row.invoiceDate||row.completedAt||row.createdAt;
     const invoiceStatus=row.invoiceStatus||row.status;
     return <tr key={row.id}><td className="px-5 py-4"><bdi>{row.reference}</bdi></td>
    <td className="px-5 py-4 whitespace-nowrap tabular-nums">{timestamp?<time dateTime={timestamp} dir="ltr">{calendar.format(new Date(timestamp))}</time>:'—'}</td><td className="px-5 py-4">{row.locationName}</td><td className="px-5 py-4"><bdi>{row.customerName?.trim() || '—'}</bdi></td><td className="px-5 py-4"><bdi className="font-semibold text-emerald-700">{saleStaff(row,c).name}</bdi></td><td className="px-5 py-4"><TableStatus status={invoiceStatus}>{c(invoiceStatus)}</TableStatus></td><td className="px-5 py-4 whitespace-nowrap">{money(row.total,row,lang)}</td><td className="px-5 py-4"><div className="flex items-center gap-2 whitespace-nowrap">

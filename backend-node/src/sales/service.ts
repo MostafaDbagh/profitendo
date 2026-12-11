@@ -116,7 +116,7 @@ export class SalesService{
     // Use the same invoice date as the receipt: completion time when paid, creation time otherwise.
     where.OR=[{completedAt:range},{completedAt:null,createdAt:range}];
    }
-   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true}});
+   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true,invoiceDate:true}});
    const items=rows.map(({actorId,returnState,...row})=>({...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
    const totals=await tx.sale.groupBy({
     by:['currency'],where:{AND:[where,{status:'COMPLETED'}]},orderBy:{currency:'asc'},
