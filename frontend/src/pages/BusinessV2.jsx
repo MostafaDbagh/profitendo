@@ -51,7 +51,7 @@ const Team = deferredScreen(() => import('../components/business-v2/Team'));
 const Dashboard = deferredScreen(() => import('../components/business-v2/Dashboard'));
 
 const sections = [ ['dashboard',null,BarChart3], ['guidance',null,BookOpen], ['reports','reports.view',BarChart3], ['catalogue','catalogue.view',Package], ['sales','sales.view',ShoppingCart], ['customers','customers.view',Users], ['purchases','purchasing.view',ShoppingBag], ['inventory','inventory.view',Boxes], ['returns','returns.view',RotateCcw], ['expenses','payments.view',Receipt], ['payments','payments.view',Wallet], ['counts','counts.view',ClipboardCheck], ['damage','damage.view',Package], ['transfers','transfers.view',ArrowLeftRight], ['suppliers','suppliers.view',Users], ['partners','business.edit',Handshake], ['accounts','business.edit',BookOpen], ['locations','locations.view',Building2], ['billing','billing.manage',ShieldCheck], ['team','team.view',Users], ['roles','roles.view',ShieldCheck], ['audit','audit.view',History], ['contactSupport',null,Headset], ['security',null,ShieldCheck], ['settings','business.view',SettingsIcon] ];
-function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, locationId, businessControls }) {
+function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, locationId, businessControls, desktopHeader }) {
   const { data: loadedContext, error, reload } = useResource(api, `/businesses/${businessId}`);
   const locationsPath = loadedContext?.permissions['locations.view'] ? `/businesses/${businessId}/locations?state=all` : null;
   const locations = useLocationOptions(api, locationsPath);
@@ -96,9 +96,10 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
   const {contentRef,requestScroll}=useTabScroll(section);
   const businessName = loadedContext?.business.name;
   useEffect(() => { if (businessName) onName(businessName); }, [businessName, onName]);
-  if (!context) return <div className="grid flex-1 place-items-center overflow-y-auto p-5"><Feedback workspace error={error} c={c} retry={reload} />{!error && <WorkspaceLoader label={c('loading')} />}</div>;
+  if (!context) return <>{desktopHeader}<div className="grid flex-1 place-items-center overflow-y-auto p-5"><Feedback workspace error={error} c={c} retry={reload} />{!error && <WorkspaceLoader label={c('loading')} />}</div></>;
   if (context.business.initialSetupPending && context.role === 'OWNER' && context.permissions['business.edit']) {
     return <DraftScope.Provider value={{...context, lang}}>
+      {desktopHeader}
       <PageContainer dir={lang === 'ar' ? 'rtl' : 'ltr'} className="!max-w-xl lg:min-h-0 lg:overflow-y-auto">
         <div className="mb-6 flex items-center justify-center gap-3 text-xl font-bold">
           <span className="rounded-xl bg-emerald-600 p-2.5 text-white"><TrendingUp className="h-6 w-6" aria-hidden="true" /></span>
@@ -146,10 +147,11 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
         if(open)api.feedback?.dismiss();
         setMenuOpen(open);
       }}>
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-3 py-1.5 lg:hidden">
+        <header className="sticky top-0 z-30 grid grid-cols-[44px_minmax(0,1fr)_44px] items-center border-b border-slate-200 bg-white px-3 py-1.5 lg:hidden">
           <Dialog.Trigger asChild>
             <button type="button" className={iconButton} aria-label={menuLabel}><Menu className="h-5 w-5" aria-hidden="true" /></button>
           </Dialog.Trigger>
+          <div className="justify-self-center"><Brand /></div>
           <button type="button" disabled={loggingOut} onClick={logout} className={iconButton} aria-label={c('logout')}>
             <LogOut className="h-5 w-5 rtl:rotate-180" aria-hidden="true" />
           </button>
@@ -159,8 +161,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
           <Dialog.Content dir={direction} aria-describedby={undefined}
             className={`fixed inset-y-0 start-0 z-50 flex w-[min(82vw,20rem)] flex-col bg-white shadow-xl lg:hidden motion-safe:animate-in ${ar ? 'motion-safe:slide-in-from-right' : 'motion-safe:slide-in-from-left'}`}>
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-2">
-              <Dialog.Title className="sr-only">{menuLabel}</Dialog.Title>
-              <Brand />
+              <Dialog.Title className="font-bold text-emerald-800">ProfitLens <span className="sr-only">{menuLabel}</span></Dialog.Title>
               <Dialog.Close asChild><button type="button" className={iconButton} aria-label={ar ? 'إغلاق القائمة' : 'Close menu'}><X className="h-5 w-5" aria-hidden="true" /></button></Dialog.Close>
             </div>
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">{businessControls('mobile')}</div>
@@ -170,15 +171,18 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
         </Dialog.Portal>
       </Dialog.Root>
       {logoutError && <div className="px-3 lg:hidden"><Feedback error={logoutError} c={c} /></div>}
-      <aside className="hidden w-64 shrink-0 flex-col border-e border-slate-200 bg-white lg:flex xl:w-72">
-        <div className="shrink-0 border-b border-slate-200 px-4 py-3 xl:px-6"><Brand /></div>
-        <nav aria-label={menuLabel} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable] xl:p-6">
+      <aside className="hidden w-64 shrink-0 flex-col gap-8 overflow-y-auto overscroll-contain border-e border-slate-200 bg-white p-4 lg:flex xl:w-72 xl:p-6">
+        <Brand />
+        <nav aria-label={menuLabel} className="flex flex-col gap-2">
           {items}{logoutButton}<Feedback error={logoutError} c={c} />
         </nav>
       </aside>
+      <div className="min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+        {desktopHeader}
     <PageContainer ref={contentRef} tabIndex={-1} className="flex-1 outline-none lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"><PageLayout as="div"><SubscriptionNotice {...{context,api,lang}} section={current} onSection={setSection}/>{initialAction==='setup'&&<button type="button" className={buttonClass} onClick={()=>setSection('guidance')}>{lang==='ar'?'العودة إلى خطوات البداية':'Back to setup steps'}</button>}{pinLocked && ['payments','expenses','partners','accounts'].includes(current)
       ? <OwnerPinUnlock {...{context,api,c,lang}} onPinStatus={setPinStatus} />
       : <Component onLocationsChanged={refreshShops} pinLocked={pinLocked} onPinStatus={setPinStatus} visibleTabs={visible.map(([key])=>key)} onSection={setSection} mode={current} initialAction={initialAction} key={`${current}-${['sales','inventory'].includes(current)?activeLocation?.id??'':''}-${context.business.revision}-${initialAction ?? ''}`} {...{ context, api, c, lang, reload, onName }} />}{current==='settings'&&<TabPreferences {...{context,api,c,lang,hiddenTabs,tabOrder,ownerAsCashier}} availableTabs={availableTabs.filter(([key])=>!['guidance','contactSupport'].includes(key))} onTabsSaved={setSavedPreferences}/>}</PageLayout></PageContainer>
+      </div>
   </div></UpgradeContext.Provider></DraftScope.Provider>;
 }
 export default function BusinessV2() {
@@ -226,20 +230,21 @@ export default function BusinessV2() {
         </label>}
         {businesses?.length===0&&<Link className={buttonClass} to="/business-v2?tab=security">{c('security')}</Link>}
   </>;
-  return <div className={`flex min-h-dvh flex-col text-slate-900 ${params.get('tab')==='billing'?'bg-white':'bg-slate-50'} ${hasBusiness ? 'lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden print:!block print:!h-auto print:!overflow-visible' : ''}`}>
-    <Seo title={`${c('title')} | ProfitLens`} path="/business-v2" noindex />
-    <header dir="ltr" className={`items-center justify-between gap-3 shrink-0 border-b border-slate-200 bg-white px-4 py-3 lg:px-8 ${hasBusiness ? 'hidden lg:flex' : 'flex'}`}>
+  const desktopHeader = <header dir="ltr" className={`items-center justify-between gap-3 shrink-0 border-b border-slate-200 bg-white px-4 py-3 lg:px-8 ${hasBusiness ? 'hidden lg:flex' : 'flex'}`}>
       <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
         {businessControls('desktop')}
       </div>
       {!hasBusiness && <Brand />}
-    </header>
+    </header>;
+  return <div className={`flex min-h-dvh flex-col text-slate-900 ${params.get('tab')==='billing'?'bg-white':'bg-slate-50'} ${hasBusiness ? 'lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden print:!block print:!h-auto print:!overflow-visible' : ''}`}>
+    <Seo title={`${c('title')} | ProfitLens`} path="/business-v2" noindex />
+    {!hasBusiness && desktopHeader}
     <h1 className="sr-only">{c('title')}</h1>
     <RequestStatus {...{api,lang}} businessId={selected}/>
     {error && <main className="grid flex-1 place-items-center p-5"><Feedback workspace error={error} c={c} retry={() => setVersion(v => v + 1)} /></main>}
     {!businesses && !error && <WorkspaceLoader label={c('loading')} />}
     {businesses?.length === 0 && params.get('tab')==='security'&&<PageContainer><Security {...{api,lang}}/></PageContainer>}
     {businesses?.length === 0 && params.get('tab')!=='security' && <div className="px-4 md:px-8 space-y-4"><p className="text-sm text-slate-500">{c('noBusiness')}</p><Link className={buttonClass} to="/billing-v2">{lang==='ar'?'الفوترة وإلغاء الاشتراك':'Billing and cancellation'}</Link><Link className={`${buttonClass} ms-2`} to="/contact">{lang==='ar'?'تواصل معنا':'Contact Us'}</Link></div>}
-    {hasBusiness && <WorkspaceErrorBoundary key={selected} lang={lang}><DraftNotifications><BusinessWorkspace key={selected} businessId={selected} {...{ api, c, lang, businessControls }} locationId={locationIds[selected]} onLocations={setHeaderLocations} onName={onName} /></DraftNotifications></WorkspaceErrorBoundary>}
+    {hasBusiness && <WorkspaceErrorBoundary key={selected} lang={lang}><DraftNotifications><BusinessWorkspace key={selected} businessId={selected} {...{ api, c, lang, businessControls, desktopHeader }} locationId={locationIds[selected]} onLocations={setHeaderLocations} onName={onName} /></DraftNotifications></WorkspaceErrorBoundary>}
   </div>;
 }
