@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -15,7 +16,7 @@ try {
  await page.goto(origin+'/business-v2?tab=sales');await page.getByRole('button',{name:'Open invoice',exact:true}).first().click();await page.getByTestId('sale-receipt').waitFor();
 
  for(const lang of ['en','ar']){
-  if(lang==='ar')await page.getByRole('button',{name:'العربية',exact:true}).click();
+  if(lang==='ar')await chooseDisplayLanguage(page,'ar');
   for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:1100});await page.getByTestId('sale-receipt').evaluate(el=>el.scrollIntoView({block:'start'}));assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:`../tmp/tab-order-design/receipt-refined-${lang}-${width}.png`});}
  }
  const popupPromise=page.waitForEvent('popup');await page.locator('a[href$="/receipt"]').click();const popup=await popupPromise;await popup.getByTestId('sale-receipt').waitFor();await popup.emulateMedia({media:'print'});assert(await popup.getByTestId('sale-receipt').isVisible());await popup.close();

@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium } from 'playwright';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
@@ -41,7 +42,7 @@ try{
   for(const lang of ['en','ar'] as const)for(const width of [320,390,768,1024,1440]){
    await admin.page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);await admin.page.goto(settings.appOrigin+'/platform-v2');await admin.page.setViewportSize({width,height:1000});await admin.page.getByRole('navigation').waitFor();
    for(let i=0;i<labels[lang].length;i++){await button(admin.page,labels[lang][i]!).click();await admin.page.locator('main table').waitFor();await admin.page.evaluate(()=>document.fonts.ready);assert(await admin.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await admin.page.screenshot({path:`${artifacts}/after-${lang}-${width}-${i}.png`,fullPage:true});}
-   await guest.setViewportSize({width,height:1000});if((await guest.evaluate(()=>document.documentElement.dir))!==(lang==='ar'?'rtl':'ltr'))await button(guest,lang==='ar'?'العربية':'English').click();await guest.screenshot({path:`${artifacts}/contact-${lang}-${width}.png`,fullPage:true});assert(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await guest.setViewportSize({width,height:1000});if((await guest.evaluate(()=>document.documentElement.dir))!==(lang==='ar'?'rtl':'ltr'))await chooseDisplayLanguage(guest,lang);await guest.screenshot({path:`${artifacts}/contact-${lang}-${width}.png`,fullPage:true});assert(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   console.log('PASS: paid approval reject/resubmit/approve, payment disabled until configured, signed and public contact tracking, admin reply/resolve, and AR/EN layouts at five widths.');
 

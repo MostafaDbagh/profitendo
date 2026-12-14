@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import {fork,type ChildProcess} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -71,7 +72,7 @@ if(process.env.RECOVERY_CHILD==='true'){
    assert.equal(await db.product.count({where:{businessId:bid}}),0);await shot(`dismiss-${lang}-${width}`);await start();
    const retry=page.getByRole('button',{name:lang==='ar'?'إعادة المحاولة':'Try again',exact:true});if(await retry.count()){await retry.click();await page.getByRole('table').waitFor();}
    const nextLang=lang==='en'&&width===1440?'ar':lang==='ar'&&width===1440?'en':lang;
-   if(nextLang!==lang)await page.getByRole('button',{name:nextLang==='ar'?'العربية':'English',exact:true}).click();
+   if(nextLang!==lang)await chooseDisplayLanguage(page,nextLang);
    await page.getByRole('button',{name:nextLang==='ar'?'استيراد Excel / CSV':'Import Excel / CSV',exact:true}).click();await page.locator('#product-import-file').setInputFiles({name:'recovery.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await wb.xlsx.writeBuffer())});await page.getByRole('button',{name:nextLang==='ar'?'معاينة الاستيراد':'Preview import',exact:true}).click();await page.getByRole('button',{name:nextLang==='ar'?'تأكيد الاستيراد':'Confirm import',exact:true}).waitFor();
   }
   console.log('PASS: offline import cancellation and Escape, focus trap/return, AR/EN mobile/desktop; no product writes');

@@ -34,3 +34,6 @@ export const billingCopy = {
   },
 };
 export const planName = (plan, lang) => lang === 'ar' ? plan.nameAr : plan.name;
+
+Object.assign(billingCopy.en,{planTier:'Plan tier',planCustom:'Custom or trial',STARTER:'Starter',GROWTH:'Growth',PRO:'Pro'});
+Object.assign(billingCopy.ar,{planTier:'فئة الخطة',planCustom:'خطة مخصصة أو تجريبية',STARTER:'البداية',GROWTH:'النمو',PRO:'الاحترافية'});

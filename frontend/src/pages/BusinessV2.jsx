@@ -1,6 +1,7 @@
 import useLocationOptions from '../components/business-v2/useLocationOptions';
 import {deferredScreen} from '../components/DeferredScreen';
 import Brand from "../components/Brand";
+import LanguageSelect from '../components/LanguageSelect';
 import Customers from '../components/loyalty/Customers';
 import {PageContainer, PageLayout} from '../components/page-layout/PageLayout';
 import WorkspaceLoader from '../components/business-v2/WorkspaceLoader';
@@ -27,7 +28,7 @@ import Suppliers from '../components/operations-v2/Suppliers';
 import Purchases from '../components/operations-v2/Purchases';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Settings as SettingsIcon, Package, ShoppingBag, Boxes, Receipt, Building2, Users, ShieldCheck, LogOut, History, ArrowLeftRight, ShoppingCart, RotateCcw, ClipboardCheck, Wallet, BarChart3, BookOpen, Menu, X, TrendingUp, Handshake, Headset, Globe, Store, ChevronDown } from 'lucide-react';
+import { Settings as SettingsIcon, Package, ShoppingBag, Boxes, Receipt, Building2, Users, ShieldCheck, LogOut, History, ArrowLeftRight, ShoppingCart, RotateCcw, ClipboardCheck, Wallet, BarChart3, BookOpen, Menu, X, TrendingUp, Handshake, Headset, Store, ChevronDown } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { Seo } from '../components/Seo';
 import { businessCopy } from '../components/business-v2/copy';
@@ -187,7 +188,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
 }
 export default function BusinessV2() {
   const [params]=useSearchParams();
-  const { lang, setLang } = useLanguage(), navigate = useNavigate(), api = useBusinessApi();
+  const { lang } = useLanguage(), navigate = useNavigate(), api = useBusinessApi();
   const c = (key, fallback = 'failed') => businessCopy[lang]?.[key] || businessCopy.en[key] || businessCopy[lang]?.[fallback] || businessCopy.en[fallback];
   const [businesses, setBusinesses] = useState(null), [selected, setSelected] = useState(''), [error, setError] = useState(''), [version, setVersion] = useState(0);
   const [headerLocations, setHeaderLocations] = useState(null);
@@ -208,9 +209,7 @@ export default function BusinessV2() {
   const activeName = header?.activeLocation?.name ?? businesses?.find(b => b.id === selected)?.name;
   const storeCaption = lang === 'ar' ? 'أنت تستخدم هذا المتجر' : "You’re using this store";
   const businessControls = surface => <>
-        <button type="button" dir="ltr" className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar', false)}>
-          <Globe aria-hidden="true" className="h-5 w-5" />{c('language')}
-        </button>
+        <LanguageSelect className="shrink-0"/>
         {businesses?.length > 0 && <label className="relative inline-flex min-h-12 min-w-0 max-w-full items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-800 hover:bg-emerald-100 focus-within:ring-2 focus-within:ring-emerald-500">
           <span aria-hidden="true" className="flex min-w-0 max-w-48 flex-col items-start" dir="ltr">
             <span lang={lang} dir="auto" className="text-[11px] leading-4">{storeCaption}</span>

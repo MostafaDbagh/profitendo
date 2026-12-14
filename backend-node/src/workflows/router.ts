@@ -1,3 +1,4 @@
+import {financeRecommendations,planInsights} from '../reports/plan-insights.js';
 import {dateRangeFields,orderedDateRange} from '../businesses/date-range.js';
 import {ReportDeliveryService,preferenceSchema,sendReportSchema} from '../reports/delivery.js';
 import {Router,type Request} from 'express';
@@ -39,7 +40,16 @@ export function completionRouter(auth:AuthService){
  r.get('/cash',async(req,res)=>{const q=query(z.object({locationId:z.uuid(),day:z.iso.date()}).strict(),req.query);res.json(await finance.cash(ctx(res),bid(req),q.locationId,q.day));});
  r.get('/cash/history',async(req,res)=>{const q=query(z.object({locationId:z.uuid(),page}).strict(),req.query);res.json(await finance.cashHistory(ctx(res),bid(req),q.locationId,q.page));});
  r.post('/cash',validateBody(closeSchema),async(req,res)=>res.json(await finance.close(ctx(res),bid(req),req.body)));
- r.get('/reports',async(req,res)=>{const q=query(z.object({page,from:z.iso.date(),to:z.iso.date(),locationId:z.uuid().optional(),view:z.enum(['summary','stock','sales','purchases','returns','payments','expenses','profit','cash','balances','refunds']).default('summary'),lowStock:z.enum(['true','false']).default('false').transform(v=>v==='true'),export:z.enum(['true','false']).default('false').transform(v=>v==='true')}).strict(),req.query);res.json(await reports.read(ctx(res),bid(req),q));});
+ const insightsRange=z.object({from:z.iso.date(),to:z.iso.date()}).strict();
+ r.get('/reports/plan-insights',async(req,res)=>{
+  const {from,to}=query(insightsRange,req.query);
+  res.json(await planInsights(auth,ctx(res),bid(req),from,to));
+ });
+ r.post('/reports/finance-ai',validateBody(insightsRange.extend({lang:z.enum(['ar','en'])})),async(req,res)=>{
+  const {from,to,lang}=req.body;
+  res.json(await financeRecommendations(auth,ctx(res),bid(req),from,to,lang));
+ });
+ r.get('/reports',async(req,res)=>{const q=query(z.object({page,from:z.iso.date(),to:z.iso.date(),locationId:z.uuid().optional(),view:z.enum(['summary','stock','sales','purchases','returns','payments','expenses','profit','cash','balances','refunds']).default('summary'),lowStock:z.enum(['true','false']).default('false').transform(v=>v==='true'),export:z.enum(['true','false']).default('false').transform(v=>v==='true'),format:z.literal('rows').optional()}).strict().refine(v=>!v.format||v.export),req.query);res.json(await reports.read(ctx(res),bid(req),q));});
  r.get('/migration',async(req,res)=>res.json(await migration.readiness(ctx(res),bid(req))));
  r.post('/migration/preview',validateBody(previewSchema),async(req,res)=>res.status(201).json(await migration.preview(ctx(res),bid(req),req.body)));
  r.post('/migration/:id/confirm',validateBody(z.object({confirm:z.literal(true)}).strict()),async(req,res)=>res.json(await migration.confirm(ctx(res),bid(req),id(req))));return r;

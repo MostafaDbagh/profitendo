@@ -5,7 +5,8 @@ import { authHttp } from '../auth/http.js';
 import { ApiError, validateBody } from '../errors.js';
 import { BillingService } from './service.js';
 const planSchema = z.object({ code: z.string().regex(/^[a-z0-9][a-z0-9-]{2,59}$/), name: z.string().trim().min(2).max(80), nameAr: z.string().trim().min(2).max(80),
-  priceMinor: z.number().int().min(1).max(100000000).nullable(), currency: z.enum(['USD','EUR','GBP','AED','SAR']), interval: z.enum(['MONTH','YEAR']), trialDays: z.number().int().min(0).max(60), maxMembers: z.number().int().min(1).max(100000), maxWarehouses: z.number().int().min(0).max(10000), maxShops: z.number().int().min(0).max(10000) }).strict();
+  priceMinor: z.number().int().min(1).max(100000000).nullable(), currency: z.enum(['USD','EUR','GBP','AED','SAR']), interval: z.enum(['MONTH','YEAR']), trialDays: z.number().int().min(0).max(60), maxMembers: z.number().int().min(1).max(100000), maxWarehouses: z.number().int().min(0).max(10000), maxShops: z.number().int().min(0).max(10000), tier:z.enum(['STARTER','GROWTH','PRO']).nullable().optional() }).strict();
+const validTier = (plan:{tier?:string|null;priceMinor:number|null}) => !plan.tier || plan.priceMinor!==null;
 export function billingRouter(auth: AuthService) {
   const router = Router(), service = new BillingService(auth), { ctx, attach, origin, full, csrf } = authHttp(auth);
   router.use((_req, res, next) => { res.setHeader('Cache-Control','no-store'); next(); });
@@ -17,7 +18,7 @@ export function billingRouter(auth: AuthService) {
   router.get('/businesses/:businessId', async (req, res) => { res.json(await service.ownerStatus(ctx(res), String(req.params.businessId))); });
   router.post('/businesses/:businessId/trial', validateBody(z.object({ planId: z.string().uuid() }).strict()), async (req, res) => { res.status(201).json(await service.startTrial(ctx(res), String(req.params.businessId), req.body.planId)); });
   router.get('/plans', async (req, res) => { res.json(await service.plans(ctx(res), page(req.query))); });
-  router.post('/plans', validateBody(planSchema), async (req, res) => { res.status(201).json(await service.createPlan(ctx(res), req.body)); });
+  router.post('/plans', validateBody(planSchema.refine(validTier)), async (req, res) => { res.status(201).json(await service.createPlan(ctx(res), req.body)); });
   router.put('/plans/:planId',validateBody(planSchema.extend({revision:z.number().int().nonnegative()})),async(req,res)=>{const {revision,...input}=req.body;res.json(await service.updateDraft(ctx(res),String(req.params.planId),revision,input,true));});
   router.delete('/plans/:planId',validateBody(z.object({revision:z.number().int().nonnegative()}).strict()),async(req,res)=>res.json(await service.deletePlan(ctx(res),String(req.params.planId),req.body.revision)));
   router.put('/plans/:planId/draft',validateBody(planSchema.extend({revision:z.number().int().nonnegative()})),async(req,res)=>{const {revision,...input}=req.body;res.json(await service.updateDraft(ctx(res),String(req.params.planId),revision,input));});

@@ -1,3 +1,4 @@
+import LanguageSelect from '../components/LanguageSelect';
 import {PageContainer} from '../components/page-layout/PageLayout';
 import { useEffect, useState } from "react";
 import { useNavigate, Navigate } from "react-router-dom";
@@ -76,13 +77,7 @@ export default function Auth() {
   return (
     <div className="min-h-screen bg-slate-50 flex relative" data-testid="auth-page">
       <Seo title={t("seoAuthTitle")} description={t("seoAuthDesc")} path="/auth" noindex />
-      <button
-        data-testid="language-switcher"
-        onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-        className="absolute top-4 end-4 z-10 px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
-      >
-        {lang === "ar" ? "English" : "العربية"}
-      </button>
+      <LanguageSelect className="absolute top-4 end-4 z-10" persistToServer testId="language-switcher"/>
       <AuthBranding t={t} />
 
       <PageContainer className="flex flex-1 items-center justify-center">

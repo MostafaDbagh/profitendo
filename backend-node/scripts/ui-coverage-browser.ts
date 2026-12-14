@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -41,7 +42,7 @@ try{
  const findings:{screen:string;lang:string;issue:string}[]=[],screens:string[]=[];
  for(const lang of ['en','ar']){
   await page.goto(settings.appOrigin+'/business-v2');await page.getByTestId('business-dashboard').waitFor();
-  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
   const names=await page.getByRole('navigation').getByRole('button').allTextContents();
   for(const name of names){
    const nav=page.getByRole('navigation').getByRole('button',{name:name.trim(),exact:true});await nav.focus();await page.keyboard.press('Enter');

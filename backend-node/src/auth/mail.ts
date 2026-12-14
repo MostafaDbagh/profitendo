@@ -1,6 +1,6 @@
 import {onboardingPolicy} from './policy.js';
 import {activeReportPartners,partnerRecipients,reportRecipient} from '../reports/delivery-access.js';
-import {billingState} from '../billing/entitlements.js';
+import {billingState,planFeatures} from '../billing/entitlements.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { AuthSettings } from './settings.js';
 import { decrypt } from './crypto.js';
@@ -30,7 +30,8 @@ export async function deliverMailBatch(db: PrismaClient, settings: AuthSettings,
           const member=await reportRecipient(tx,report.businessId,report.userId,report.reportTypes,report.locationId);
           const preference=report.automatic||row.reportPartnerId||row.reportAdditional
             ?await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:report.businessId,userId:report.userId}}}):null;
-          if(!member||(report.automatic&&!preference?.enabled)||!(await billingState(tx,report.businessId)).active)return false;
+          const state=await billingState(tx,report.businessId);
+          if(!member||(report.automatic&&!preference?.enabled)||!planFeatures(state.subscription?.plan.tier,state.active).pro)return false;
           if(row.reportAdditional)return member.role==='OWNER'&&!!preference?.extraEmails.includes(payload.to);
           if(!row.reportPartnerId)return member.user.email===payload.to;
           return member.role==='OWNER'

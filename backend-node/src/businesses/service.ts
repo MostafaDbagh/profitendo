@@ -2,7 +2,7 @@ import { countryCurrencies } from './countries.js';
 import { customRole, customRoleCatalog, roleGrants } from './custom-roles.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuthService, AuthContext } from '../auth/service.js';
-import { billingState, requireMemberCapacity } from '../billing/entitlements.js';
+import { billingState, planFeatures, requireMemberCapacity } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { ownerPinStatus, requireBusiness } from './access.js';
 import { effectivePermissions, PERMISSIONS, permissionKeys, roleCatalog, type Permission } from './permissions.js';
@@ -26,7 +26,10 @@ export class BusinessService {
     return this.auth.transaction(async tx => {
       const access = await requireBusiness(this.auth, tx, ctx, businessId, 'business.view');
       const state = await billingState(tx, businessId);
-      const subscriptionAccess = { active: state.active, status: state.status, endsAt: state.subscription?.trialEndsAt ?? null, paid: !!state.paidUntil };
+      const plan=state.subscription?.plan;
+      const subscriptionAccess = { active: state.active, status: state.status, endsAt: state.subscription?.trialEndsAt ?? null, paid: !!state.paidUntil,
+        features:plan?.tier?planFeatures(plan.tier,state.active):undefined,
+        ...(access.membership.role==='OWNER'&&plan ? {plan:{name:plan.name,nameAr:plan.nameAr,tier:plan.tier,maxShops:plan.maxShops,maxMembers:plan.maxMembers,interval:plan.interval}}:{}) };
       return { subscriptionAccess, ownerPin: ownerPinStatus(access), business: access.business, ownerAsCashier: access.membership.role === 'OWNER' && access.membership.ownerAsCashier, hiddenTabs: access.membership.hiddenTabs, tabOrder: access.membership.tabOrder, membershipId: access.membership.id, role: access.membership.role, permissions: access.permissions };
     });
   }

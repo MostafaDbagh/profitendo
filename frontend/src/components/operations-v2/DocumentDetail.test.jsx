@@ -40,6 +40,18 @@ test.each(['en','ar'])('exports the open receipt with its reference, escaped lin
  expect(csv).toContain('"6.00"');
  expect(writes()).toHaveLength(0);
 });
+test('rounds amounts on the invoice while exporting exact costs and totals', async () => {
+ doc = {...doc, status:'COMPLETED', totalValue:'5892.59830000',
+  lines:[{...doc.lines[0], unitCost:'5892.5983', lineTotal:'5892.59830000'}]};
+ await render();
+ expect(host.textContent).toContain('5,892.60 USD');
+ const cells = host.querySelectorAll('tbody td');
+ expect([...cells].slice(-2).map(cell => cell.textContent)).toEqual(['5,892.60', '5,892.60']);
+ button(operationsCopy.en.exportDocumentCsv).click();
+ const {csv} = downloadCsv.mock.calls[0][0];
+ expect(csv).toContain('"5892.5983","5892.5983"');
+ expect(csv).not.toContain('5,892.60');
+});
 test('exports a cancelled receipt without cost columns, amounts or currency for restricted staff',async()=>{
  doc={...doc,status:'CANCELLED',totalValue:'987.65430000'};
  await render({'catalogue.cost':false});

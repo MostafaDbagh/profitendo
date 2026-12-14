@@ -1,4 +1,5 @@
 import Brand from "./Brand";
+import LanguageSelect from './LanguageSelect';
 import {PageContainer} from './page-layout/PageLayout';
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -17,7 +18,6 @@ import {
   Settings as SettingsIcon,
   Menu,
   X,
-  Languages,
   LogOut,
   Crown,
   BookOpen,
@@ -74,21 +74,6 @@ function NavLinks({ onNavigate, can, isOwner }) {
         </NavLink>
       ))}
     </nav>
-  );
-}
-
-function LanguageSwitcher() {
-  const { lang, setLang } = useLanguage();
-  const next = lang === "ar" ? "en" : "ar";
-  return (
-    <button
-      data-testid="language-switcher"
-      onClick={() => setLang(next)}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors duration-150"
-    >
-      <Languages className="w-4 h-4" />
-      {next === "ar" ? "العربية" : "English"}
-    </button>
   );
 }
 
@@ -248,7 +233,7 @@ export default function Layout() {
               <Users className="w-4 h-4" />
               <span className="hidden sm:inline">{t("switchUser")}</span>
             </button>
-            <LanguageSwitcher />
+            <LanguageSelect persistToServer testId="language-switcher"/>
           </div>
         </header>
         <PageContainer className="flex-1">

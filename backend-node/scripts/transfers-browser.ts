@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -64,14 +65,14 @@ try{
  await destinationPage.getByRole('button',{name:'Record arrival',exact:true}).click();await destinationPage.getByLabel('Quantity',{exact:true}).fill('11');await destinationPage.getByRole('button',{name:'Review quantities',exact:true}).click();await destinationPage.getByRole('alert').waitFor();assert.equal(await db.transferEvent.count({where:{transferId:doc.id}}),0);
  await destinationPage.getByLabel('Quantity',{exact:true}).fill('4');
  for(const lang of ['en','ar'])for(const width of [320,390,1440]){
-  if(await destinationPage.evaluate(()=>document.documentElement.lang)!==lang)await destinationPage.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await destinationPage.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(destinationPage,lang);
   await destinationPage.setViewportSize({width,height:width<768?844:1100});
   await shot(destinationPage,`new-${lang}-${width}-arrival-form`);
   await destinationPage.getByRole('button',{name:lang==='ar'?'مراجعة الكميات':'Review quantities',exact:true}).click();await shot(destinationPage,`new-${lang}-${width}-arrival-review`);
   await destinationPage.keyboard.press('Escape');await destinationPage.getByRole('dialog').waitFor({state:'hidden'});
   await destinationPage.waitForFunction(label=>document.activeElement?.textContent?.trim()===label,lang==='ar'?'مراجعة الكميات':'Review quantities',{timeout:3000});
  }
- await destinationPage.getByRole('button',{name:'English',exact:true}).click();await destinationPage.setViewportSize({width:1440,height:1100});
+ await chooseDisplayLanguage(destinationPage,'en');await destinationPage.setViewportSize({width:1440,height:1100});
  await destinationPage.getByRole('button',{name:'Review quantities',exact:true}).click();await shot(destinationPage,'new-en-arrival-review');await destinationPage.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await destinationPage.getByRole('heading',{name:'Stock transfers · Partially completed',exact:true}).waitFor();
  await detail(page,doc.reference);await record(page,'Record return to source','2','Two units returned with the driver');await record(page,'Record loss','1','One bottle broken in transit; checked with driver');
  await detail(destinationPage,doc.reference);await record(destinationPage,'Record arrival','3');await destinationPage.getByRole('heading',{name:'Stock transfers · Closed',exact:true}).waitFor();

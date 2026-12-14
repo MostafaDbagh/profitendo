@@ -1,22 +1,27 @@
-import {PageHeader, PageLayout} from '../page-layout/PageLayout';
+import {PageActions, PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import { TableCsvButton } from '../page-layout/PageToolbar';
 import Disclosure from '../business-v2/Disclosure';
 import { OwnerPinUnlock } from '../business-v2/OwnerPin';
 import { useState } from 'react';
-import { currencyFormatter } from '../../lib/currencyFormat';
+import { Download, FileText } from 'lucide-react';
+import { formatMoneyAmount } from '../../lib/currencyFormat';
+import { NUMBER_LOCALES } from '../../lib/locale';
+import { printReport } from '../../lib/printReport';
 import CopyableCode from '../CopyableCode';
 import { formatQuantity } from '@/lib/quantity';
 import ClosingReports from './ClosingReports';
+import PlanInsights from './PlanInsights';
 import { unitLabel } from '../catalogue-v2/units';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import { useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Select, Table, Pager, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
+import { Feedback, Select, Table, Pager, primaryClass, panelClass } from '../business-v2/UI';
 import { LocationChoice, downloadCsv } from './Shared';
 
 const presets = ['today', 'week', 'recent', 'month', 'previousMonth', 'year', 'custom'];
 const quantities = ['quantity', 'onHand', 'reserved', 'available', 'minimumStock', 'minimum', 'received', 'returned', 'lost', 'inTransit'];
-const totals = ['saleCount','sales','customerReturns','netSales','expenses','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue','zeroStockProducts'];
+const totals = ['saleCount','saleSubtotal','salesDiscounts','salesTax','sales','customerReturns','netSales','netTax','netSalesExTax','purchases','estimatedCost','grossProfit','expenses','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue','estimatedProfit','zeroStockProducts'];
+const countMetrics = ['saleCount','zeroStockProducts'];
+const amounts = new Set(['estimatedValue','subtotal','discount','tax','total','credit','amount','paid','refundReceived','outstanding','refundDue','opening','inflow','outflow','expected','counted','variance']);
 
 function presetRange(today, preset) {
   const [year, month, day] = today.split('-').map(Number);
@@ -29,26 +34,27 @@ function presetRange(today, preset) {
   return { from, to: today };
 }
 
-function formatReportCell({ name, value, lang, timezone, c }) {
+function reportValue({ name, value, lang, timezone, c, money, currency }) {
   if (value == null) return '—';
-  if (name === 'sku') return <CopyableCode>{value}</CopyableCode>;
-  if (name === 'barcodes') return value ? value.split(' | ').map(code =>
-    <span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>) : '—';
   if (name === 'date' && value) return new Date(value).toLocaleString(lang, { timeZone: timezone });
   if (name === 'unit') return unitLabel(value, c);
   if (name === 'kind' || name === 'method') return c(value);
-  return quantities.includes(name) ? formatQuantity(value) : <bdi>{value}</bdi>;
+  if (amounts.has(name)) return money(value, currency);
+  return quantities.includes(name) ? formatQuantity(value) : value;
 }
 
 export default function Reports({ context, api, c, lang, pinLocked, onPinStatus, initialAction, onSection, visibleTabs=[] }) {
-  const { timezone } = context.business;
+  const { timezone, numberFormat } = context.business;
+  const money = (value, currency) => formatMoneyAmount(value, currency, NUMBER_LOCALES[numberFormat]);
   const permissions = context.permissions;
   const purchase = permissions['catalogue.cost'] && permissions['purchasing.view'];
   const payments = permissions['payments.view'];
+  const features = context.subscriptionAccess?.features;
+  const advanced = features?.growth && payments && permissions['catalogue.cost'];
   const primary = [
     'sales', ...(purchase ? ['purchases'] : []), 'stock', 'returns',
     ...(payments ? ['expenses'] : []),
-    ...(payments && permissions['catalogue.cost'] ? ['profit'] : []),
+    ...(payments && permissions['catalogue.cost'] && features?.growth!==false ? ['profit'] : []),
     ...(payments && permissions['cash.close'] ? ['cash'] : []),
   ];
   const more = ['summary', ...(payments ? ['payments', 'refunds'] : []), ...(purchase ? ['balances'] : [])];
@@ -61,12 +67,30 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const path = `/businesses/${context.business.id}/workflows/reports?view=${view}&from=${range.from}&to=${range.to}&page=${page}&lowStock=${view === 'stock' && low}${location ? `&locationId=${location.id}` : ''}`;
   const moneyView=['balances','refunds'].includes(view);
+  const snapshotView=moneyView||view==='stock';
+  const reportTitle=c(`report_${view}`);
+  const period=snapshotView?c(view==='stock'?'reportCurrentStock':'reportCurrentBalances'):`${range.from} – ${range.to}`;
   const restricted = pinLocked && ['profit','payments','expenses','cash','balances','refunds'].includes(view);
-  const {data, error: loadError, reload} = useResource(api, restricted ? null : `${path}`);
+  const {data, error: loadError, reload} = useResource(api, restricted ? null : path, {refreshKey:pinLocked});
   const safeData = pinLocked && view === 'summary' && data
     ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue'].includes(key)))
     : data;
   const isTotals = view === 'summary' || view === 'profit';
+  const mixedCurrencies=data?.mixedCurrencies||loadError==='REPORT_MIXED_CURRENCY';
+  const enabled=Boolean(data&&!mixedCurrencies&&!restricted);
+  const column = key => moneyView && key==='outstanding' ? c(view==='balances'?'reportSupplierOutstanding':'reportCustomerOutstanding')
+    : moneyView && key==='refundDue' ? c('reportSupplierRefundDue') : c(`column_${key}`,key);
+  const detailedHeaders=data?.headers?.filter(key=>key!=='currency')??[];
+  const mainHeaders=moneyView?detailedHeaders.filter(key=>['reference','supplier','location','outstanding','refundDue'].includes(key)):detailedHeaders;
+  const metricValue=(key,value,currency)=>countMetrics.includes(key)?value:value==null?c('profitUnavailable'):money(value,currency);
+  const profitNote=report=>c(report.unvaluedTransferLosses?'profitMissingLossCosts':'profitEstimateHint');
+
+  function renderCell(name,row) {
+    if (name==='sku') return <CopyableCode>{row[name]}</CopyableCode>;
+    if (name==='barcodes') return row[name] ? row[name].split(' | ').map(code =>
+      <span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>) : '—';
+    return <bdi dir={amounts.has(name)?'ltr':undefined}>{reportValue({name,value:row[name],lang,timezone,c,money,currency:row.currency??data.currency})}</bdi>;
+  }
 
   function changeView(next) {
     setView(next); setPage(1); setError('');
@@ -84,22 +108,48 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     setPreset('custom');
     setDraft(current => ({...current, [field]:value}));
   }
-  async function exportRows() {
+  async function exportRows(format) {
+    if (!enabled || busy) return;
     setBusy(true); setError('');
-    try { downloadCsv(await api(`${path}&export=true`)); }
+    try {
+      const report = await api(`${path}&export=true${format==='pdf'?'&format=rows':''}`);
+      if (format==='csv') { downloadCsv(report); return; }
+      const metrics = isTotals ? new Map(report.items.map(item=>[item.metric,item])) : null;
+      const headers = isTotals ? [c('reportMetric'),c('column_amount')] : report.headers.filter(key=>key!=='currency');
+      const rows = isTotals
+        ? totals.filter(key=>metrics.has(key)).map(key=>[c(`metric_${key}`),metricValue(key,metrics.get(key).amount,report.currency)])
+        : report.items.map(row=>headers.map(name=>reportValue({name,value:row[name],lang,timezone,c,money,currency:row.currency??report.currency})));
+      printReport({lang,title:reportTitle,business:context.business.name,
+        details:[`${c('reportPeriod')} ⁦${period}⁩`,location?.name??c('allLocations'),report.timeBasis].filter(Boolean),
+        headers:isTotals?headers:headers.map(column),rows,empty:c('noReportRows'),
+        note:metrics?.has('estimatedProfit')?profitNote(report):undefined});
+    }
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
 
   return <PageLayout>
     <PageHeader title={c('reports')}/>
+    <div className={`${panelClass} flex flex-wrap items-center justify-between gap-4`}>
+      <div className="min-w-0 space-y-1">
+        <h3 className="font-semibold text-slate-900">{reportTitle}</h3>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-slate-600">
+          <span>{c('reportPeriod')}</span>
+          <bdi dir={snapshotView?undefined:'ltr'} className="font-semibold tabular-nums text-slate-900">{period}</bdi>
+        </p>
+      </div>
+      <PageActions items={[
+        {id:'pdf',icon:FileText,label:c('exportPdf'),disabled:!enabled||busy,onClick:()=>exportRows('pdf')},
+        {id:'csv',icon:Download,label:c('exportCsv'),disabled:!enabled||busy,onClick:()=>exportRows('csv')},
+      ]}/>
+    </div>
     <div className="flex w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground" role="group" aria-label={c('reportView')}>
       {primary.map(key => <button key={key} type="button" aria-pressed={view === key}
         className={`min-h-12 shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === key ? "bg-primary text-primary-foreground shadow-sm" : "hover:text-foreground"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
     </div>
     <div className={`${panelClass} flex flex-wrap items-end gap-4`}>
       <div className="grid w-full min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
-        {!moneyView && <Select id="report-period" label={c('reportPeriod')} value={preset}
+        {!snapshotView && <Select id="report-period" label={c('reportPeriod')} value={preset}
           onChange={event => changePreset(event.target.value)}>
           {presets.map(key => <option key={key} value={key}>{c(`reportRange_${key}`)}</option>)}
         </Select>}
@@ -113,8 +163,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
           <input type="checkbox" checked={low} onChange={event => {setLow(event.target.checked);setPage(1);setError('');}} />{c('lowStockOnly')}
         </label>}
       </div>
-      {!moneyView && <div className="basis-full space-y-2">
-      {(draft.from !== range.from || draft.to !== range.to) && <p className="text-xs text-slate-600"><bdi dir="ltr">{range.from} – {range.to}</bdi></p>}
+      {!snapshotView && <div className="basis-full space-y-2">
       <form className="grid max-w-2xl grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => {
         event.preventDefault(); applyRange(draft);
       }}>
@@ -122,31 +171,31 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
         <button className={primaryClass} disabled={!draft.from || !draft.to || draft.from > draft.to}>{c('applyFilters')}</button>
       </form></div>}
     </div>
-    <Feedback c={c} error={error || loadError} retry={reload} />
+    <Feedback c={c} error={error || (mixedCurrencies?'':loadError)} retry={reload} />
+    {mixedCurrencies && <p role="status" className={`${panelClass} text-sm text-slate-700`}>{c('REPORT_MIXED_CURRENCY')}</p>}
     {restricted && <OwnerPinUnlock {...{context,api,c,lang,onPinStatus}} />}
     {!restricted && !data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
-    {data && view !== 'summary' && isTotals && <button type="button" className={buttonClass} disabled={busy} onClick={exportRows}>{c('exportCsv')}</button>}
     {data && (isTotals ? <>
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {totals.filter(key => safeData[key] !== undefined).map(key => <div key={key} className={panelClass}>
           <dt className="text-sm text-slate-500">{c(`metric_${key}`)}</dt>
           <dd className="mt-2 break-words text-xl font-bold"><bdi>
-            {['saleCount','zeroStockProducts'].includes(key) ? data[key] : data[key] === null ? c('profitUnavailable') :
-              currencyFormatter(lang,{style:'currency',currency:data.currency}).format(data[key])}
+            {metricValue(key,safeData[key],data.currency)}
           </bdi></dd>
         </div>)}
       </dl>
-      {safeData.estimatedProfit !== undefined && <p className="text-sm text-slate-500">{c(data.unvaluedTransferLosses ? 'profitMissingLossCosts' : 'profitEstimateHint')}</p>}
+      {safeData.estimatedProfit !== undefined && <p className="text-sm text-slate-500">{profitNote(data)}</p>}
     </> : <div className={`${panelClass} min-w-0 space-y-4`}>
       {moneyView&&<div className="mb-4 space-y-2"><h3 className="text-lg font-semibold">{lang==='ar'?(view==='balances'?'مبالغ الموردين':'مبالغ يجب إعادتها للعملاء'):(view==='balances'?'Supplier money owed':'Customer refunds to pay')}</h3>{context.permissions['payments.manage']&&visibleTabs.includes('payments')&&(view!=='balances'||context.permissions['purchasing.manage'])&&<button type="button" className={primaryClass} onClick={()=>onSection('payments',view==='refunds'?'refund':'new')}>{view==='refunds'?(lang==='ar'?'تسجيل رد المبلغ':'Record refund'):c('recordPayment')}</button>}</div>}
-      <Table compact toolbarLayout="report" searchActions={<TableCsvButton label={c('exportCsv')} disabled={busy} onClick={exportRows}/>} c={key => moneyView&&key==='outstanding'?(lang==='ar'?(view==='balances'?'عليك للمورد':'المتبقي للعميل'):(view==='balances'?'You owe supplier':'Still owed to customer')):moneyView&&key==='refundDue'?(lang==='ar'?'المورد مدين لك':'Supplier owes you'):c(`column_${key}`,key)} headers={moneyView?data.headers.filter(key=>['reference','supplier','location','outstanding','refundDue','currency'].includes(key)):data.headers} empty={!data.items.length}>
-        {data.items.map((row, index) => <tr key={index}>{(moneyView?data.headers.filter(key=>['reference','supplier','location','outstanding','refundDue','currency'].includes(key)):data.headers).map(name => <td key={name} className="whitespace-nowrap p-4">
-          {formatReportCell({name,lang,timezone,c,value:row[name]})}
+      <Table compact toolbarLayout="report" exportVisible={false} c={column} headers={mainHeaders} empty={!data.items.length}>
+        {data.items.map((row, index) => <tr key={index}>{mainHeaders.map(name => <td key={name} className="whitespace-nowrap p-4">
+          {renderCell(name,row)}
         </td>)}</tr>)}
       </Table>
-      {moneyView&&<Disclosure title={lang==='ar'?'تفاصيل الفواتير والدفعات':'Invoice and payment details'}><Table tools={false} c={key=>c(`column_${key}`,key)} headers={data.headers} empty={!data.items.length}>{data.items.map((row,index)=><tr key={index}>{data.headers.map(name=><td key={name} className="whitespace-nowrap p-4">{formatReportCell({name,lang,timezone,c,value:row[name]})}</td>)}</tr>)}</Table></Disclosure>}
+      {moneyView&&<Disclosure title={lang==='ar'?'تفاصيل الفواتير والدفعات':'Invoice and payment details'}><Table tools={false} c={column} headers={detailedHeaders} empty={!data.items.length}>{data.items.map((row,index)=><tr key={index}>{detailedHeaders.map(name=><td key={name} className="whitespace-nowrap p-4">{renderCell(name,row)}</td>)}</tr>)}</Table></Disclosure>}
       <Pager {...{data,setPage,c}} />
     </div>)}
-    {!pinLocked && <ClosingReports {...{context,api,c,lang,range,location}} />}
+    {!pinLocked && advanced && <PlanInsights key={`${range.from}:${range.to}`} {...{context,api,c,lang,range}}/>}
+    {!pinLocked && features?.pro!==false && <ClosingReports {...{context,api,c,lang,range,location}} />}
   </PageLayout>;
 }

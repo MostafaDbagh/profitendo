@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import {chromium} from 'playwright';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
@@ -22,7 +23,7 @@ try{
  await page.addInitScript(()=>localStorage.setItem('profitlens_lang','en'));
  await page.goto(settings.appOrigin+'/auth?mode=register');await page.locator('#v2-name').waitFor();
  for(const lang of ['en','ar']){
-  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
   for(const width of [390,1440]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${artifacts}/${lang}-${width}-register.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
  }
  await page.locator('#v2-name').fill('Onboarding Owner');await page.locator('#v2-businessName').fill('Policy UI Shop');await page.locator('#v2-email').fill(email);await page.locator('#v2-register-phone').fill('+971501234567');await page.locator('#v2-password').fill(password);await page.locator('#v2-confirmPassword').fill(password);await page.locator('[data-testid="auth-v2-form"] button[type="submit"]').click();
@@ -35,7 +36,7 @@ try{
  const session=await auth.login(admin.email,password);await ctx.clearCookies();await ctx.addCookies([{name:'pl_session',value:session.token,url:settings.appOrigin,httpOnly:true,sameSite:'Lax'}]);
  await page.goto(settings.appOrigin+'/platform-v2?tab=onboarding');await page.locator('#policy-emailRequired').waitFor();
  for(const lang of ['en','ar']){
-  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
   for(const width of [390,1440]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${artifacts}/${lang}-${width}-admin.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
  }
  await page.locator('#policy-welcomeEnabled').click();await page.locator('main button[type="submit"]').click();await page.getByRole('status').waitFor();assert.equal((await auth.policy()).welcomeEnabled,true);

@@ -9,8 +9,7 @@ import { Feedback, Pager, Table } from '../business-v2/UI';
 import DocumentEditor from './DocumentEditor';
 import PlannedOrderEditor from './PlannedOrderEditor';
 import DocumentDetail from './DocumentDetail';
-import { displayAmount } from './Totals';
-import { currencyFormatter } from '../../lib/currencyFormat';
+import { formatPurchaseAmount } from './Totals';
 
 export default function Purchases({context, api, c, lang, initialSupplier, initialAction, onSection}) {
   const [page, setPage] = useState(1);
@@ -71,7 +70,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
               <td className="px-5 py-3"><bdi dir="ltr">{doc.documentDate}</bdi></td>
               {showValues && <td className="px-5 py-3 text-end tabular-nums">
                 {doc.totalValue != null ? <bdi dir="ltr" className="font-semibold">
-                  {displayAmount(doc.totalValue)} {doc.currency && currencyFormatter(lang, {style: 'currency', currency: doc.currency}).symbol}
+                  {formatPurchaseAmount(doc.totalValue)} {doc.currency}
                 </bdi> : '—'}
               </td>}
               <td className="px-5 py-3"><TableStatus status={doc.status}>{c(doc.status)}</TableStatus></td>
@@ -81,7 +80,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
           </Table>
           <Pager {...{data, setPage, c}} summary={showValues && data.purchaseTotals ? <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span>{c('totalPurchaseValue')}</span>
-            {data.purchaseTotals.map(({currency, value}) => <bdi key={currency} dir="ltr" className="font-semibold tabular-nums text-slate-900">{displayAmount(value)} {currency}</bdi>)}
+            {data.purchaseTotals.map(({currency, value}) => <bdi key={currency} dir="ltr" className="font-semibold tabular-nums text-slate-900">{formatPurchaseAmount(value)} {currency}</bdi>)}
           </span> : undefined}/>
         </>}
       </details>}

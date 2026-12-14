@@ -12,7 +12,7 @@ import ProductEntryHelp from './ProductEntryHelp';
 import ProductSearch from './ProductSearch';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { unitLabel } from '../catalogue-v2/units';
-import Totals, {displayAmount} from './Totals';
+import Totals, {formatPurchaseAmount} from './Totals';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { Feedback, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
@@ -111,7 +111,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const lineTotal=line=>{
   if(!amountPattern.test(line.quantity)||!amountPattern.test(line.unitCost))return '—';
   const value=scaled(line.quantity)*scaled(line.unitCost);
-  return displayAmount(`${value/100000000n}.${String(value%100000000n).padStart(8,'0')}`);
+  return formatPurchaseAmount(`${value/100000000n}.${String(value%100000000n).padStart(8,'0')}`);
  };
  const validNumber='(0|[1-9][0-9]{0,13})([.][0-9]{1,4})?';
  const addingPurchase=kind==='RECEIPT'&&!doc&&!seed;

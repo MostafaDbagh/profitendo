@@ -132,7 +132,57 @@ input[type="button"]:disabled {
   pointer-events: auto !important;
 }
 
+[data-print-report] {
+  display: none;
+}
+
 @media print {
+  @page financial-report {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+  @page wide-financial-report {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  body:has(> [data-print-report]) > :not([data-print-report]) {
+    display: none !important;
+  }
+  body:has(> [data-print-report]) {
+    background: white;
+    height: auto;
+    overflow: visible !important;
+  }
+  [data-print-report] {
+    display: block;
+    page: financial-report;
+    color: #0f172a;
+    background: white;
+    font-family: Outfit, sans-serif;
+    font-size: 10pt;
+    line-height: 1.5;
+  }
+  [data-print-report]:lang(ar) { font-family: Cairo, sans-serif; }
+  [data-print-report="wide"] { page: wide-financial-report; }
+  [data-print-report] h1 { font-size: 19pt; font-weight: 700; }
+  [data-print-report] p { margin-block: 0.3rem; }
+  [data-print-report] table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin-block: 1rem;
+  }
+  [data-print-report] thead { display: table-header-group; }
+  [data-print-report] tr { break-inside: avoid; }
+  [data-print-report] :is(th, td) {
+    border-bottom: 1px solid #cbd5e1;
+    padding: 0.35rem;
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  [data-print-report] th { background: #ecfdf5; print-color-adjust: exact; }
+
   body:has([data-print-invoice]) :has([data-print-invoice]) > :not(:has([data-print-invoice])):not([data-print-invoice]) {
     display: none !important;
   }

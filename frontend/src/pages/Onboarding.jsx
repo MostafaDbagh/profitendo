@@ -1,9 +1,10 @@
+import LanguageSelect from '../components/LanguageSelect';
 import {PageContainer} from '../components/page-layout/PageLayout';
 import {LoadingState} from '../components/page-layout/PageResults';
 import {buttonClass, panelClass} from '../components/page-layout/tokens';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { TrendingUp, X, Languages } from "lucide-react";
+import { TrendingUp, X } from "lucide-react";
 import { toast } from "sonner";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -14,7 +15,7 @@ const SKIP_KEYS = { 1: "business", 2: "products", 3: "opening", 4: "first_action
 
 export default function Onboarding() {
   const { user, checked } = useAuth();
-  const { t, lang, setLang } = useLanguage();
+  const { t, lang } = useLanguage();
   const navigate = useNavigate();
   const [ob, setOb] = useState(null);
   const [step, setStep] = useState(0);
@@ -87,11 +88,7 @@ export default function Onboarding() {
           <span className="font-bold text-lg text-foreground">{t("appName")}</span>
         </div>
         <div className="flex items-center gap-4">
-          <button data-testid="ob-lang-toggle" onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-            className={buttonClass}>
-            <Languages className="w-3.5 h-3.5" />
-            {lang === "ar" ? "English" : "العربية"}
-          </button>
+          <LanguageSelect persistToServer testId="ob-lang-toggle"/>
           <div className="hidden sm:block text-end">
             <p className="text-xs font-semibold text-slate-700" data-testid="ob-progress-label">{t("obTitle")}</p>
             <div className="w-32 h-1.5 mt-1.5 rounded-full bg-muted overflow-hidden">

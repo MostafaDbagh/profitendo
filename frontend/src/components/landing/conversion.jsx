@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import PlanCatalogue from "../billing-v2/PlanCatalogue";
 import { Link } from "react-router-dom";
 import { Check, ChevronDown, ShieldCheck, Lock, Users, BookOpenCheck, CreditCard, MessageCircle, Mail } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -15,69 +17,28 @@ function SectionTitle({ title, sub, testid, headingLevel: Heading = "h2" }) {
 }
 
 export function Pricing({ headingLevel = "h2" }) {
-  const { t } = useLanguage();
-  const PlanHeading = headingLevel === "h1" ? "h2" : "h3";
-  const plans = [
-    {
-      key: "free", testid: "lp-plan-free", name: t("lpPlanFree"), price: t("lpPlanFreePrice"), period: t("lpTrialPeriod"),
-      features: ["lpFree1", "lpFree2", "lpFree3", "lpPlanDashboard", "lpPlanClosing", "lpFree4"], cta: t("lpStartFree"), ctaTestid: "lp-cta-free", highlight: false,
-    },
-    {
-      key: "premium", testid: "lp-plan-premium", name: t("lpPlanPremium"), price: "$29", period: t("perMonth"),
-      features: ["lpFree1", "lpFree2", "lpFree3", "lpPlanDashboard", "lpPlanClosing"], cta: t("lpStartPremium"), ctaTestid: "lp-cta-premium", highlight: false,
-    },
-    {
-      key: "annual", testid: "lp-plan-annual", name: t("lpPlanAnnual"), price: "$99", period: t("lpAnnualFirstYear"),
-      renewal: t("lpAnnualRenewal"), features: ["lpFree1", "lpFree2", "lpFree3", "lpPlanDashboard", "lpPlanClosing"], cta: t("lpStartPremium"), ctaTestid: "lp-cta-annual",
-      highlight: true, badge: t("lpBestValue"),
-    },
-  ];
-  return (
-    <section id="pricing" className={`border-y border-slate-800/60 bg-slate-900/40`} data-testid="lp-pricing">
-      <div className={sectionCls}>
-        <SectionTitle headingLevel={headingLevel} title={t("lpPriceTitle")} sub={t("lpPriceSub")} testid="lp-price-title" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-          {plans.map((p) => (
-            <div key={p.key} data-testid={p.testid}
-              className={`relative rounded-3xl p-8 flex flex-col border transition-all duration-200 ${
-                p.highlight
-                  ? "bg-gradient-to-b from-emerald-500/15 to-slate-900/60 border-emerald-500/50 shadow-2xl shadow-emerald-500/10 md:-translate-y-2"
-                  : "bg-slate-950/60 border-slate-800"
-              }`}>
-              {p.badge && (
-                <span data-testid={`${p.testid}-badge`}
-                  className="absolute -top-3.5 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 px-4 py-1 rounded-full bg-emerald-500 text-white text-xs font-extrabold whitespace-nowrap">
-                  {p.badge}
-                </span>
-              )}
-              <PlanHeading className="font-extrabold text-lg text-slate-100 mb-4">{p.name}</PlanHeading>
-              <p className="mb-1">
-                <span className="text-4xl font-extrabold text-white tabular" dir="ltr">{p.price}</span>
-                {p.period && <span className="text-sm text-slate-400 ms-1">{p.period}</span>}
-              </p>
-              {p.renewal && <p className="text-xs text-slate-500 mb-2">{p.renewal}</p>}
-              <ul className="space-y-3 my-6 flex-1">
-                {p.features.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm text-slate-300">
-                    <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    {t(f)}
-                  </li>
-                ))}
-              </ul>
-              <Link to={REGISTER_URL} data-testid={p.ctaTestid}
-                className={`block text-center py-3.5 rounded-xl font-extrabold text-sm transition-colors ${
-                  p.highlight
-                    ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-500/25"
-                    : "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700"
-                }`}>
-                {p.cta}
-              </Link>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
+  const { t,lang } = useLanguage();
+  const [catalogue,setCatalogue]=useState(null),[failed,setFailed]=useState(false),[attempt,retry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch(`${process.env.REACT_APP_AUTH_API_URL || ''}/api/billing/public-plans`,{signal:controller.signal,credentials:'omit'})
+      .then(response=>{if(!response.ok)throw new Error('Catalog unavailable');return response.json();})
+      .then(result=>{if(!controller.signal.aborted)setCatalogue(result);})
+      .catch(()=>{if(!controller.signal.aborted)setFailed(true);});
+    return ()=>controller.abort();
+  },[attempt]);
+  return <section id="pricing" className="border-y border-slate-800/60 bg-slate-900/40" data-testid="lp-pricing">
+    <div className={sectionCls}>
+      <SectionTitle headingLevel={headingLevel} title={t("lpPriceTitle")} sub={t("lpPriceSub")} testid="lp-price-title" />
+      {catalogue?.plans.length>0&&<PlanCatalogue plans={catalogue.plans} availability={catalogue.availability} lang={lang} dark
+        heading={headingLevel==='h1'?'h2':'h3'} action={()=> <Link className="block rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-bold text-white hover:bg-emerald-500" to={REGISTER_URL}>{t('lpStartFree')}</Link>}/>}
+      {failed&&<button type="button" className="mx-auto block rounded-lg border border-slate-600 px-4 py-2 text-slate-100" onClick={()=>{setFailed(false);retry(n=>n+1);}}>
+        {lang==='ar'?'إعادة تحميل الخطط':'Reload plans'}
+      </button>}
+      {!failed&&!catalogue&&<p role="status" className="text-center text-slate-300">{lang==='ar'?'جارٍ تحميل الخطط…':'Loading plans…'}</p>}
+      {catalogue?.plans.length===0&&<p className="text-center text-slate-300">{lang==='ar'?'لم تُنشر خطط اشتراك بعد.':'No subscription plans are published yet.'}</p>}
+    </div>
+  </section>;
 }
 
 export function Security() {

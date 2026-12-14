@@ -20,7 +20,7 @@ function get(path:string,c=admin){return request(app).get('/api'+path).set('Cook
 function write(path:string,body:object,c=admin,method:'post'|'patch'|'put'='post'){return request(app)[method]('/api'+path).set('Cookie',cookie(c)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,c.token)).send(body);}
 async function actor(role:'SUPER_ADMIN'|'USER'='USER'){const id=randomUUID();ids.push(id);const u=await db.authUser.create({data:{id,name:'Test Subscriber',email:`${id}@example.test`,passwordHash:hash,emailVerifiedAt:new Date(),platformRole:role,mfaSecret:encrypt(settings.key,'JBSWY3DPEHPK3PXP',`mfa:${id}`)}});return auth.transaction(tx=>auth.makeSession(tx,u,true));}
 beforeAll(async()=>{hash=await passwordHash('Admin test passphrase 123!');admin=await actor('SUPER_ADMIN');owner=await actor();other=await actor();const b=await db.business.create({data:{name:'Subscriber test '+scope}});bid=b.id;bids.push(bid);await db.membership.create({data:{businessId:bid,userId:owner.user.id,role:'OWNER'}});const plan=await db.billingPlan.create({data:{code:'test-'+scope,name:'Monthly',nameAr:'شهري',priceMinor:1900,currency:'USD',interval:'MONTH',trialDays:0,maxMembers:5,maxWarehouses:2,maxShops:3,published:true}});planId=plan.id;pids.push(planId);});
-afterAll(async()=>{await db.manualSubscriptionPayment.deleteMany({where:{businessId:{in:bids}}});await db.supportTicket.deleteMany({where:{id:{in:tickets}}});await db.billingReceipt.deleteMany({where:{checkout:{businessId:{in:bids}}}});await db.billingCheckout.deleteMany({where:{businessId:{in:bids}}});await db.billingAudit.deleteMany({where:{actorId:{in:ids}}});await db.authAudit.deleteMany({where:{userId:{in:ids}}});await db.business.deleteMany({where:{id:{in:bids}}});await db.billingPlan.deleteMany({where:{id:{in:pids}}});await db.authUser.deleteMany({where:{id:{in:ids}}});await db.$disconnect();});
+afterAll(async()=>{await db.location.deleteMany({where:{businessId:{in:bids}}});await db.manualSubscriptionPayment.deleteMany({where:{businessId:{in:bids}}});await db.supportTicket.deleteMany({where:{id:{in:tickets}}});await db.billingReceipt.deleteMany({where:{checkout:{businessId:{in:bids}}}});await db.billingCheckout.deleteMany({where:{businessId:{in:bids}}});await db.billingAudit.deleteMany({where:{actorId:{in:ids}}});await db.authAudit.deleteMany({where:{userId:{in:ids}}});await db.business.deleteMany({where:{id:{in:bids}}});await db.billingPlan.deleteMany({where:{id:{in:pids}}});await db.authUser.deleteMany({where:{id:{in:ids}}});await db.$disconnect();});
 it('allows trial immediately and denies unapproved paid checkout before any provider call',async()=>{
  const trial=await db.billingPlan.create({data:{code:'trial-'+scope,name:'Trial',nameAr:'تجربة',priceMinor:null,trialDays:7,maxMembers:5,maxWarehouses:1,maxShops:1,published:true}});pids.push(trial.id);
  expect((await write(`/billing/businesses/${bid}/trial`,{planId:trial.id},owner)).status).toBe(201);
@@ -284,11 +284,20 @@ it('handles offline requests, instructions, payment confirmation, renewal and ac
 
 });
 
-it('publishes the three monthly offers and preserves requested terms across admin edits and deletion',async()=>{
+it('publishes both terms for each subscription tier and preserves requests across admin edits and deletion',async()=>{
  const offers=(await get(`/billing/businesses/${bid}`,owner)).body.plans;
- for(const [code,priceMinor] of [['business-basic-monthly',2000],['business-plus-monthly',5000],['business-pro-monthly',10000]]){
-  expect(offers).toContainEqual(expect.objectContaining({code,priceMinor,currency:'USD',interval:'MONTH'}));
+ const catalogue=await request(app).get('/api/billing/public-plans');
+ expect(catalogue.status,catalogue.text).toBe(200);
+ expect(catalogue.body.plans).toHaveLength(6);
+ for(const [tier,monthly,yearly,maxShops,maxMembers] of [['STARTER',999,9900,1,2],['GROWTH',2499,19900,3,5],['PRO',4999,39900,10,15]]){
+  for(const [interval,priceMinor] of [['MONTH',monthly],['YEAR',yearly]]){
+   const expected=expect.objectContaining({tier,priceMinor,currency:'USD',interval,maxShops,maxMembers});
+   expect(offers).toContainEqual(expected);
+   expect(catalogue.body.plans).toContainEqual(expected);
+  }
  }
+ expect(offers).not.toContainEqual(expect.objectContaining({code:'business-basic-monthly'}));
+ expect(catalogue.body.plans[0]).not.toHaveProperty('id');
  const input={code:'catalog-'+randomUUID(),name:'Catalog test',nameAr:'خطة اختبار',priceMinor:2000,currency:'USD',interval:'MONTH',trialDays:0,maxMembers:10,maxWarehouses:2,maxShops:3};
  const first=await write('/billing/plans',input);pids.push(first.body.id);
  const path='/billing/plans/'+first.body.id;
@@ -340,3 +349,58 @@ it('updates the pending request payment method without creating a second request
  expect((await write(`/billing/businesses/${business.id}/cancel-manual`,{kind:'request',id:created.body.id,revision:2},customer)).status).toBe(200);
  expect((await write(change,{method:'CASH',revision:3},customer,'patch')).status).toBe(409);
 });
+
+for (const [tier, shops, seats, monthly, yearly] of [
+ ['STARTER',1,2,999,9900], ['GROWTH',3,5,2499,19900], ['PRO',10,15,4999,39900],
+] as const) for (const interval of ['MONTH','YEAR']) {
+ it(`enforces ${tier} ${interval} terms, concurrent capacity, reporting and expiry`,async()=>{
+  const plan=await db.billingPlan.findFirstOrThrow({where:{tier,interval,published:true,archivedAt:null}});
+  const tenant=await db.business.create({data:{name:`Tier test ${scope} ${tier} ${interval}`}});
+  bids.push(tenant.id);
+  const businessId=tenant.id, path=`/businesses/${businessId}`;
+  const subscriber=await actor();
+  await db.membership.create({data:{businessId,userId:subscriber.user.id,role:'OWNER'}});
+  const payment=await write(`/platform/subscribers/${businessId}/payments`,{
+   planId:plan.id,method:'CASH',confirmed:true,requestKey:randomUUID(),reference:randomUUID(),
+  });
+  expect(payment.status,payment.text).toBe(201);
+  const term=await db.manualSubscriptionPayment.findUniqueOrThrow({where:{id:payment.body.id}});
+  expect(term.amountMinor).toBe(interval==='MONTH'?monthly:yearly);
+  const days=(+term.endsAt- +term.startsAt)/86400000;
+  expect(days).toBeGreaterThanOrEqual(interval==='MONTH'?28:365);
+  expect(days).toBeLessThanOrEqual(interval==='MONTH'?31:366);
+  const branch=(n:number)=>write(path+'/locations',{name:'Shop '+n,kind:'SHOP',code:'SHOP-'+n,address:''},subscriber);
+  for(let i=1;i<shops;i++)expect((await branch(i)).status).toBe(201);
+  expect((await Promise.all([branch(shops),branch(shops+1)])).map(r=>r.status).sort()).toEqual([201,409]);
+
+  const disabled=[];
+  for(let i=0;i<seats;i++){
+   const userId=randomUUID();ids.push(userId);
+   await db.authUser.create({data:{id:userId,email:userId+'@example.test',name:'Seat test',passwordHash:hash}});
+   const disabledAt=i>=seats-2?new Date():null;
+   const member=await db.membership.create({data:{businessId,userId,role:'VIEWER',disabledAt}});
+   if(disabledAt)disabled.push(member.id);
+  }
+  const results=await Promise.all(disabled.map(id=>write(path+'/members/'+id,{active:true,revision:0},subscriber,'patch')));
+  expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+  expect(results.find(r=>r.status===409)?.body.error.code).toBe('MEMBER_LIMIT_REACHED');
+  expect(await db.membership.count({where:{businessId,disabledAt:null}})).toBe(seats);
+
+  const reports=path+'/workflows/reports/', range='?from=2025-01-01&to=2025-01-31';
+  const insights=reports+'plan-insights'+range;
+  for(const stranger of [admin,other])expect((await get(insights,stranger)).status).toBe(403);
+  const report=await get(insights,subscriber);
+  expect(report.status,report.text).toBe(tier==='STARTER'?403:200);
+  if(tier!=='STARTER'){
+   expect(report.body.branches).toHaveLength(shops);
+   expect((await get(reports+'plan-insights?from=2025-01-01&to=2025-02-01',subscriber)).status).toBe(422);
+  }
+  expect(!!report.body.consolidated).toBe(tier==='PRO');
+  if(tier!=='PRO'){
+   expect((await write(reports+'finance-ai',{from:'2025-01-01',to:'2025-01-31',lang:'ar'},subscriber)).status).toBe(403);
+   expect((await write(path+'/workflows/report-delivery/settings',{revision:0,enabled:true,language:'ar',reportTypes:['SALES']},subscriber,'put')).status).toBe(403);
+  }
+  expect((await auth.transaction(tx=>billingState(tx,businessId,new Date(+term.endsAt-1)))).active).toBe(true);
+  expect((await auth.transaction(tx=>billingState(tx,businessId,term.endsAt))).active).toBe(false);
+ });
+}

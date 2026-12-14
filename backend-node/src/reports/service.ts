@@ -7,8 +7,21 @@ import {locationScope,fail} from '../workflows/shared.js';
 import {credit} from '../workflows/service.js';
 import {fixed,scaled} from '../operations/decimal.js';
 import {currencyDigits,lineGross} from '../sales/money.js';
-export type ReportQuery={from:string;to:string;locationId?:string;view:'summary'|'stock'|'sales'|'purchases'|'returns'|'payments'|'expenses'|'profit'|'cash'|'balances'|'refunds';page:number;lowStock:boolean;export:boolean};
+import {billingState, planFeatures} from '../billing/entitlements.js';
+export type ReportQuery={from:string;to:string;locationId?:string;view:'summary'|'stock'|'sales'|'purchases'|'returns'|'payments'|'expenses'|'profit'|'cash'|'balances'|'refunds';page:number;lowStock:boolean;export:boolean;format?:'rows'};
 export function csvCell(v:unknown){let s=v==null?'':String(v);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
+
+async function exportReport(tx:Tx, businessId:string, userId:string, q:ReportQuery,
+ base:{currency:string;from:string;to:string}, headers:string[], rows:Record<string,unknown>[]) {
+ await tx.authAudit.create({data:{businessId,userId,action:'report.exported',changes:{view:q.view,rowCount:rows.length}}});
+ if(q.format==='rows')return {...base,headers,items:rows,total:rows.length};
+ const csv=[headers.map(csvCell).join(','),...rows.map(row=>headers.map(key=>csvCell(row[key])).join(','))].join('\r\n');
+ return {...base,filename:`${q.view}-${q.from}-${q.to}.csv`,csv,total:rows.length};
+}
+
+const metricRows=(metrics:Record<string,unknown>, currency:string)=>Object.entries(metrics)
+ .map(([metric,amount])=>({metric,amount,currency:metric==='saleCount'||metric==='zeroStockProducts'?'':currency}));
+
 export class ReportService{
  constructor(readonly auth:AuthService){}
  async read(ctx:AuthContext,bid:string,q:ReportQuery){return this.auth.transaction(async tx=>{
@@ -17,6 +30,8 @@ export class ReportService{
   if (['profit','payments','expenses','cash','balances','refunds'].includes(q.view)) requireOwnerPin(access);
   const pin = ownerPinStatus(access);
   const financeVisible = !pin.enabled || Boolean(pin.unlockedUntil && pin.unlockedUntil.getTime() > Date.now());
+  const state = q.view==='profit'||q.view==='summary' ? await billingState(tx,bid) : null;
+  const profitAllowed = !state?.subscription?.plan.tier || planFeatures(state.subscription.plan.tier,state.active).growth;
   const calendarDays=(new Date(q.to).getTime()-new Date(q.from).getTime())/86400000+1;
   if(calendarDays<1||calendarDays>366)fail('REPORT_RANGE',422);
   const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${q.from}::date)::timestamp AT TIME ZONE ${access.business.timezone} AS start,(${q.to}::date+1)::timestamp AT TIME ZONE ${access.business.timezone} AS end`;
@@ -25,25 +40,45 @@ export class ReportService{
   const limit=10000;
   if (q.view === 'profit') {
    if (!cost || !access.permissions['payments.view']) fail('FORBIDDEN',403);
+   if (!profitAllowed) fail('PLAN_FEATURE_REQUIRED',403);
    const totals = await summaryTotals(tx,bid,range,scoped,digits);
-   const { sales, customerReturns, netSales, expenses, grossProfit, estimatedProfit, estimatedCost,
+   const { saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
      damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue, unvaluedTransferLosses } = totals;
-   const metrics = {sales, customerReturns, netSales, expenses, grossProfit, estimatedProfit, estimatedCost,
+   const metrics = {saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
      damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue};
+   const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
+    ...(totals.hasTransferLosses?[currency]:[])]);
+   if(currencies.size>1)fail('REPORT_MIXED_CURRENCY',422);
+   const reportCurrency=[...currencies][0]??currency;
+   const metadata={...base,currency:reportCurrency,currencyDigits:currencyDigits(reportCurrency)};
    if (q.export) {
-    const csv = ['"metric","amount","currency"', ...Object.entries(metrics).map(([key,value]) =>
-      [key,value,currency].map(csvCell).join(','))].join('\r\n');
-    await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'report.exported',changes:{view:q.view,rowCount:Object.keys(metrics).length}}});
-    return {...base,filename:`profit-${q.from}-${q.to}.csv`,csv,total:Object.keys(metrics).length};
+    const result=await exportReport(tx,bid,ctx.user.id,q,metadata,['metric','amount','currency'],metricRows(metrics,reportCurrency));
+    return {...result,unvaluedTransferLosses};
    }
-   return {...base,...metrics,unvaluedTransferLosses};
+   return {...metadata,...metrics,unvaluedTransferLosses};
   }
   if(q.view==='summary'){
    const totals=await summaryTotals(tx,bid,range,{...(q.locationId?{locationId:q.locationId}:{}),...(where.location?{location:where.location}:{})},digits);
-   const {expenses,estimatedProfit,grossProfit,netTax,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue,...publicTotals}=totals;
+   const {expenses,estimatedProfit,grossProfit,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
    const received=purchase?await tx.purchaseDocument.findMany({where:{...scoped,kind:'RECEIPT',status:'COMPLETED',completedAt:range},include:{lines:true},take:limit+1}):null;
    if(received&&received.length>limit)fail('REPORT_TOO_LARGE',422);
-   return {...base,...publicTotals,...(received?{purchases:fixed(received.reduce((sum,r)=>sum+r.lines.reduce((a,l)=>a+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits)),0n),0n))}:{}),...(financeVisible&&access.permissions['payments.view']?{expenses}:{}),...(financeVisible&&cost&&access.permissions['payments.view']?{estimatedProfit,grossProfit,netTax,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
+   const canSeeExpenses=financeVisible&&access.permissions['payments.view'];
+   const canSeeProfit=canSeeExpenses&&cost&&profitAllowed;
+   const currencies=new Set([...salesCurrencies,...(received??[]).map(row=>row.currency),
+    ...(canSeeExpenses?expenseCurrencies:[]),...(canSeeProfit?costCurrencies:[]),...(canSeeProfit&&hasTransferLosses?[currency]:[])]);
+   if(currencies.size>1){
+    if(q.export)fail('REPORT_MIXED_CURRENCY',422);
+    return {...base,saleCount:totals.saleCount,zeroStockProducts:totals.zeroStockProducts,mixedCurrencies:true};
+   }
+   const reportCurrency=[...currencies][0]??currency;
+   const metadata={...base,currency:reportCurrency,currencyDigits:currencyDigits(reportCurrency)};
+   const metrics={...publicTotals,...(received?{purchases:fixed(received.reduce((sum,r)=>sum+r.lines.reduce((a,l)=>a+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n),0n))}:{}),
+    ...(canSeeExpenses?{expenses}:{}),...(canSeeProfit?{estimatedProfit,grossProfit,transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
+   if(q.export){
+    const result=await exportReport(tx,bid,ctx.user.id,q,metadata,['metric','amount','currency'],metricRows(metrics,reportCurrency));
+    return {...result,...(canSeeProfit?{unvaluedTransferLosses}:{})};
+   }
+   return {...metadata,...metrics,...(canSeeProfit?{unvaluedTransferLosses}:{})};
   }
   if((q.view==='purchases'||q.view==='balances')&&!purchase)fail('FORBIDDEN',403);if(['payments','expenses','refunds','cash'].includes(q.view)&&!access.permissions['payments.view'])fail('FORBIDDEN',403);
   if(q.view==='cash'&&!access.permissions['cash.close'])fail('FORBIDDEN',403);
@@ -63,7 +98,11 @@ export class ReportService{
   }else if(q.view==='sales'){
    const where={...scoped,status:'COMPLETED' as const,completedAt:range};
    if(!q.export)pagedTotal=await tx.sale.count({where});
-   rows=(await tx.sale.findMany({where,orderBy:[{completedAt:'desc'},{id:'asc'}],...paging})).map(r=>({reference:r.reference,location:r.locationName,date:r.completedAt?.toISOString(),customer:r.customerName,total:r.total.toFixed(currencyDigits(r.currency)),currency:r.currency}));
+   rows=(await tx.sale.findMany({where,orderBy:[{completedAt:'desc'},{id:'asc'}],...paging})).map(r=>({
+    reference:r.reference,location:r.locationName,date:r.completedAt?.toISOString(),customer:r.customerName,
+    subtotal:r.subtotal.toFixed(r.currencyDigits),discount:r.discount.toFixed(r.currencyDigits),
+    tax:r.tax.toFixed(r.currencyDigits),total:r.total.toFixed(r.currencyDigits),currency:r.currency
+   }));
   }else if(q.view==='returns'){
    const where={...scoped,status:'COMPLETED',completedAt:range,kind:{in:purchase?['CUSTOMER_RETURN','SUPPLIER_RETURN']:['CUSTOMER_RETURN']}};
    if(!q.export)pagedTotal=await tx.adjustment.count({where});
@@ -102,7 +141,7 @@ export class ReportService{
    for(const r of receipts){const total=r.lines.reduce((s,l)=>s+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n);if(q.view==='balances'){const credit=scaled(creditsBySource.get(r.id)??'0'),paid=scaled(paymentsBySource.get(`${r.id}:SUPPLIER_PAYMENT`)??'0'),refunded=scaled(paymentsBySource.get(`${r.id}:SUPPLIER_REFUND`)??'0'),remaining=total-credit-paid+refunded;rows.push({reference:r.reference,supplier:r.supplierName,location:r.locationName,total:fixed(total),credit:fixed(credit),paid:fixed(paid),refundReceived:fixed(refunded),outstanding:fixed(remaining>0n?remaining:0n),refundDue:fixed(remaining<0n?-remaining:0n),currency:r.currency});}else rows.push({reference:r.reference,supplier:r.supplierName,location:r.locationName,date:r.completedAt?.toISOString(),total:fixed(total),currency:r.currency});}
   }
   if(rows.length>limit)fail('REPORT_TOO_LARGE',422);
-  if(q.export){const headers=Object.keys(rows[0]??{}),csv=[headers.map(csvCell).join(','),...rows.map(r=>headers.map(h=>csvCell(r[h])).join(','))].join('\r\n');await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'report.exported',changes:{view:q.view,rowCount:rows.length}}});return {...base,filename:`${q.view}-${q.from}-${q.to}.csv`,csv,total:rows.length};}
+  if(q.export)return exportReport(tx,bid,ctx.user.id,q,base,Object.keys(rows[0]??{}),rows);
   return {...base,headers:Object.keys(rows[0]??{}),page:q.page,pageSize:25,total:pagedTotal??rows.length,items:pagedTotal===undefined?rows.slice((q.page-1)*25,q.page*25):rows};
  });}
 }
@@ -118,19 +157,31 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
    if([sales,returns,entries,losses].some(r=>r.length>limit))fail('REPORT_TOO_LARGE',422);
    const sold=sales.reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n),customerReturns=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n),expenses=entries.filter(e=>e.kind==='EXPENSE').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n);
    const collectedTax=sales.reduce((s,d)=>s+scaled(d.tax.toFixed(4)),0n),returnedTax=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.tax.toFixed(4)),0n),0n);
-   const saleCost=sales.reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled((l.costAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits))),0n),0n),recoveredCost=await recoveredReturnCost(tx,bid,returns.filter(d=>d.kind==='CUSTOMER_RETURN').flatMap(d=>d.lines),digits),damageCost=returns.filter(d=>d.kind==='DAMAGE').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.costAmount?.toFixed(4)??lineGross(l.quantity.toFixed(4),l.unitCost.toFixed(4),digits)),0n),0n);
+   const saleSubtotal=sales.reduce((sum,sale)=>sum+scaled(sale.subtotal.toFixed(4)),0n);
+   const salesDiscounts=sales.reduce((sum,sale)=>sum+scaled(sale.discount.toFixed(4)),0n);
+   const saleCost=sales.reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled((l.costAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits))),0n),0n),recoveredCost=await recoveredReturnCost(tx,bid,returns.filter(d=>d.kind==='CUSTOMER_RETURN').flatMap(d=>d.lines)),damageCost=returns.filter(d=>d.kind==='DAMAGE').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.costAmount?.toFixed(4)??lineGross(l.quantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits)),0n),0n);
    // FIFO returns credit the source receipt but remove the oldest carrying cost.
    // Historical returns have no stored FIFO cost; preserve their existing treatment.
    const supplierReturnAdjustment=returns.filter(d=>d.kind==='SUPPLIER_RETURN').reduce((sum,d)=>sum+d.lines.reduce((value,l)=>value+(l.costAmount===null?0n:scaled(l.amount.toFixed(4))-scaled(l.costAmount.toFixed(4))),0n),0n);
    const countAdjustmentValue=returns.filter(d=>d.kind==='COUNT').reduce((sum,d)=>sum+d.lines.reduce((value,l)=>{
     const delta=scaled(l.delta.toFixed(4));
-    const amount=scaled(l.costAmount?.toFixed(4)??lineGross(fixed(delta<0n?-delta:delta),l.unitCost.toFixed(4),digits));
+    const amount=scaled(l.costAmount?.toFixed(4)??lineGross(fixed(delta<0n?-delta:delta),l.unitCost.toFixed(4),d.currencyDigits));
     return value+(delta<0n?-amount:amount);
    },0n),0n);
    const lossLines=losses.flatMap(event=>event.lines),unvaluedTransferLosses=lossLines.filter(line=>line.unitCost===null&&line.costAmount===null).length;
    const transferLossCost=lossLines.reduce((sum,line)=>sum+(line.costAmount!==null?scaled(line.costAmount.toFixed(4)):line.unitCost===null?0n:scaled(lineGross(line.quantity.toFixed(4),line.unitCost.toFixed(4),digits))),0n);
    const low=await tx.stockBalance.count({where:{...scoped,onHand:{lte:0}}});
- return {saleCount:sales.length,sales:fixed(sold),customerReturns:fixed(customerReturns),netSales:fixed(sold-customerReturns),netTax:fixed(collectedTax-returnedTax),expenses:fixed(expenses),zeroStockProducts:low,grossProfit:fixed(sold-customerReturns-collectedTax+returnedTax-saleCost+recoveredCost),estimatedProfit:unvaluedTransferLosses?null:fixed(sold-customerReturns-collectedTax+returnedTax-saleCost+recoveredCost-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment),transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(saleCost-recoveredCost),damageCost:fixed(damageCost),supplierReturnAdjustment:fixed(supplierReturnAdjustment),countAdjustmentValue:fixed(countAdjustmentValue)};
+ const netSalesExTax=sold-customerReturns-collectedTax+returnedTax;
+ const grossProfit=netSalesExTax-saleCost+recoveredCost;
+ return {saleCount:sales.length,saleSubtotal:fixed(saleSubtotal),salesDiscounts:fixed(salesDiscounts),salesTax:fixed(collectedTax),
+  sales:fixed(sold),customerReturns:fixed(customerReturns),netSales:fixed(sold-customerReturns),netTax:fixed(collectedTax-returnedTax),netSalesExTax:fixed(netSalesExTax),
+  expenses:fixed(expenses),zeroStockProducts:low,grossProfit:fixed(grossProfit),
+  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment),
+  transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(saleCost-recoveredCost),damageCost:fixed(damageCost),
+  supplierReturnAdjustment:fixed(supplierReturnAdjustment),countAdjustmentValue:fixed(countAdjustmentValue),
+  salesCurrencies:new Set([...sales.map(row=>row.currency),...returns.filter(row=>row.kind==='CUSTOMER_RETURN').map(row=>row.currency)]),
+  expenseCurrencies:new Set(entries.filter(row=>row.kind==='EXPENSE').map(row=>row.currency)),
+  costCurrencies:new Set(returns.filter(row=>row.kind!=='CUSTOMER_RETURN').map(row=>row.currency)),hasTransferLosses:lossLines.length>0};
 }
 
 
@@ -138,10 +189,10 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
 // credits. Rounding every partial return independently invents or loses cents.
 // Include earlier returns and damaged quantities so date-filtered reports remain
 // additive and never recover more than the original cost.
-async function recoveredReturnCost(tx:Tx,bid:string,current:Prisma.AdjustmentLineGetPayload<{}>[],digits:number){
+async function recoveredReturnCost(tx:Tx,bid:string,current:Prisma.AdjustmentLineGetPayload<{}>[]){
  const sourceIds=[...new Set(current.flatMap(l=>l.sourceLineId?[l.sourceLineId]:[]))];
  if(!sourceIds.length)return 0n;
- const sources=await tx.saleLine.findMany({where:{businessId:bid,id:{in:sourceIds}}});
+ const sources=await tx.saleLine.findMany({where:{businessId:bid,id:{in:sourceIds}},include:{sale:{select:{currencyDigits:true}}}});
  const sourceById=new Map(sources.map(l=>[l.id,l]));
  const history=await tx.adjustmentLine.findMany({where:{businessId:bid,sourceLineId:{in:sourceIds},document:{kind:'CUSTOMER_RETURN',status:'COMPLETED'}},orderBy:[{document:{completedAt:'asc'}},{id:'asc'}],take:10001});
  if(history.length>10000)fail('REPORT_TOO_LARGE',422);
@@ -150,6 +201,7 @@ async function recoveredReturnCost(tx:Tx,bid:string,current:Prisma.AdjustmentLin
  for(const line of history){
   const source=sourceById.get(line.sourceLineId!);if(!source)fail('NOT_FOUND',404);
   const before=cumulative.get(source.id)??{quantity:0n,cost:0n},quantity=scaled(line.quantity.toFixed(4));
+  const digits=source.sale.currencyDigits;
   const total=source.costAmount?.toFixed(4)??lineGross(source.baseQuantity.toFixed(4),source.unitCost.toFixed(4),digits);
   const amount=scaled(credit(total,source.baseQuantity.toFixed(4),before.quantity,before.cost,quantity,digits));
   cumulative.set(source.id,{quantity:before.quantity+quantity,cost:before.cost+amount});

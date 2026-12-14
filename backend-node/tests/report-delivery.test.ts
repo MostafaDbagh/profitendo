@@ -99,7 +99,10 @@ it('manual reporting works with automatic reports off and reconciles sales, tax-
  const draft=await api('/sales',{clientKey:randomUUID(),locationId:source,lines:[{productId:p,quantity:'2'}]});expect(draft.status,draft.text).toBe(201);
  const sale=await api(`/sales/${draft.body.id}/checkout`,{clientKey:randomUUID(),revision:0,expectedTotal:'20.0000',confirm:true,payment:{method:'CASH',received:'20',reference:''}});expect(sale.status,sale.text).toBe(200);
  const ret=await adjustment('CUSTOMER_RETURN',[{productId:p,sourceLineId:sale.body.lines[0].id,quantity:'1',condition:'RESTOCK'}],{sourceId:sale.body.id});expect((await approve(ret)).status).toBe(200);
- expect((await pay('CUSTOMER_REFUND','10',{sourceId:ret.id,method:'CASH'})).status).toBe(201);expect((await pay('EXPENSE','2',{method:'CASH'})).status).toBe(201);
+ const refunds=await db.moneyEntry.findMany({where:{businessId:business,sourceId:ret.id,kind:'CUSTOMER_REFUND',method:'CASH'}});
+ expect(refunds).toHaveLength(1);
+ expect(Number(refunds[0]!.amount)).toBe(10);
+ expect((await pay('EXPENSE','2',{method:'CASH'})).status).toBe(201);
  expect((await write('/cash',{locationId:source,day:today,opening:'100',expected:'108',counted:'108',confirm:true})).status).toBe(200);
  const input={clientKey:randomUUID(),from:today,to:today,locationId:source};const responses=await Promise.all([write('/report-delivery/send',input),write('/report-delivery/send',input)]);expect(responses.map(r=>r.status)).toEqual([202,202]);expect(responses[0]!.body.id).toBe(responses[1]!.body.id);manualId=responses[0]!.body.id;expect((await write('/report-delivery/send',{...input,locationId:destination})).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
  expect((await prepareReportBatch(db,settings)).prepared).toBe(1);

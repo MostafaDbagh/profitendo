@@ -4,7 +4,9 @@ import { requireBusiness } from '../businesses/access.js';
 import { requirePlatform } from '../platform/service.js';
 import { billingState, lockCapacity, memberUsage } from './entitlements.js';
 import { requireBillingOwner } from './access.js';
-export type PlanInput = { code: string; name: string; nameAr: string; priceMinor: number | null; currency: string; interval: string; trialDays: number; maxMembers: number; maxWarehouses: number; maxShops: number };
+import { emailConfigured } from '../auth/mail-settings.js';
+import { aiConfigured } from '../reports/plan-insights.js';
+export type PlanInput = { code: string; name: string; nameAr: string; priceMinor: number | null; currency: string; interval: string; trialDays: number; maxMembers: number; maxWarehouses: number; maxShops: number; tier?: string | null };
 async function createTrial(tx: Tx, actorId: string, businessId: string, plan: { id: string; trialDays: number }, automatic = false) {
   const start = new Date();
   const end = new Date(start.getTime() + plan.trialDays * 86400000);
@@ -23,6 +25,17 @@ async function createTrial(tx: Tx, actorId: string, businessId: string, plan: { 
 
 export class BillingService {
   constructor(readonly auth: AuthService) {}
+  async publicPlans() {
+    const plans = await this.auth.db.billingPlan.findMany({
+      where:{published:true,archivedAt:null,tier:{not:null},priceMinor:{not:null}},
+      select:{tier:true,name:true,nameAr:true,priceMinor:true,currency:true,interval:true,maxShops:true,maxMembers:true},
+      orderBy:[{priceMinor:'asc'},{id:'asc'}],
+    });
+    return {plans,availability:this.serviceAvailability()};
+  }
+  private serviceAvailability() {
+    return {ai:aiConfigured(),email:emailConfigured(process.env)};
+  }
   async startTrialsAfterSignIn(ctx: AuthContext) {
     if (this.auth.stage(ctx) !== 'authenticated') return;
     await this.auth.transaction(async tx => {
@@ -62,6 +75,7 @@ export class BillingService {
       const hasPaidHistory = !!paidUntil || !!await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
       return { status, active, manualTermId, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
         locationUsage: { maxWarehouses: await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}}), maxShops: await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}}) },
+        availability:this.serviceAvailability(),
         plans: await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ priceMinor: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }) };
     });
   }
@@ -108,6 +122,8 @@ export class BillingService {
       const before=await tx.billingPlan.findUnique({where:{id}});
       if(!before || before.archivedAt)throw new ApiError(404,'NOT_FOUND','Plan not found');
       if(before.revision!==revision)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
+      input={...input,tier:input.tier===undefined?before.tier:input.tier};
+      if(input.tier && input.priceMinor===null)throw new ApiError(422,'VALIDATION_ERROR','Paid tiers require a price');
       if(before.published && input.priceMinor===null && !input.trialDays)throw new ApiError(409,'PLAN_UNAVAILABLE','A published trial requires a duration');
       const linked=await tx.businessSubscription.count({where:{planId:id}})||await tx.billingCheckout.count({where:{planId:id}})||await tx.paidApproval.count({where:{OR:[{planId:id},{requestedPlanId:id}]}})||await tx.manualSubscriptionPayment.count({where:{planId:id}});
       if(!editCatalog && (before.published||linked))throw new ApiError(409,'PLAN_IN_USE','Plan is already in use');

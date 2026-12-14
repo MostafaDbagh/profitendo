@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -55,13 +56,13 @@ try{
  const mail=await db.authMail.findFirstOrThrow({where:{report:{businessId:business.id,automatic:false}}});await db.authMail.update({where:{id:mail.id},data:{createdAt:new Date(0)}});const sent:string[]=[];await deliverMailBatch(db,settings,async payload=>{sent.push(payload.text);},1);assert.equal(sent.length,1);assert(sent[0]!.includes('Daily reports market'));assert(sent[0]!.includes('$100.00'));
  await page.getByRole('button',{name:'Refresh reports',exact:true}).click();await page.getByText('Ready in app · email sent',{exact:true}).waitFor();
  for(const lang of ['en','ar']){
-  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
   for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:1000});await page.keyboard.press('Shift');await shot(page,`${lang}-${width}-settings`);}
   await page.getByRole('button',{name:lang==='ar'?'عرض التقرير':'View report',exact:true}).first().click();await page.getByRole('dialog').getByRole('heading',{name:'Cash closing',exact:true}).waitFor();
   for(const width of [390,768,1440]){await page.setViewportSize({width,height:1000});await shot(page,`${lang}-${width}-detail`);}
   await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});
  }
- await page.getByRole('button',{name:'English',exact:true}).click();await page.locator('#closing-report-language').selectOption('ar');
+ await chooseDisplayLanguage(page,'en');await page.locator('#closing-report-language').selectOption('ar');
  await page.getByLabel('Gross profit',{exact:true}).uncheck();await page.getByRole('button',{name:'Save report settings',exact:true}).click();await page.getByRole('status').filter({hasText:'Report settings saved.'}).waitFor();await page.getByRole('button',{name:'Send report now',exact:true}).click();await page.getByRole('status').filter({hasText:'Report requested.'}).waitFor();await prepareReportBatch(db,settings);await page.getByRole('button',{name:'Refresh reports',exact:true}).click();await page.getByRole('button',{name:'View report',exact:true}).first().click();await page.getByRole('dialog').getByRole('heading',{name:'الإغلاق النقدي',exact:true}).waitFor();assert.equal(await page.getByRole('dialog').getByRole('heading',{name:'إجمالي الربح',exact:true}).count(),0);await shot(page,'ar-report-content');await page.keyboard.press('Escape');
  const staff=await actor('WAREHOUSE_STAFF',business.id,shop.id);await staff.goto(settings.appOrigin+'/business-v2');assert.equal(await staff.getByRole('button',{name:'Closing reports',exact:true}).count(),0);
  assert.deepEqual(errors,[]);console.log('PASS: UI automatic close trigger, switches off/on, manual send while off, same email/app report, selected reports, Arabic content, five widths and staff restrictions');

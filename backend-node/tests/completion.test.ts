@@ -434,6 +434,12 @@ it('refunds snapshotted tax across partial returns and excludes it from estimate
   await db.business.update({where:{id:business},data:{salesTaxRate:'5'}});
   const sale=await sold('3','10'),line=sale.lines[0];expect(Number(sale.total)).toBe(31.5);
   const after=(await summary()).body;expect(Number(after.estimatedProfit)-Number(before.estimatedProfit)).toBeCloseTo(30-29.63,4);
+  expect(Number(after.salesTax)-Number(before.salesTax)).toBe(1.5);
+  expect(Number(after.netSalesExTax)-Number(before.netSalesExTax)).toBe(30);
+  const exportRows=await get(`/reports?from=${day}&to=${day}&view=sales&export=true&format=rows`,await actor('OWNER'));
+  expect(exportRows.status).toBe(200);
+  expect(exportRows.body.items.find((row:{reference:string})=>row.reference===sale.reference))
+   .toMatchObject({subtotal:'30.00',discount:'0.00',tax:'1.50',total:'31.50',currency:'USD'});
   await db.business.update({where:{id:business},data:{salesTaxRate:'20'}});
   let refunded=0,tax=0;
   for(let i=0;i<3;i++){
@@ -600,6 +606,17 @@ it('rejects linked settlements in a different currency without consuming the bal
    const result=await pay(kind!,'1',{sourceId});expect(result.body.error?.code).toBe('PAYMENT_CURRENCY_MISMATCH');
   }
   expect((await get(`/balances/${ret.id}?kind=CUSTOMER`)).body.outstanding).toBe('12.0000');
+  const aedSale=await sold();
+  const today=await treasuryDay(),period=`from=${today}&to=${today}`,reportOwner=await actor('OWNER');
+  const mixed=await get(`/reports?${period}&view=summary`,reportOwner);
+  expect(mixed.body.mixedCurrencies).toBe(true);
+  expect(mixed.body).not.toHaveProperty('sales');
+  const profitExport=await get(`/reports?${period}&view=profit&export=true&format=rows`,reportOwner);
+  expect(profitExport.status).toBe(422);
+  expect(profitExport.body.error.code).toBe('REPORT_MIXED_CURRENCY');
+  const salesExport=await get(`/reports?${period}&view=sales&export=true&format=rows`,reportOwner);
+  expect(salesExport.status,salesExport.text).toBe(200);
+  expect(salesExport.body.items.find((row:{reference:string})=>row.reference===aedSale.reference).currency).toBe('AED');
   await db.business.update({where:{id:business},data:{baseCurrency:'JPY'}});
   const day=new Date().toISOString().slice(0,10),report=await get(`/reports?from=${day}&to=${day}&view=sales&export=true`);
   expect(report.body.csv.split('\r\n').find((row:string)=>row.includes(sale.reference))).toContain(Number(sale.total).toFixed(2));

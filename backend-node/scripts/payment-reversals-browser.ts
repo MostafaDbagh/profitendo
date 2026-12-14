@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -49,7 +50,7 @@ try{
  await page.getByRole('button',{name:'Review payment',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
  await page.getByRole('button',{name:'Reverse entry',exact:true}).waitFor();await shot(page,'before-reversal');
  for(const lang of ['en','ar']){
-  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
   const button=page.getByRole('button',{name:lang==='ar'?'عكس القيد':'Reverse entry',exact:true});await button.click();
   const dialog=page.getByRole('dialog');await dialog.waitFor();
   assert.equal(await dialog.getByRole('button',{name:lang==='ar'?'تأكيد العكس':'Confirm reversal',exact:true}).isDisabled(),true);
@@ -58,7 +59,7 @@ try{
   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});await page.waitForFunction(el=>el===document.activeElement,await button.elementHandle());
   for(const width of [320,768,1440]){await page.setViewportSize({width,height:1000});await shot(page,`${lang}-${width}-history`);}
  }
- await page.getByRole('button',{name:'English',exact:true}).click();await page.getByRole('button',{name:'Reverse entry',exact:true}).click();
+ await chooseDisplayLanguage(page,'en');await page.getByRole('button',{name:'Reverse entry',exact:true}).click();
  await page.locator('#reversal-reason').fill('Duplicate expense was entered by mistake');await page.getByRole('dialog').getByRole('checkbox').check();
  // Simulate response loss after commit. Retry must return the same correction.
  let dropped=false;await page.route('**/workflows/payments/*/reverse',async route=>{const u=new URL(route.request().url());const response=await route.fetch({url:`http://localhost:4305${u.pathname}`});if(!dropped){dropped=true;assert.equal(response.status(),201);await route.abort('failed');}else await route.fulfill({response});});

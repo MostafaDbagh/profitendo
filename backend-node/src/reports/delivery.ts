@@ -7,11 +7,13 @@ import {requireBusiness} from '../businesses/access.js';
 import {decrypt} from '../auth/crypto.js';
 import {hash,fail,entitled} from '../workflows/shared.js';
 import {businessDay} from '../finance/cash.js';
+import {billingState,requirePlanFeature} from '../billing/entitlements.js';
 import {activeReportPartners,allowedReportTypes,partnerRecipients,partnerRecipientsSchema,reportRecipient,reportTypes} from './delivery-access.js';
 export const preferenceSchema=z.object({revision:z.number().int().min(0),enabled:z.boolean(),reportTypes:z.array(z.enum(reportTypes)).min(1).max(6).refine(v=>new Set(v).size===v.length),language:z.enum(['en','ar']),partnerRecipients:partnerRecipientsSchema.optional(),extraEmails:z.array(z.string().trim().email().max(254).transform(email=>email.toLowerCase())).max(2).optional()}).strict();
 export const sendReportSchema=z.object({clientKey:z.uuid(),from:z.iso.date(),to:z.iso.date(),locationId:z.uuid().optional()}).strict();
 export async function queueClosingReports(tx:Tx,close:CashClose){
  const preferences=await tx.reportPreference.findMany({where:{businessId:close.businessId,enabled:true}});
+ if(!preferences.length || (await billingState(tx,close.businessId)).subscription?.plan.tier)return;
  const data=[];
  for(const p of preferences){if(!await reportRecipient(tx,close.businessId,p.userId,p.reportTypes,close.locationId))continue;
   data.push({businessId:close.businessId,userId:p.userId,requestKey:`close:${close.id}`,requestHash:hash({closeId:close.id}),automatic:true,closeId:close.id,locationId:close.locationId,fromDay:close.day,toDay:close.day,reportTypes:p.reportTypes,language:p.language,extraEmails:p.extraEmails,partnerRecipients:partnerRecipients(p.partnerRecipients),createdAt:close.createdAt});
@@ -31,7 +33,7 @@ export class ReportDeliveryService{
  async save(ctx:AuthContext,bid:string,input:z.infer<typeof preferenceSchema>){try{return await this.auth.transaction(async tx=>{
   const a=await requireBusiness(this.auth,tx,ctx,bid,'reports.deliver');if(!a.permissions['reports.view']||!a.permissions['locations.view'])fail('FORBIDDEN',403);
   await tx.$queryRaw`SELECT id FROM businesses WHERE id=${bid}::uuid FOR UPDATE`;
-  if(input.enabled){await entitled(tx,bid);if(!a.user.emailVerifiedAt||input.reportTypes.some(t=>!allowedReportTypes(a.permissions).includes(t)))fail('FORBIDDEN',403);}
+  if(input.enabled){await requirePlanFeature(tx,bid,'pro');if(!a.user.emailVerifiedAt||input.reportTypes.some(t=>!allowedReportTypes(a.permissions).includes(t)))fail('FORBIDDEN',403);}
   const prior=await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:bid,userId:ctx.user.id}}});if((prior?.revision??0)!==input.revision)fail('REVISION_CONFLICT');
   const recipients=input.partnerRecipients??partnerRecipients(prior?.partnerRecipients);
   if(input.partnerRecipients!==undefined&&a.membership.role!=='OWNER'&&recipients.length)fail('FORBIDDEN',403);
@@ -52,7 +54,7 @@ export class ReportDeliveryService{
   const requestHash=hash(input),prior=await tx.reportDelivery.findUnique({where:{businessId_userId_requestKey:{businessId:bid,userId:ctx.user.id,requestKey:input.clientKey}}});if(prior){if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return {id:prior.id};}
   const pref=await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:bid,userId:ctx.user.id}}});if(!pref)fail('REPORT_SETTINGS_REQUIRED',422);
   if(!await reportRecipient(tx,bid,ctx.user.id,pref.reportTypes,input.locationId??null))fail('FORBIDDEN',403);
-  const days=(Date.parse(input.to)-Date.parse(input.from))/86400000+1;if(days<1||days>366||input.to>businessDay(new Date(),a.business.timezone))fail('REPORT_RANGE',422);await entitled(tx,bid);
+  const days=(Date.parse(input.to)-Date.parse(input.from))/86400000+1;if(days<1||days>366||input.to>businessDay(new Date(),a.business.timezone))fail('REPORT_RANGE',422);await entitled(tx,bid);await requirePlanFeature(tx,bid,'pro');
   const row=await tx.reportDelivery.create({data:{id:randomUUID(),businessId:bid,userId:ctx.user.id,requestKey:input.clientKey,requestHash,locationId:input.locationId??null,fromDay:input.from,toDay:input.to,reportTypes:pref.reportTypes,language:pref.language,extraEmails:a.membership.role==='OWNER'?pref.extraEmails:[],partnerRecipients:a.membership.role==='OWNER'?partnerRecipients(pref.partnerRecipients):[]}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'reports.manual_requested',targetId:row.id}});return {id:row.id};
  });}catch(error){if(retry&&(error as {code?:string}).code==='P2002')return this.send(ctx,bid,input,false);throw error;}}

@@ -23,6 +23,20 @@ export async function billingState(tx: Tx, businessId: string, now = new Date())
 export async function lockCapacity(tx: Tx, businessId: string) {
   await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${`billing:${businessId}`}, 0))`;
 }
+
+export function planFeatures(tier: string | null | undefined, active: boolean) {
+  return {
+    growth: active && tier !== 'STARTER',
+    pro: active && tier !== 'STARTER' && tier !== 'GROWTH',
+  };
+}
+
+export async function requirePlanFeature(tx: Tx, businessId: string, feature: 'growth' | 'pro') {
+  const state = await billingState(tx, businessId);
+  if (!planFeatures(state.subscription?.plan.tier, state.active)[feature]) {
+    throw new ApiError(403, 'PLAN_FEATURE_REQUIRED', 'This feature requires a subscription upgrade');
+  }
+}
 export async function memberUsage(tx: Tx, businessId: string, exclude: { email?: string; invitationId?: string } = {}) {
   const activeMembers = await tx.membership.count({ where: { businessId, disabledAt: null } });
   const pendingInvitations = await tx.invitation.count({ where: { businessId, usedAt: null, revokedAt: null, expiresAt: { gt: new Date() },

@@ -106,7 +106,17 @@ it('reconciles a packed purchase, partial deliveries/transfers, taxed mixed paym
  for(const [sale,quantity,condition,method,expected] of [[cash,'2','RESTOCK','CASH',9.45],[card,'1','DAMAGED','CARD',5.25]] as const){
   const returned=ok(await approve(await adjustment('CUSTOMER_RETURN',[{productId:p.id,sourceLineId:sale.lines[0].id,quantity,condition}],{locationId:shop.id,sourceId:sale.id})));expect(Number(returned.total)).toBe(expected);
   const key=randomUUID(),input={locationId:shop.id,sourceId:returned.id,method,clientKey:key};
-  const payment=ok(await pay('CUSTOMER_REFUND',String(expected),input),201);expect(ok(await pay('CUSTOMER_REFUND',String(expected),input),201).id).toBe(payment.id);
+  if(method==='CASH'){
+   // Approval already refunded the cash sale. A second payout must be rejected.
+   expect((await pay('CUSTOMER_REFUND',String(expected),input)).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');
+  }else{
+   const payment=ok(await pay('CUSTOMER_REFUND',String(expected),input),201);
+   expect(ok(await pay('CUSTOMER_REFUND',String(expected),input),201).id).toBe(payment.id);
+  }
+  const refunds=await db.moneyEntry.findMany({where:{businessId:business,sourceId:returned.id,kind:'CUSTOMER_REFUND'}});
+  expect(refunds).toHaveLength(1);
+  expect(refunds[0]!.method).toBe(method);
+  expect(Number(refunds[0]!.amount)).toBe(expected);
   expect(Number(ok(await get(`/balances/${returned.id}?kind=CUSTOMER`)).outstanding)).toBe(0);await checkpoint(38,8);
  }
  ok(await approve(await adjustment('DAMAGE',[{productId:p.id,quantity:'1'}],{locationId:shop.id})));await checkpoint(38,7);

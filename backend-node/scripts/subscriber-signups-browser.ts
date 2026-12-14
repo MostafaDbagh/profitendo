@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import {chromium} from 'playwright';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
@@ -25,7 +26,7 @@ try{
  const businessName='Signup Test Business';
  await page.goto(settings.appOrigin+'/platform-v2?tab=subscribers');await page.locator('#subscriber-search').fill(businessName);await page.locator('main form button').click();await page.getByText(businessName,{exact:true}).waitFor();
  for(const lang of ['en','ar']){
-  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
+  if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
   for(const width of [390,1440]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${artifacts}/${process.env.BASELINE?'before':'after'}-${lang}-${width}.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
  }
  if(!process.env.BASELINE){assert(await page.getByText('+971501234567',{exact:true}).count());await page.locator('#subscriber-search').fill(email);await page.locator('main form button').click();await page.getByText(businessName,{exact:true}).waitFor();}

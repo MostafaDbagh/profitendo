@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -22,7 +23,7 @@ async function actor(role:'OWNER'|'CASHIER',businessId:string){
  const context=await browser.newContext({viewport:{width:1440,height:1100}});await context.addCookies([{name:settings.cookieName,value:session.token,url:'http://localhost:4000',httpOnly:true,sameSite:'Lax'}]);
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('request',req=>{if(process.env.BROWSER_PRIMARY_TEST==='true'&&req.url().startsWith('http://127.0.0.1:8001'))errors.push('Primary app called legacy API');});await page.route('http://127.0.0.1:8001/**',r=>r.fulfill({status:401,contentType:'application/json',body:'{"detail":"Not authenticated"}'}));await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return page;
 }
-async function open(page:Page,lang='en'){if(!page.url().includes('/business'))await page.goto(`${settings.appOrigin}/business-v2`);if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'المنتجات':'Products',exact:true}).click();await page.getByRole('table').waitFor();}
+async function open(page:Page,lang='en'){if(!page.url().includes('/business'))await page.goto(`${settings.appOrigin}/business-v2`);if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'المنتجات':'Products',exact:true}).click();await page.getByRole('table').waitFor();}
 try{
  const business=await db.business.create({data:{name:'Catalogue Browser Market'}});bids.push(business.id);
  await db.businessSubscription.create({data:{businessId:business.id,planId:'8ac8ae27-f871-47f2-8d70-e38b0aed295c',trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
@@ -50,7 +51,7 @@ try{
  await db.paidApproval.create({data:{businessId:business.id,planId:paidPlanId,requestedBy:ids[0]!,status:'APPROVED'}});
  await db.billingCheckout.create({data:{businessId:business.id,planId:paidPlanId,scope:'browser-test',providerPlanId:`P-${'A'.repeat(24)}`,providerSubscriptionId:'I-BROWSERTEST',providerStatus:'ACTIVE',paidFrom:new Date(Date.now()-86400000),paidUntil:new Date(Date.now()+20*86400000),paidTransaction:'BROWSERPAYMENT',activatedTransaction:'BROWSERPAYMENT'}});
  for(const lang of ['en','ar'])for(const width of [320,390,1440]){
-  await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);if(!page.url().includes('/business'))await page.goto(`${settings.appOrigin}/business-v2`);if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'الاشتراك':'Subscription',exact:true}).click();await page.getByText(lang==='ar'?'اشتراك مدفوع نشط':'Paid subscription active',{exact:true}).waitFor();await shot(page,`paid-${lang}-${width}`);
+  await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);if(!page.url().includes('/business'))await page.goto(`${settings.appOrigin}/business-v2`);if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'الاشتراك':'Subscription',exact:true}).click();await page.getByText(lang==='ar'?'اشتراك مدفوع نشط':'Paid subscription active',{exact:true}).waitFor();await shot(page,`paid-${lang}-${width}`);
  }
  assert.equal(errors.length,0,errors.join('; '));console.log('PASS: real catalogue create/edit/deactivate, barcode Enter lookup, cost privacy, placeholders and AR/EN layouts.');
 }finally{

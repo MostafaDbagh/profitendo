@@ -1,8 +1,12 @@
 import {formatQuantity} from '../../lib/quantity';
 import {generatedSkuPrefix} from '../../lib/productSku';
 import {unitLabel} from '../catalogue-v2/units';
-import {displayAmount} from './Totals';
 import {csvCell} from './receiptCsvUtils';
+
+function csvAmount(value) {
+  const [whole, fraction = ''] = value.split('.');
+  return `${whole}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
+}
 
 export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
   const order = doc.kind === 'ORDER';
@@ -16,7 +20,7 @@ export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
   ];
   if (doc.orderId) rows.push([c('linkedOrder'), doc.orderId]);
   if (doc.notes) rows.push([c('notes'), doc.notes]);
-  if (showCost) rows.push([c('documentCurrency'), doc.currency], [c('totalValue'), displayAmount(doc.totalValue)]);
+  if (showCost) rows.push([c('documentCurrency'), doc.currency], [c('totalValue'), csvAmount(doc.totalValue)]);
 
   const hasPacks = !planned && doc.lines.some(line => line.packName);
   const headers = planned ? ['productName', 'quantity', 'receivedQuantity'] : [
@@ -34,7 +38,7 @@ export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
         line.name, prefix ? `${prefix}…` : line.sku, line.barcodes?.join(' / '), unitLabel(line.unit, c),
         ...(hasPacks ? [line.packName, formatQuantity(line.quantity), formatQuantity(line.factor)] : []),
         formatQuantity(line.baseQuantity), ...(order ? [formatQuantity(line.receivedQuantity)] : []),
-        ...(showCost ? [line.unitCost, displayAmount(line.lineTotal)] : []),
+        ...(showCost ? [line.unitCost, csvAmount(line.lineTotal)] : []),
       ]);
     }
   }

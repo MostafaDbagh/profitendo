@@ -1,5 +1,6 @@
 import { approvalRouter } from './billing/approvals.js';
 import { supportRouter } from './support/router.js';
+import { BillingService } from './billing/service.js';
 import { platformBillingRouter } from './platform/billing.js';
 import { imageRouter } from './catalogue/image-router.js';
 import { completionRouter } from './workflows/router.js';
@@ -85,6 +86,10 @@ export function createApp(config: Pick<Config, 'CORS_ORIGINS'> & Partial<Pick<Co
     app.use('/api/platform', platformBillingRouter(auth,paypal?.scope));
     app.use('/api/platform', platformRouter(auth));
     app.use('/api/support', supportRouter(auth));
+    app.get('/api/billing/public-plans', async (_req,res)=>{
+      res.setHeader('Cache-Control','no-store');
+      res.json(await new BillingService(auth).publicPlans());
+    });
     app.use('/api/billing', paypalRouter(auth, paypal));
     app.use('/api/billing', approvalRouter(auth));
     app.use('/api/billing', billingRouter(auth));

@@ -4,7 +4,7 @@ import { Banknote, Check, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprou
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Pager, Table, buttonClass, primaryClass } from '../business-v2/UI';
-import { currencyFormatter } from '../../lib/currencyFormat';
+import {formatPlanPrice,PlanFeatures} from './PlanCatalogue';
 import { billingCopy, planName } from './copy';
 import { translator } from '../support-v2/copy';
 
@@ -33,29 +33,26 @@ const planLimits = [
 ];
 
 const planThemes = {
-  'business-basic-monthly': {icon:Sprout, color:'bg-emerald-100 text-emerald-800'},
-  'business-plus-monthly': {icon:Rocket, color:'bg-sky-100 text-sky-800'},
-  'business-pro-monthly': {icon:Gem, color:'bg-violet-100 text-violet-800'},
+  STARTER: {icon:Sprout, color:'bg-emerald-100 text-emerald-800'},
+  GROWTH: {icon:Rocket, color:'bg-sky-100 text-sky-800'},
+  PRO: {icon:Gem, color:'bg-violet-100 text-violet-800'},
 };
 
-function PlanDetails({plan,lang,showBadge=false}) {
-  const {icon:PlanIcon, color} = planThemes[plan.code] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
-  const featured = showBadge && plan.currency === 'USD' && plan.priceMinor === 2000 && plan.interval === 'MONTH';
-  const price = currencyFormatter(lang,{style:'currency',currency:plan.currency}).format(plan.priceMinor/100);
+function PlanDetails({plan,lang,alternate,availability}) {
+  const {icon:PlanIcon, color} = planThemes[plan.tier] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
+  const price = formatPlanPrice(plan);
   return <span className="block min-w-0 text-start">
     <span className="flex flex-wrap items-start justify-between gap-2">
       <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${color}`}>
         <PlanIcon size={23} aria-hidden="true"/>
       </span>
-      {featured && <span className="rounded-full bg-emerald-800 px-2.5 py-1 text-xs font-bold text-white">
-        {lang==='ar'?'الأكثر طلبًا':'Most requested'}
-      </span>}
     </span>
     <span className="mt-3 block break-words text-lg font-bold text-slate-900">{planName(plan,lang)}</span>
     <span className="mt-1 flex flex-wrap items-baseline gap-2">
       <bdi className="text-2xl font-bold tabular-nums text-emerald-800">{price}</bdi>
       <span className="text-sm text-slate-600">{billingCopy[lang][plan.interval]}</span>
     </span>
+    {alternate&&<span className="mt-1 flex flex-wrap gap-2 text-sm text-slate-600"><bdi dir="ltr">{formatPlanPrice(alternate)}</bdi>{billingCopy[lang][alternate.interval]}</span>}
     <span className="mt-3 grid gap-2 border-t border-slate-200 pt-3">
       {planLimits.map(({key,icon:Icon,en,ar}) => <span key={key} className="flex items-center gap-2 text-sm text-slate-700">
         <Icon size={16} className="shrink-0 text-slate-500" aria-hidden="true"/>
@@ -63,6 +60,7 @@ function PlanDetails({plan,lang,showBadge=false}) {
         <bdi className="ms-auto font-semibold tabular-nums text-slate-900">{plan[key]}</bdi>
       </span>)}
     </span>
+    {plan.tier&&<span className="mt-3 block"><PlanFeatures {...{plan,lang,availability}} limits={false}/></span>}
   </span>;
 }
 
@@ -77,6 +75,12 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const saving = useRef(false);
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
   const [selection, setSelection] = useState(null);
+  const [term,setTerm] = useState('MONTH');
+  const terms = ['MONTH','YEAR'].filter(interval=>paidPlans.some(plan=>plan.interval===interval));
+  const interval = terms.includes(term)?term:terms[0];
+  const visiblePlans = paidPlans.filter(plan=>plan.interval===interval);
+  const availability = state.data?.availability;
+  const alternate = plan => plan.tier && paidPlans.find(other=>other.tier===plan.tier&&other.interval!==plan.interval);
   const paymentOptionsId = useId();
   const [methodsExpanded, setMethodsExpanded] = useState(true);
   const [draftMethod, setDraftMethod] = useState('SHAM_CASH');
@@ -88,6 +92,9 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const [cancelError, setCancelError] = useState('');
   const [failure, setFailure] = useState('');
   const pending = requests.data?.pending;
+  const pendingPlans = pending?.plan
+    ? [pending.plan,...paidPlans.filter(plan=>plan.interval===pending.plan.interval&&plan.id!==pending.plan.id)]
+    : visiblePlans;
   const rows = requests.data?.items || [];
   const method = pending ? pending.paymentMethod : draftMethod;
   const hold = state.data?.accessStatus;
@@ -145,10 +152,10 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
     {(!state.data || !requests.data) && !state.error && !requests.error && <LoadingState>{c('loading')}</LoadingState>}
     {state.data && requests.data && <>
       {hold?.suspendedAt && <p className="font-semibold">{c(hold.subscriptionBlocked?'blocked':'paused')}</p>}
-      {pending && paidPlans.length>0 && <section className="space-y-2 text-start">
+      {pending && pendingPlans.length>0 && <section className="space-y-2 text-start">
         <div className={planGridClass}>
-          {paidPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
-            <PlanDetails {...{plan,lang}} showBadge/>
+          {pendingPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
+            <PlanDetails {...{plan,lang,availability}} alternate={alternate(plan)}/>
           </article>)}
         </div>
       </section>}
@@ -159,10 +166,14 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       {!pending && !hold?.subscriptionBlocked && <div className="space-y-3">
         <fieldset disabled={busy} className="min-w-0 w-full">
           <legend className="mb-2 font-semibold text-slate-900">{lang==='ar'?'اختر خطة الاشتراك':'Choose a subscription plan'}</legend>
-          {paidPlans.length ? <div className={planGridClass}>
-            {paidPlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision})}
+          {terms.length>1&&<div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={billingCopy[lang].interval}>
+            {terms.map(value=><button key={value} type="button" className={buttonClass} aria-pressed={interval===value}
+              onClick={()=>{setTerm(value);setSelection(null);}}>{billingCopy[lang][value]}</button>)}
+          </div>}
+          {visiblePlans.length ? <div className={planGridClass}>
+            {visiblePlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision})}
               className="rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
-              <PlanDetails {...{plan,lang}} showBadge/>
+              <PlanDetails {...{plan,lang,availability}} alternate={alternate(plan)}/>
             </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>

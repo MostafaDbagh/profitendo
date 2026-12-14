@@ -1,3 +1,4 @@
+import {billingState} from '../billing/entitlements.js';
 import { readContactSettings } from './contacts.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -49,14 +50,16 @@ export function supportRouter(auth:AuthService){
   await auth.limit('support-create',ctx(res).user.id,10,3600);
   res.status(201).json(await auth.transaction(async tx=>{
    const {user}=await auth.assertSession(tx,ctx(res));if(req.body.businessId){const m=await tx.membership.findUnique({where:{businessId_userId:{businessId:req.body.businessId,userId:user.id}}});if(!m||m.disabledAt)throw new ApiError(403,'FORBIDDEN','Business membership required');}
-   const row=await tx.supportTicket.create({data:{name:user.name,email:user.email,userId:user.id,businessId:req.body.businessId,subject:req.body.subject,category:req.body.category,messages:{create:{body:req.body.body,authorId:user.id}}}});return {id:row.id};
+   const state=req.body.businessId?await billingState(tx,req.body.businessId):null;
+   const priority=!!state?.active&&state.subscription?.plan.tier==='PRO';
+   const row=await tx.supportTicket.create({data:{priority,name:user.name,email:user.email,userId:user.id,businessId:req.body.businessId,subject:req.body.subject,category:req.body.category,messages:{create:{body:req.body.body,authorId:user.id}}}});return {id:row.id};
   }));
  });
  for(const admin of [false,true]){
   const prefix=admin?'/admin/tickets':'/tickets';
   router.get(prefix,async(req,res)=>{
    const q=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['ALL','NEW','IN_PROGRESS','RESOLVED']).default('ALL'),businessId:z.uuid().optional(),requestOnly:z.enum(['true','false']).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid query');
-   res.json(await auth.transaction(async tx=>{if(admin)await requirePlatform(auth,tx,ctx(res));else await auth.assertSession(tx,ctx(res));const where={...(q.data.businessId?{businessId:q.data.businessId}:{}),...(q.data.requestOnly==='true'?{category:{in:['SERVICE','FEATURE']}}:{}),...(!admin?{userId:ctx(res).user.id}:{}),...(q.data.status==='ALL'?{}:{status:q.data.status})};return {page:q.data.page,pageSize:25,total:await tx.supportTicket.count({where}),items:await tx.supportTicket.findMany({where,take:25,skip:(q.data.page-1)*25,orderBy:[{updatedAt:'desc'},{id:'desc'}],select:{business:{select:{name:true}},id:true,name:true,email:true,businessId:true,subject:true,category:true,status:true,revision:true,updatedAt:true}})};}));
+   res.json(await auth.transaction(async tx=>{if(admin)await requirePlatform(auth,tx,ctx(res));else await auth.assertSession(tx,ctx(res));const where={...(q.data.businessId?{businessId:q.data.businessId}:{}),...(q.data.requestOnly==='true'?{category:{in:['SERVICE','FEATURE']}}:{}),...(!admin?{userId:ctx(res).user.id}:{}),...(q.data.status==='ALL'?{}:{status:q.data.status})};return {page:q.data.page,pageSize:25,total:await tx.supportTicket.count({where}),items:await tx.supportTicket.findMany({where,take:25,skip:(q.data.page-1)*25,orderBy:[{updatedAt:'desc'},{id:'desc'}],select:{business:{select:{name:true}},id:true,name:true,email:true,businessId:true,priority:true,subject:true,category:true,status:true,revision:true,updatedAt:true}})};}));
   });
   router.get(prefix+'/:id',async(req,res)=>res.json(await auth.transaction(async tx=>{await authorize(tx,String(req.params.id),ctx(res),undefined,admin);return thread(tx,String(req.params.id));})));
   router.post(prefix+'/:id/messages',validateBody(z.object({body}).strict()),async(req,res)=>{await auth.limit('support-reply',ctx(res).user.id,60,3600);res.json(await auth.transaction(async tx=>{await authorize(tx,String(req.params.id),ctx(res),undefined,admin);await reply(tx,String(req.params.id),req.body.body,admin,ctx(res).user.id);if(admin)await tx.authAudit.create({data:{action:'support.replied',userId:ctx(res).user.id,targetId:String(req.params.id)}});return {ok:true};}));});

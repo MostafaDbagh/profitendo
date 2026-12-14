@@ -5,7 +5,7 @@ import type {AuthSettings} from '../auth/settings.js';
 import {encrypt} from '../auth/crypto.js';
 import {currencyDigits} from '../sales/money.js';
 import {fixed,scaled} from '../operations/decimal.js';
-import {billingState} from '../billing/entitlements.js';
+import {billingState,planFeatures} from '../billing/entitlements.js';
 import {activeReportPartners,partnerRecipients,reportRecipient} from './delivery-access.js';
 import {summaryTotals} from './service.js';
 const copy={
@@ -21,23 +21,37 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
   try{const result=await auth.transaction(async tx=>{
    const row=await tx.reportDelivery.findUniqueOrThrow({where:{id:claim.id}});if(row.snapshot||row.cancelledAt)return false;
    const recipient=await reportRecipient(tx,row.businessId,row.userId,row.reportTypes,row.locationId),pref=await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:row.businessId,userId:row.userId}}});
-   if(!recipient||row.automatic&&!pref?.enabled||!(await billingState(tx,row.businessId)).active){await tx.reportDelivery.update({where:{id:row.id},data:{cancelledAt:new Date()}});cancelled++;return false;}
+   const subscription=await billingState(tx,row.businessId);
+   if(!recipient||row.automatic&&!pref?.enabled||!planFeatures(subscription.subscription?.plan.tier,subscription.active).pro){await tx.reportDelivery.update({where:{id:row.id},data:{cancelledAt:new Date()}});cancelled++;return false;}
    const b=recipient.business,lang=row.language==='ar'?'ar':'en',c=copy[lang];
    const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${row.fromDay}::date)::timestamp AT TIME ZONE ${b.timezone} AS start,(${row.toDay}::date+1)::timestamp AT TIME ZONE ${b.timezone} AS end`;
    // Inclusive cutoff to include the immutable close itself; no later activity.
    const cutoff=new Date(row.createdAt.getTime()+1),range={gte:bounds[0]!.start,lt:new Date(Math.min(bounds[0]!.end.getTime(),cutoff.getTime()))};
    const totals=await summaryTotals(tx,row.businessId,range,row.locationId?{locationId:row.locationId}:{},currencyDigits(b.baseCurrency));
-   const metrics:Record<string,string|number|null>={...totals};
+   const metrics:Record<string,unknown>={...totals};
+   const reportCurrencies=new Set<string>();
+   if(row.reportTypes.some(type=>['SALES','RETURNS','GROSS_PROFIT','NET_PROFIT'].includes(type)))
+    for(const currency of totals.salesCurrencies)reportCurrencies.add(currency);
+   if(row.reportTypes.some(type=>['EXPENSES','NET_PROFIT'].includes(type)))
+    for(const currency of totals.expenseCurrencies)reportCurrencies.add(currency);
+   if(row.reportTypes.includes('NET_PROFIT')){
+    for(const currency of totals.costCurrencies)reportCurrencies.add(currency);
+    if(totals.hasTransferLosses)reportCurrencies.add(b.baseCurrency);
+   }
    if(row.reportTypes.includes('CASH')){
     const closes=await tx.cashClose.findMany({where:{businessId:row.businessId,...(row.locationId?{locationId:row.locationId}:{}),day:{gte:row.fromDay,lte:row.toDay},createdAt:{lt:cutoff}},take:1001});if(closes.length>1000)throw new Error('REPORT_TOO_LARGE');metrics.closeCount=closes.length;
+    for(const close of closes)reportCurrencies.add(close.currency);
     for(const key of ['opening','expected','counted','variance'] as const)metrics[key]=fixed(closes.reduce((sum,close)=>sum+scaled(close[key].toFixed(4)),0n));
    }
    const groups:Record<string,string[]>={SALES:['saleCount','sales','customerReturns','netSales','netTax'],GROSS_PROFIT:['grossProfit','estimatedCost'],NET_PROFIT:['estimatedProfit','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue'],EXPENSES:['expenses'],RETURNS:['customerReturns'],CASH:['closeCount','opening','expected','counted','variance']};
-   const money=new Intl.NumberFormat(lang,{style:'currency',currency:b.baseCurrency}),labels=c as Record<string,string>;
+   const managed=subscription.subscription?.plan.tier==='PRO';
+   const mixed=managed&&reportCurrencies.size>1;
+   const currency=managed&&reportCurrencies.size===1?[...reportCurrencies][0]!:b.baseCurrency;
+   const money=new Intl.NumberFormat(lang,{style:'currency',currency}),labels=c as Record<string,string>;
    const location=row.locationId?await tx.location.findFirstOrThrow({where:{id:row.locationId,businessId:row.businessId}}):null;
-   const sections=row.reportTypes.map(type=>({type,title:labels[type],metrics:groups[type]!.map(key=>({key,label:labels[key],value:metrics[key]===null?c.unavailable:['saleCount','closeCount'].includes(key)?String(metrics[key]):money.format(Number(metrics[key]))}))}));
+   const sections=row.reportTypes.map(type=>({type,title:labels[type],metrics:groups[type]!.map(key=>({key,label:labels[key],value:['saleCount','closeCount'].includes(key)?String(metrics[key]):mixed||metrics[key]===null?c.unavailable:money.format(Number(metrics[key]))}))}));
    const profit=row.reportTypes.some(t=>['GROSS_PROFIT','NET_PROFIT'].includes(t));
-   const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone:b.timezone,asOf:row.createdAt.toISOString(),language:lang,currency:b.baseCurrency,sections,note:profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
+   const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone:b.timezone,asOf:row.createdAt.toISOString(),language:lang,currency,sections,note:mixed?(lang==='ar'?'تتضمن الفترة أكثر من عملة، لذلك لم تُجمع المبالغ.':'The period contains multiple currencies, so amounts are unavailable.'):profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
    const text=[`${c.title} — ${b.name}`,snapshot.location,`${c.range}: ${row.fromDay} → ${row.toDay}`,`${c.timezone}: ${b.timezone}`,`${c.asOf}: ${new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:b.timezone}).format(row.createdAt)}`,...sections.flatMap(s=>['',s.title,...s.metrics.map(m=>`${m.label}: ${m.value}`)]),'',snapshot.note,'',c.app,`${settings.appOrigin}/business-v2?tab=reports`].join('\n');
    const addresses=new Map<string,string|true|null>([[recipient.user.email.toLowerCase(),null]]);
    if(recipient.role==='OWNER'){

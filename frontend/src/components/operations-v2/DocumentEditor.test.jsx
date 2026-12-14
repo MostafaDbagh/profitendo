@@ -80,6 +80,7 @@ test.each(['en','ar'])('edits a prefilled receipt cost without padding or losing
  expect(cost.value).toBe('8.75');
  act(()=>{cost.focus();fill(cost,'99999999999999.9999');cost.blur();});
  expect(cost.value).toBe('99999999999999.9999');
+ expect(host.textContent).toContain('100,000,000,000,000.00 USD');
  await act(async()=>cost.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.mock.calls.at(-1)[1].body.lines[0].unitCost).toBe('99999999999999.9999');
 });

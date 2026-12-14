@@ -1,3 +1,4 @@
+import LanguageSelect from '../components/LanguageSelect';
 import {PageHeader} from '../components/page-layout/PageLayout';
 import { Loader2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -16,7 +17,7 @@ import { Seo } from '../components/Seo';
 const SESSION_CHECK_SECONDS = 60;
 
 export default function AuthV2() {
-  const { lang, setLang, t } = useLanguage();
+  const { lang, t } = useLanguage();
   const navigate=useNavigate();
   const c = (key) => authCopy[lang]?.[key] || authCopy.en[key] || authCopy[lang].failed;
   const [emailOtp,setEmailOtp]=useState(false);
@@ -148,7 +149,7 @@ export default function AuthV2() {
   if(authenticated&&!recovery.length)return <p role="status" className="p-6 text-slate-500">{c('checking')}</p>;
   return <div className="min-h-screen bg-slate-50 flex relative" data-testid="auth-v2-page">
     <Seo title={`${c(title)} | ProfitLens`} description={c('loginHint')} path="/auth-v2" noindex />
-    <button type="button" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar', false)} className="absolute top-4 end-4 z-10 px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-500">{c('language')}</button>
+    <LanguageSelect className="absolute top-4 end-4 z-10"/>
     <AuthBranding t={t} />
     <main className="flex-1 flex items-center justify-center p-6 pt-20 lg:pt-6 min-w-0">
       <div className="w-full max-w-md fade-up"><MobileLogo t={t} /><Link to="/contact" className={`${linkClass} block mb-4`}>{lang==='ar'?'تواصل معنا':'Contact Us'}</Link>

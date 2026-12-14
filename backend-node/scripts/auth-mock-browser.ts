@@ -1,3 +1,4 @@
+import {chooseDisplayLanguage} from './display-language.js';
 import { chromium } from 'playwright';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -36,10 +37,10 @@ try{
  assert((await mfa.getByRole('img').getAttribute('src'))?.startsWith('data:image/png;base64,'));
  await checkOtp('#mfa-code');
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){
-  await page.setViewportSize({width,height:1000});const current=await page.evaluate(()=>document.documentElement.dir);if(current!==(lang==='ar'?'rtl':'ltr'))await button(lang==='ar'?'العربية':'English').click();
+  await page.setViewportSize({width,height:1000});const current=await page.evaluate(()=>document.documentElement.dir);if(current!==(lang==='ar'?'rtl':'ltr'))await chooseDisplayLanguage(page,lang);
   assert.equal(await page.evaluate(()=>document.documentElement.dir),lang==='ar'?'rtl':'ltr');await shot(`${lang}-${width}-mfa-qr`);
  }
- await button('English').click();await mfa.getByRole('button',{name:'Confirm',exact:true}).click();await mfa.getByRole('button',{name:'I saved my recovery codes',exact:true}).waitFor();const recovery=await mfa.locator('li').first().innerText();await mfa.getByRole('button',{name:'I saved my recovery codes',exact:true}).click();
+ await chooseDisplayLanguage(page,'en');await mfa.getByRole('button',{name:'Confirm',exact:true}).click();await mfa.getByRole('button',{name:'I saved my recovery codes',exact:true}).waitFor();const recovery=await mfa.locator('li').first().innerText();await mfa.getByRole('button',{name:'I saved my recovery codes',exact:true}).click();
  await page.getByRole('navigation').getByRole('button',{name:'Subscription',exact:true}).click();
  await page.getByRole('heading',{name:'Onboarding trial',exact:true}).locator('..').getByRole('button',{name:'Start free trial',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Start free trial',exact:true}).click();await page.getByText('Your business trial has started.',{exact:true}).waitFor();
  await page.getByRole('navigation').getByRole('button',{name:'Warehouses & shops',exact:true}).click();
