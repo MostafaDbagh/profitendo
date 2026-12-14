@@ -48,7 +48,9 @@ export default function PageToolbar({ optionsOverride, layout, search, primaryFi
     : search && (filters || exportAction)
       ? 'grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'
       : filters && exportAction ? 'grid-cols-2' : 'grid-cols-1';
-  const alignment = layout==='report' || layout==='wideSearch'
+  const alignment = layout==='compactSearch'
+    ? 'admin-search-toolbar grid grid-cols-2'
+    : layout==='report' || layout==='wideSearch'
     ? 'grid grid-cols-2 sm:grid-cols-[minmax(12rem,2fr)_minmax(9rem,1fr)_minmax(7rem,auto)] [&>div:first-child]:col-span-2 sm:[&>div:first-child]:col-span-1'
     : extraControls ? 'flex flex-wrap' : `grid ${columns}`;
 

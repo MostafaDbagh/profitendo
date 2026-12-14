@@ -29,7 +29,7 @@ const fieldClass = `mt-1 block w-full px-3 py-2 ${fieldSurface} ${focusRing}`;
 
 export default function TableTools({
   headers, children, c, render, searchable = true, exportVisible = true,
-  toolbarLayout, searchActions, searchContent, filters, filtersActive = false, primaryFilters, importAction,
+  toolbarLayout, searchActions, searchContent, filters, filtersActive = false, primaryFilters, importAction, getRowValues,
 }) {
   const { lang } = useLanguage();
   const ar = lang === 'ar';
@@ -41,7 +41,7 @@ export default function TableTools({
   const [value, setValue] = useState('');
 
   const rows = Children.toArray(children);
-  const cells = rows.map(row => flatten(row.props?.children).map(cell => text(cell)));
+  const cells = rows.map(row => getRowValues ? getRowValues(row) : flatten(row.props?.children).map(cell => text(cell)));
   const indexes = headers.map((_, index) => index).filter(index => !['actions', 'action'].includes(headers[index]));
   const values = column === 'all' ? [] : [...new Set(cells.map(row => row[Number(column)]?.trim()).filter(Boolean))].sort();
   const keyword = query.toLocaleLowerCase();

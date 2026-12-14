@@ -22,14 +22,19 @@ try{
  const session=await auth.login(admin.email,password),ctx=await browser.newContext();await ctx.addCookies([{name:'pl_session',value:session.token,url:settings.appOrigin,httpOnly:true,sameSite:'Lax'}]);
  await ctx.route('http://localhost:4200/api/**',async route=>{const u=new URL(route.request().url());const response=await route.fetch({url:`http://localhost:4319${u.pathname}${u.search}`});await route.fulfill({response});});
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});
- await page.goto(settings.appOrigin+'/platform-v2?tab=subscribers');await page.locator('#subscriber-search').fill('Signup Test Business');await page.locator('main form button').click();await page.getByRole('cell',{name:'Signup Test Business',exact:true}).waitFor();
+ const businessName='Signup Test Business';
+ await page.goto(settings.appOrigin+'/platform-v2?tab=subscribers');await page.locator('#subscriber-search').fill(businessName);await page.locator('main form button').click();await page.getByText(businessName,{exact:true}).waitFor();
  for(const lang of ['en','ar']){
   if(await page.evaluate(()=>document.documentElement.lang)!==lang)await page.getByRole('button',{name:lang==='ar'?'العربية':'English',exact:true}).click();
   for(const width of [390,1440]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${artifacts}/${process.env.BASELINE?'before':'after'}-${lang}-${width}.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
  }
- if(!process.env.BASELINE){assert(await page.getByText('+971501234567',{exact:true}).count());await page.locator('#subscriber-search').fill(email);await page.locator('main form button').click();await page.getByRole('cell',{name:'Signup Test Business',exact:true}).waitFor();}
+ if(!process.env.BASELINE){assert(await page.getByText('+971501234567',{exact:true}).count());await page.locator('#subscriber-search').fill(email);await page.locator('main form button').click();await page.getByText(businessName,{exact:true}).waitFor();}
  if(!process.env.BASELINE){
-  await page.getByRole('row').filter({hasText:email}).getByRole('button').click();await page.locator('#activation-plan').selectOption(plan.id);await page.locator('#activation-reference').fill('ui-cash-'+randomUUID());await page.getByRole('dialog').getByRole('checkbox').check();
+  async function openActivation(name:string){
+   await page.getByRole('button',{name:`الإجراءات: ${name}`,exact:true}).click();
+   await page.getByRole('menuitem',{name:'تأكيد الدفع وتفعيل الاشتراك',exact:true}).click();
+  }
+  await openActivation(businessName);await page.locator('#activation-plan').selectOption(plan.id);await page.locator('#activation-reference').fill('ui-cash-'+randomUUID());await page.getByRole('dialog').getByRole('checkbox').check();
   await page.screenshot({path:`${artifacts}/manual-payment-confirmation.png`,fullPage:true});await page.getByRole('dialog').locator('button[type="submit"]').click();await page.getByRole('dialog').waitFor({state:'hidden'});
   const {billingState}=await import('../src/billing/entitlements.js');assert.equal((await auth.transaction(tx=>billingState(tx,bids[0]!))).active,true);assert.equal(await db.manualSubscriptionPayment.count({where:{businessId:bids[0]!}}),1);
   await page.screenshot({path:`${artifacts}/active-subscription.png`,fullPage:true});
@@ -39,7 +44,7 @@ try{
   const checkout=await db.billingCheckout.create({data:{businessId:b.id,planId:plan.id,scope,providerPlanId:'P-UI',providerStatus:'ACTIVE',paidFrom:new Date(Date.now()-1000),paidUntil:new Date(Date.now()+86400000*30),paidTransaction:transactionId}});
   await db.billingReceipt.create({data:{checkoutId:checkout.id,scope,transactionId,eventId:randomUUID(),amountMinor:1900,currency:'USD',paidAt:new Date()}});
   assert.equal((await auth.transaction(tx=>billingState(tx,b.id))).active,false);
-  await page.locator('#subscriber-search').fill(b.name);await page.locator('main form button').click();const providerRow=page.getByRole('row').filter({hasText:b.name});await providerRow.getByRole('button').click();await page.getByRole('dialog').getByRole('checkbox').check();
+  await page.locator('#subscriber-search').fill(b.name);await page.locator('main form button').click();await openActivation(b.name);await page.getByRole('dialog').getByRole('checkbox').check();
   await page.screenshot({path:`${artifacts}/paypal-confirmation.png`,fullPage:true});await page.getByRole('dialog').locator('button[type="submit"]').click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.equal((await auth.transaction(tx=>billingState(tx,b.id))).active,true);
 
  }

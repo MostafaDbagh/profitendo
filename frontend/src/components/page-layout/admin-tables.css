@@ -1,0 +1,112 @@
+.admin-table-container {
+  container-type: inline-size;
+}
+
+.admin-search-toolbar > :first-child {
+  grid-column: 1 / -1;
+}
+
+@container (min-width: 34rem) {
+  .admin-search-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .admin-search-toolbar > :first-child {
+    grid-column: auto;
+  }
+}
+
+.subscription-table {
+  table-layout: fixed;
+}
+
+.subscription-table thead th {
+  padding: 0.625rem 0.75rem;
+  white-space: normal;
+}
+
+.subscription-table thead th:nth-child(1) { width: 16%; }
+.subscription-table thead th:nth-child(2) { width: 23%; }
+.subscription-table thead th:nth-child(3) { width: 16%; }
+.subscription-table thead th:nth-child(4) { width: 18%; }
+.subscription-table thead th:nth-child(5) { width: 14%; }
+.subscription-table thead th:nth-child(6) { width: 13%; }
+
+.subscription-table tbody td {
+  vertical-align: top;
+}
+
+.subscription-mobile-label {
+  display: none;
+}
+
+@container (max-width: 52rem) {
+  .admin-responsive-table,
+  .admin-responsive-table tbody {
+    display: block;
+  }
+
+  .admin-responsive-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .admin-responsive-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+    padding: 0.875rem;
+  }
+
+  .admin-responsive-table tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .subscription-table .subscription-business,
+  .subscription-table .subscription-customer,
+  .admin-responsive-table td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .admin-responsive-table .admin-table-actions {
+    align-self: end;
+    justify-self: end;
+  }
+
+  .subscription-mobile-label,
+  .plans-table td[data-mobile-label]::before {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .plans-table td[data-mobile-label]::before {
+    content: attr(data-mobile-label);
+  }
+
+  .plans-table tbody td {
+    padding: 0 !important;
+  }
+}
+
+@container (min-width: 34rem) and (max-width: 52rem) {
+  .subscription-table tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
+  }
+
+  .subscription-table .subscription-business,
+  .subscription-table .subscription-customer {
+    grid-column: auto;
+  }
+
+  .plans-table tbody tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

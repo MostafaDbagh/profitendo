@@ -31,7 +31,7 @@ export function Table({ headers, renderHeader, children, empty, c, tableClassNam
 }
 function PlainTable({headers,children,empty,c,tableClassName,compact,numericHeaders,renderHeader}){
   return <TableRegion>
-    <table className={`w-full text-sm text-start tabular-nums [&_td]:align-middle ${compact?'[&_thead_th]:!px-4 [&_thead_th]:!py-2.5 [&_tbody_td]:!px-4 [&_tbody_td]:!py-2.5 [&_tbody_th]:!px-4 [&_tbody_th]:!py-2.5':''} ${tableClassName}`}>
+    <table role="table" className={`w-full text-sm text-start tabular-nums [&_td]:align-middle ${compact?'[&_thead_th]:!px-4 [&_thead_th]:!py-2.5 [&_tbody_td]:!px-4 [&_tbody_td]:!py-2.5 [&_tbody_th]:!px-4 [&_tbody_th]:!py-2.5':''} ${tableClassName}`}>
       <thead className="bg-muted/60"><tr className="border-b border-border">
         {headers.map(h => <th key={h} scope="col" className={`whitespace-nowrap px-5 py-3 font-semibold text-slate-600 ${numericHeaders.includes(h)?'text-end':'text-start'}`}>{renderHeader ? renderHeader(h,c(h)) : c(h)}</th>)}
       </tr></thead>
