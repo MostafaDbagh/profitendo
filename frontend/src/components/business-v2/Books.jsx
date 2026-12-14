@@ -1,0 +1,498 @@
+import { useState } from 'react';
+import { Field } from '../auth-v2/Fields';
+import { decimalPattern } from '../completion-v2/Shared';
+import { Feedback, LoadingState, Pager, Select, Table, primaryClass, panelClass } from './UI';
+import { mutedButtonClass } from '../page-layout/tokens';
+import { useResource } from './useBusinessApi';
+
+const labels = {
+  sales: ['Net sales', 'صافي المبيعات'],
+  cost: ['Cost of goods sold', 'تكلفة البضاعة المباعة'],
+  gross: ['Gross profit', 'مجمل الربح'],
+  expenses: ['Expenses', 'المصاريف'],
+  adjustments: ['Stock adjustments and losses', 'فروقات المخزون والخسائر'],
+  profit: ['Net profit', 'صافي الربح'],
+  assets: ['Assets', 'الأصول'],
+  liabilities: ['Liabilities', 'الالتزامات'],
+  capital: ['Capital less withdrawals', 'رأس المال بعد المسحوبات'],
+  earnings: ['Cumulative earnings', 'الأرباح المتراكمة'],
+  equity: ['Equity', 'حقوق الملكية'],
+  debit: ['Debit', 'مدين'],
+  credit: ['Credit', 'دائن'],
+  opening: ['Opening balance', 'الرصيد الافتتاحي'],
+  closing: ['Closing balance', 'الرصيد الختامي'],
+  account: ['Account', 'الحساب'],
+  from: ['From', 'من'],
+  to: ['Through', 'حتى'],
+  location: ['Location', 'الموقع'],
+  all: ['All locations', 'جميع المواقع'],
+  currency: ['Currency', 'العملة'],
+  save: ['Confirm', 'تأكيد'],
+  savedBooks: ['Saved successfully', 'تم الحفظ بنجاح'],
+  amount: ['Statement amount', 'المبلغ في كشف البنك'],
+  fee: ['Card fee', 'رسوم البطاقة'],
+  reference: ['Bank transaction ID', 'رقم العملية البنكية'],
+  match: ['Confirm match', 'تأكيد المطابقة'],
+  reason: ['Reason for reopening', 'سبب إعادة الفتح'],
+  reopen: ['Reopen closed periods', 'إعادة فتح الفترات المغلقة'],
+  lock: ['Close through this date', 'إقفال حتى هذا التاريخ'],
+  closed: ['Closed through', 'مغلق حتى'],
+  start: ['Books start on', 'بداية السجلات'],
+  running: ['Running balance', 'الرصيد التراكمي'],
+  MATCH_AMOUNT: [
+    'The statement amount must match the payment after fees.',
+    'يجب أن يطابق مبلغ الكشف قيمة الدفعة بعد الرسوم.',
+  ],
+  INVALID_PERIOD: [
+    'Choose a completed day after the last close and confirm opening balances first.',
+    'اختر يوماً منتهياً بعد آخر إقفال وأكّد الأرصدة الافتتاحية أولاً.',
+  ],
+  PERIOD_CLOSED: ['Reopen this period before posting.', 'أعد فتح الفترة قبل التسجيل.'],
+  UNBALANCED_ENTRY: ['The totals do not balance. Review the journal.', 'الإجماليات غير متوازنة. راجع اليومية.'],
+  PLAN_FEATURE_REQUIRED: [
+    'Accounting reports are available with Growth and Pro.',
+    'التقارير المحاسبية متاحة في خطتي النمو والاحترافية.',
+  ],
+  LOYALTY_GIFT: ['Loyalty gift', 'هدية ولاء'],
+  INITIAL: ['Opening balances', 'الأرصدة الافتتاحية'],
+  SALE: ['Sale', 'بيع'],
+  RECEIPT: ['Goods received', 'استلام بضاعة'],
+  LOSS: ['Transfer loss', 'فاقد تحويل'],
+  OPENING: ['Opening stock', 'مخزون افتتاحي'],
+  SETTLEMENT: ['Card settlement', 'تسوية بطاقة'],
+  COUNT: ['Stock count', 'جرد'],
+  DAMAGE: ['Damage', 'تلف'],
+  reversed: ['Reversed by', 'عُكس بالقيد'],
+  reverses: ['Reversal of', 'عكس القيد'],
+};
+const money = (v) => (
+  <bdi dir="ltr" className="tabular-nums">
+    {String(v).replace(/(\.\d{2})00$/, '$1')}
+  </bdi>
+);
+const cell = 'p-3 whitespace-nowrap';
+function Source({ api, path, ar, t }) {
+  const [open, setOpen] = useState(false);
+  const { data, error, reload } = useResource(api, open ? path : null);
+  return (
+    <div className="space-y-2 break-words">
+      <button className={mutedButtonClass} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {ar ? 'العملية الأصلية' : 'Source transaction'}
+      </button>
+      {open && (
+        <>
+          <Feedback error={error} c={t} retry={reload} />
+          {!data && !error && <LoadingState>{t('loading')}</LoadingState>}
+          {data && (
+            <>
+              <p>{[data.actor, data.method && t(data.method), data.detail].filter(Boolean).join(' · ')}</p>
+              <ul>
+                {data.items?.map((l, i) => (
+                  <li key={i}>
+                    {l.name} · <bdi>{l.sku}</bdi> ·{' '}
+                    <bdi>
+                      {l.quantity} {l.unit}
+                    </bdi>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+function Lines({ items, t }) {
+  return (
+    <Table tools={false} compact headers={['account', 'debit', 'credit']} c={t}>
+      {items.map(({ name, amount }) => (
+        <tr key={name}>
+          <td className="p-3">{name}</td>
+          <td className={cell}>{amount.startsWith('-') ? '—' : money(amount)}</td>
+          <td className={cell}>{amount.startsWith('-') ? money(amount.slice(1)) : '—'}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+function Setup({ data, t, ar, names, submit, busy, baseCurrency }) {
+  const nextDay = data.closedThrough && new Date(Date.parse(data.closedThrough) + 86400000).toISOString().slice(0, 10);
+  const firstDay = nextDay && nextDay > data.start ? nextDay : data.start;
+  const opening = ['cash', 'bank', 'card', ...(data.needsOpening ? ['inventory'] : []), 'supplier', 'refund', 'tax'];
+  return (
+    <div className="space-y-4">
+      {data.canOpen && data.closedThrough && <p>{t('PERIOD_CLOSED')}</p>}
+      {data.canOpen && !data.closedThrough && (
+        <form
+          className={panelClass + ' space-y-4'}
+          onSubmit={(e) => submit(e, { action: 'open', inventory: '0', currency: baseCurrency })}
+        >
+          <h4 className="font-semibold">
+            {t('INITIAL')} · {baseCurrency}
+          </h4>
+          <p className="text-sm text-slate-600">
+            {ar
+              ? 'أدخل الأرصدة قبل أول عملية في السجلات. لا تكرر العمليات المسجلة. يُحسب رأس المال من الفرق. يمكن تأكيد الأرصدة مرة واحدة فقط.'
+              : 'Enter balances before the first recorded transaction. Exclude recorded activity. The difference becomes opening capital. Confirm once only.'}
+          </p>
+          <p className="text-sm text-slate-600">
+            {data.needsOpening
+              ? ar
+                ? 'أدخل قيمة المخزون الموجود فقط. لن تتغير الكميات.'
+                : 'Enter the value of existing stock only. Quantities stay unchanged.'
+              : ar
+                ? 'سجّل مخزون بداية النشاط من صفحة «الرصيد الافتتاحي».'
+                : 'Use the opening stock workflow for inventory.'}
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {opening.map((k) => (
+              <Field
+                key={k}
+                id={'initial-' + k}
+                name={k}
+                label={names[k]}
+                defaultValue="0"
+                inputMode="decimal"
+                pattern={decimalPattern}
+                required
+              />
+            ))}
+          </div>
+          <label className="flex gap-2 text-sm">
+            <input type="checkbox" required />
+            {ar ? 'راجعت أرصدة البداية ولن يتم تكرارها' : 'I verified these opening balances and excluded duplicates.'}
+          </label>
+          <button className={primaryClass} disabled={busy}>
+            {t('save')}
+          </button>
+        </form>
+      )}
+      <form className={panelClass + ' space-y-4'} onSubmit={(e) => submit(e, { action: 'close' })}>
+        <p className="text-sm">
+          {ar
+            ? 'الإقفال يمنع تسجيل قيود في جميع المواقع والعملات حتى التاريخ المختار.'
+            : 'Closing blocks postings for every location and currency through the selected day.'}
+        </p>
+        <Field
+          label={t('lock')}
+          type="date"
+          id="books-day"
+          name="day"
+          required
+          min={firstDay}
+          disabled={busy || firstDay >= data.today || data.needsOpening}
+          max={new Date(Date.parse(data.today) - 86400000).toISOString().slice(0, 10)}
+        />
+        <button className={primaryClass} disabled={busy || data.needsOpening || firstDay >= data.today}>
+          {t('lock')}
+        </button>
+      </form>
+      {data.closedThrough && (
+        <form
+          className={panelClass + ' space-y-4'}
+          onSubmit={(e) => submit(e, { action: 'reopen', day: data.closedThrough })}
+        >
+          <Field
+            id="reopen-reason"
+            name="reason"
+            label={t('reason')}
+            placeholder={ar ? 'مثال، مراجعة إقفال الصندوق' : 'e.g. Review a missed till close'}
+            minLength={5}
+            maxLength={500}
+            required
+          />
+          <button className={mutedButtonClass} disabled={busy}>
+            {t('reopen')}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function Books({ context, api, c, lang, accounts, view, title }) {
+  const ar = lang === 'ar',
+    t = (k) => labels[k]?.[ar ? 1 : 0] ?? c(k);
+  const names = Object.fromEntries(
+    accounts
+      .filter((a) => a.purpose && !a.purpose.startsWith('group_'))
+      .map((a) => [a.purpose, a.code + ' · ' + a.name]),
+  );
+  const [filters, setFilters] = useState(
+    view === 'ledger' ? { account: 'cash' } : view === 'match' ? { pending: '1' } : {},
+  );
+  const [page, setPage] = useState(1),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState('');
+  const root = '/businesses/' + context.business.id + '/books';
+  const path = root + '?' + new URLSearchParams({ ...filters, page });
+  const { data, error: loadError, reload } = useResource(api, path, { retainOnReload: true });
+  const change = (key) => (event) => {
+    const next = { ...filters, [key]: event.target.value };
+    if (!next[key]) delete next[key];
+    setPage(1);
+    setFilters(next);
+    setNotice('');
+    setError('');
+  };
+  async function submit(event, fields) {
+    event.preventDefault();
+    if (busy) return;
+    const body = { ...fields, ...Object.fromEntries(new FormData(event.currentTarget)), confirm: true };
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api(root, { method: 'POST', body });
+      setNotice('savedBooks');
+      setPage(1);
+      reload();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const trial = data?.trial ?? [],
+    account = trial.find((a) => a.purpose === filters.account);
+  const summary =
+    view === 'balance'
+      ? ['assets', 'liabilities', 'capital', 'earnings', 'equity']
+      : ['sales', 'cost', 'gross', 'expenses', 'adjustments', 'profit'];
+  return (
+    <section className="space-y-4 min-w-0">
+      <h3 className="text-lg font-bold">{title}</h3>
+      <Feedback error={loadError || error} notice={notice} c={t} retry={loadError ? reload : undefined} />
+      {view !== 'setup' && loadError !== 'PLAN_FEATURE_REQUIRED' && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {view !== 'balance' && (
+            <Field id="books-from" type="date" label={t('from')} value={filters.from || ''} onChange={change('from')} />
+          )}
+          <Field id="books-to" type="date" label={t('to')} value={filters.to || ''} onChange={change('to')} />
+          {data && data.currencies.length > 1 && (
+            <Select id="books-currency" label={t('currency')} value={data.currency} onChange={change('currency')}>
+              {data.currencies.map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </Select>
+          )}
+          {data && view !== 'balance' && (
+            <Select
+              id="books-location"
+              label={t('location')}
+              value={filters.locationId || ''}
+              onChange={change('locationId')}
+            >
+              <option value="">{t('all')}</option>
+              {data.locations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </Select>
+          )}
+          {view === 'ledger' && (
+            <Select id="ledger-account" label={t('account')} value={filters.account} onChange={change('account')}>
+              {Object.entries(names).map(([k, n]) => (
+                <option key={k} value={k}>
+                  {n}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
+      )}
+      {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
+      {data && (
+        <>
+          <p className="text-sm text-slate-600">
+            {data.currency} · {t('start')} <bdi>{data.start}</bdi>
+            {data.closedThrough && (
+              <>
+                {' '}
+                · {t('closed')} <bdi>{data.closedThrough}</bdi>
+              </>
+            )}
+          </p>
+          {data.stockReview && (
+            <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              {ar
+                ? 'التقارير مؤقتة. راجع قيمة المخزون والعملات والأرصدة الافتتاحية قبل اعتماد الأرباح والميزانية.'
+                : 'Provisional figures. Check stock valuation, currencies and opening balances before relying on profit or equity.'}
+            </p>
+          )}
+          {data.needsOpening && (
+            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              {ar
+                ? 'الأرقام غير مكتملة. أكّد أرصدة البداية من الأرصدة والإقفال.'
+                : 'Figures are incomplete. Confirm opening balances in Opening and closing.'}
+            </p>
+          )}
+          {view === 'setup' && (
+            <Setup {...{ data, t, ar, names, submit, busy }} baseCurrency={context.business.baseCurrency} />
+          )}
+          {['income', 'balance'].includes(view) && (
+            <dl className={panelClass + ' divide-y divide-slate-100'}>
+              {summary.map((k) => (
+                <div
+                  key={k}
+                  className={
+                    'flex justify-between gap-3 py-3 ' +
+                    (['gross', 'profit', 'equity'].includes(k) ? 'font-bold' : 'text-sm')
+                  }
+                >
+                  <dt>{t(k)}</dt>
+                  <dd>{money(data.metrics[k])}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {view === 'trial' && (
+            <Table
+              tools={false}
+              compact
+              headers={['account', 'opening', 'debit', 'credit', 'closing']}
+              c={t}
+              empty={!trial.length}
+            >
+              {trial.map((row) => (
+                <tr key={row.purpose}>
+                  <td className={cell}>{names[row.purpose]}</td>
+                  {['opening', 'debit', 'credit', 'balance'].map((k) => (
+                    <td key={k} className={cell}>
+                      {money(row[k])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="font-bold">
+                <td className={cell}>{c('total')}</td>
+                <td />
+                <td className={cell}>{money(data.metrics.debit)}</td>
+                <td className={cell}>{money(data.metrics.credit)}</td>
+                <td />
+              </tr>
+            </Table>
+          )}
+          {['ledger', 'trial'].includes(view) && (
+            <p className="text-sm text-slate-600">
+              {ar
+                ? 'الأرصدة الموجبة مدينة والسالبة دائنة.'
+                : 'Positive balances are debits. Negative balances are credits.'}
+            </p>
+          )}
+          {view === 'ledger' && (
+            <p className={panelClass + ' text-sm'}>
+              {t('opening')} {money(account?.opening ?? '0')} · {t('closing')} {money(account?.balance ?? '0')}
+            </p>
+          )}
+          {['journal', 'ledger', 'match'].includes(view) && (
+            <>
+              {view === 'match' && (
+                <p className="text-sm text-slate-600">
+                  {ar
+                    ? 'طابق كل حركة مع كشف البنك. تُسجّل تسوية البطاقة ورسومها بتاريخ اليوم.'
+                    : 'Match each outstanding item with your bank statement. Card settlements and fees post today.'}
+                </p>
+              )}
+              {!data.entries.length && <p className={panelClass}>{c('empty')}</p>}
+              {data.entries.map((e) => {
+                const change = e.lines.find((l) => l.purpose === filters.account);
+                const settlement = e.lines.find(
+                  (l) => l.purpose === 'card' || (e.source !== 'INITIAL' && l.purpose === 'bank'),
+                );
+                const location = data.locations.find((l) => l.id === e.locationId)?.name;
+                return (
+                  <details key={e.number} className={panelClass + ' space-y-3 text-sm'}>
+                    <summary className="cursor-pointer break-words">
+                      <bdi>
+                        #{e.number} · {e.day}
+                      </bdi>{' '}
+                      · <strong>{t(e.source)}</strong> {e.reference} {location && ' · ' + location}
+                      {change && (
+                        <>
+                          {' '}
+                          · {money(change.amount)} · {t('running')} {money(e.running)}
+                        </>
+                      )}
+                      {view === 'match' && settlement && <> · {money(settlement.amount)}</>}
+                    </summary>
+                    {e.reverses && (
+                      <p>
+                        {t('reverses')} #{e.reverses}
+                      </p>
+                    )}
+                    {e.reversedBy.map((r) => (
+                      <p key={r.number}>
+                        {t('reversed')} #{r.number}
+                      </p>
+                    ))}
+                    {e.matches.map((m) => (
+                      <p key={m.id}>
+                        {t('reference')} · {m.reference} · {m.day}
+                      </p>
+                    ))}
+                    {!['INITIAL', 'SETTLEMENT', 'LOYALTY_GIFT'].includes(e.source) && (
+                      <Source {...{ api, ar, t }} path={root + '/' + e.number + '/source'} />
+                    )}
+                    <Lines items={e.lines.map((l) => ({ ...l, name: names[l.purpose] }))} t={t} />
+                    {view === 'match' && settlement && (
+                      <form
+                        className="grid gap-3 sm:grid-cols-2"
+                        onSubmit={(event) => submit(event, { action: 'match', number: e.number, fee: '0' })}
+                      >
+                        <Field
+                          id={'bank-' + e.number}
+                          name="reference"
+                          label={t('reference')}
+                          placeholder="TX-10345"
+                          required
+                          maxLength={150}
+                        />
+                        <Field
+                          id={'amount-' + e.number}
+                          name="amount"
+                          label={t('amount')}
+                          inputMode="decimal"
+                          pattern={decimalPattern}
+                          placeholder="0.00"
+                          hint={
+                            settlement.amount.startsWith('-')
+                              ? ar
+                                ? 'أدخل المبلغ المسحوب شاملًا الرسوم دون إشارة السالب.'
+                                : 'Enter the withdrawal including fees as a positive amount.'
+                              : ar
+                                ? 'أدخل المبلغ المودع بعد خصم الرسوم.'
+                                : 'Enter the deposit after fees.'
+                          }
+                          required
+                        />
+                        {settlement.purpose === 'card' && (
+                          <Field
+                            id={'fee-' + e.number}
+                            name="fee"
+                            label={t('fee')}
+                            defaultValue="0"
+                            inputMode="decimal"
+                            pattern={decimalPattern}
+                            required
+                          />
+                        )}
+                        <button className={primaryClass + ' self-end'} disabled={busy}>
+                          {t('match')}
+                        </button>
+                      </form>
+                    )}
+                  </details>
+                );
+              })}
+              {data.total > data.pageSize && <Pager {...{ data, setPage, c }} />}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

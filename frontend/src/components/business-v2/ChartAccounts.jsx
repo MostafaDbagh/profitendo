@@ -1,3 +1,5 @@
+import {mutedButtonClass} from '../page-layout/tokens';
+import Books from './Books';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {EmptyState, LoadingState} from '../page-layout/PageResults';
 import { useRef, useState } from 'react';
@@ -10,6 +12,9 @@ const groups = ['assets','liabilities','equity','revenue','cost_of_sales','expen
 const defaultNature = group => ['assets','cost_of_sales','expenses'].includes(group) ? 'debit' : 'credit';
 const copy = {
   en:{
+    renameHint:'Edit the English name. The account number and linked transactions will stay the same.',
+    extra:'Show refund and stock adjustment accounts',
+    help:{assets:'What the shop owns',liabilities:'What the shop owes',equity:'Owner contributions and withdrawals',revenue:'Sales after returns and discounts',cost_of_sales:'Cost of goods sold and stock losses',expenses:'Day-to-day running costs'},
     title:'Chart of Accounts', intro:'Organize the accounts used by your business.', search:'Search by account code or name',
     add:'Add account', edit:'Edit account', name:'Account name', code:'Account code', group:'Account group', nature:'Normal balance',
     assets:'Assets', liabilities:'Liabilities', equity:'Equity', revenue:'Revenue', cost_of_sales:'Cost of Sales', expenses:'Expenses',
@@ -19,6 +24,9 @@ const copy = {
     ACCOUNT_CODE_EXISTS:'An account already uses this code.', ACCOUNT_LIMIT_REACHED:'The account limit has been reached.',
   },
   ar:{
+    renameHint:'عدّل الاسم العربي. سيبقى رقم الحساب والقيود المرتبطة به كما هي.',
+    extra:'إظهار حسابَي المبالغ المستحقة للعملاء وفروقات المخزون',
+    help:{assets:'ما يملكه المحل',liabilities:'المبالغ التي على المحل دفعها',equity:'ما يضعه المالك في المحل وما يسحبه',revenue:'المبيعات بعد المرتجعات والخصومات',cost_of_sales:'تكلفة البضاعة المباعة وخسائر المخزون',expenses:'تكاليف تشغيل المحل اليومية'},
     title:'دليل الحسابات', intro:'نظّم الهيكل المحاسبي لحسابات منشأتك.', search:'ابحث برقم الحساب أو اسمه',
     add:'إضافة حساب', edit:'تعديل الحساب', name:'اسم الحساب', code:'رقم الحساب', group:'مجموعة الحساب', nature:'طبيعة الحساب',
     assets:'الأصول', liabilities:'الالتزامات', equity:'حقوق الملكية', revenue:'الإيرادات', cost_of_sales:'تكلفة المبيعات', expenses:'المصاريف',
@@ -41,12 +49,13 @@ function AccountForm({ account, text, lang, c, busy, error, close, save, returnF
     category:account?.category ?? 'assets', nature:account?.nature ?? 'debit', active:account?.active ?? true,
   }));
   const set = key => event => setForm(value => ({...value,[key]:event.target.value}));
-  return <Modal {...{lang,c,busy,close,returnFocus}} title={account ? text.edit : text.add} description={text.formHint}>
+  return <Modal {...{lang,c,busy,close,returnFocus}} title={account ? text.edit : text.add} description={account?.purpose?text.renameHint:text.formHint}>
     <form className="space-y-4" onSubmit={event => {event.preventDefault();save(form);}}>
       <Feedback {...{error,c}} />
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
         <Field id="chart-code" label={text.code} value={form.code} onChange={set('code')} disabled={Boolean(account)} required dir="ltr" maxLength={20} pattern={'[A-Za-z0-9\\-]+'} />
         <Field id="chart-name" label={text.name} value={form.name} onChange={set('name')} maxLength={120} required />
+        {!account?.purpose&&<>
         <Select id="chart-group" label={text.group} value={form.category}
           onChange={event => setForm(value => ({...value,category:event.target.value,nature:defaultNature(event.target.value)}))}>
           {groups.map(group => <option key={group} value={group}>{text[group]}</option>)}
@@ -54,6 +63,7 @@ function AccountForm({ account, text, lang, c, busy, error, close, save, returnF
         <Select id="chart-nature" label={text.nature} value={form.nature} onChange={set('nature')}>
           {['debit','credit'].map(nature => <option key={nature} value={nature}>{text[nature]}</option>)}
         </Select>
+        </>}
       </fieldset>
       <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
         <button type="submit" className={`${primaryClass} order-last rtl:order-first`} disabled={busy}>{c(busy ? 'saving' : 'save')}</button>
@@ -70,8 +80,22 @@ export default function ChartAccounts({ context, api, c, lang }) {
   const {data,error:loadError,reload} = useResource(api,path);
   const [search,setSearch] = useState(''), [dialog,setDialog] = useState(null), [busy,setBusy] = useState(false), [error,setError] = useState('');
   const trigger = useRef(null);
-  const query = search.trim().toLocaleLowerCase(lang);
-  const rows = data?.items.filter(row => [row.code,row.name].some(value => value?.toLocaleLowerCase(lang).includes(query))) ?? [];
+  const [view,setView]=useState('chart');
+  const tabs=lang==='ar'
+    ? {chart:'دليل الحسابات',journal:'اليومية',ledger:'دفتر الأستاذ',trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',match:'مطابقة البنك والبطاقات',setup:'الأرصدة والإقفال'}
+    : {chart:'Chart of accounts',journal:'Journal',ledger:'General ledger',trial:'Trial balance',income:'Profit and loss',balance:'Balance sheet',match:'Bank and card matching',setup:'Opening and closing'};
+  const accounts=(data?.items??[]).map(row=>({...row,name:lang==='ar'&&row.nameAr?row.nameAr:row.name}));
+  const [showExtra,setShowExtra]=useState(false);
+  const query = search.trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).toLocaleLowerCase(lang);
+  const matches=row=>[row.code,row.name].some(value=>value.toLocaleLowerCase(lang).includes(query));
+  const sections=groups.map(group=>{
+    const heading=accounts.find(row=>row.purpose==='group_'+group);
+    const showAll=heading&&matches(heading);
+    const children=accounts.filter(row=>row.category===group&&row!==heading
+      && (showExtra||query||!['refund','variance'].includes(row.purpose))
+      && (showAll||matches(row)));
+    return {group,heading,children};
+  }).filter(({children,heading})=>children.length||(heading&&matches(heading)));
 
   function open(event, type, account) {
     trigger.current = event.currentTarget;
@@ -92,6 +116,7 @@ export default function ChartAccounts({ context, api, c, lang }) {
   function save(form) {
     const account = dialog.account;
     const {code,...fields} = form;
+    if(account?.purpose)return write('PATCH',account,{language:lang,name:fields.name,revision:account.revision});
     return account
       ? write('PATCH',account,{...fields,revision:account.revision})
       : write('POST',null,{...fields,code});
@@ -101,52 +126,65 @@ export default function ChartAccounts({ context, api, c, lang }) {
     return write('PATCH',account,{name,category,nature,active:!active,revision});
   }
 
+  function editButton(account){
+    return <button type="button" className={iconButton} disabled={busy} onClick={event=>open(event,'edit',account)} aria-label={`${text.edit} · ${account.name}`}><Pencil className="h-4 w-4" aria-hidden="true" /></button>;
+  }
+
   return <PageLayout>
-    <PageHeader title={text.title} accessory={<button type="button" className={primaryClass} disabled={busy} onClick={event=>open(event,'edit')}>
+    <PageHeader title={lang==='ar'?'المحاسبة':'Accounting'} accessory={view==='chart'&&<button type="button" className={primaryClass} disabled={busy} onClick={event=>open(event,'edit')}>
         <Plus className="h-4 w-4" aria-hidden="true" />{text.add}
       </button>}/>
+    <div className="sm:hidden"><Select id="accounting-view" label={lang==='ar'?'القسم':'Section'} value={view} onChange={e=>setView(e.target.value)}>
+      {Object.entries(tabs).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    </Select></div>
+    <nav className="hidden flex-wrap gap-2 sm:flex" aria-label={lang==='ar'?'المحاسبة':'Accounting'}>
+      {Object.entries(tabs).map(([key,label])=><button key={key} type="button" className={view===key?primaryClass:mutedButtonClass} aria-current={view===key?'page':undefined} onClick={()=>setView(key)}>{label}</button>)}
+    </nav>
+    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} {...{context,api,c,lang,view,accounts}} title={tabs[view]}/> : <>
+    <div className="flex flex-wrap items-center justify-between gap-3">
     <div className="relative w-full sm:max-w-sm">
       <label htmlFor="chart-search" className="sr-only">{text.search}</label>
       <Search className="pointer-events-none absolute start-3 top-3.5 h-4 w-4 text-slate-500" aria-hidden="true" />
       <input id="chart-search" type="search" className={`${inputClass} min-h-11 ps-9`} value={search} placeholder={text.search} onChange={event=>setSearch(event.target.value)} />
     </div>
+    <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={showExtra} onChange={e=>setShowExtra(e.target.checked)}/>{text.extra}</label>
+    </div>
     {!dialog && <Feedback error={error||loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
-    {data && !rows.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
-    <div className="grid gap-4 xl:grid-cols-2">
-      {groups.map(group => {
-        const accounts = rows.filter(row=>row.category===group);
-        if (!accounts.length) return null;
-        return <section key={group} aria-labelledby={`chart-group-${group}`} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-            <h3 id={`chart-group-${group}`} className="flex items-center gap-2 font-bold">
-              <BookOpen className="h-4 w-4 text-emerald-700" aria-hidden="true" />{text[group]}
-              <span className="text-xs font-medium text-slate-500">{accounts.length}</span>
-            </h3>
-            <Nature nature={defaultNature(group)} text={text} />
+    {data && !sections.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
+    <div className="grid items-start gap-4 xl:grid-cols-2">
+      {sections.map(({group,heading,children})=>(
+        <section key={group} aria-labelledby={`chart-group-${group}`} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-3 sm:px-4">
+            <div className="min-w-0">
+              <h3 id={`chart-group-${group}`} className="flex items-center gap-2 font-bold">
+                <BookOpen className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                {heading&&<bdi className="text-sm tabular-nums text-emerald-700">{heading.code}</bdi>}
+                <span className="min-w-0 break-words">{heading?.name??text[group]}</span>
+              </h3>
+              <p className="mt-1 text-xs text-slate-600">{text.help[group]}</p>
+            </div>
+            {heading&&editButton(heading)}
           </div>
           <ul className="divide-y divide-slate-100">
-            {accounts.map(account => {
-              const {name} = account;
-              return <li key={account.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 sm:px-4">
-                <div className="flex min-w-32 flex-1 items-baseline gap-2">
-                  <bdi className="shrink-0 text-xs text-slate-500">{account.code}</bdi>
-                  <span className="min-w-0 break-words text-sm font-medium">{name}</span>
-                </div>
-                <Nature nature={account.nature} text={text} />
-                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${account.active?'bg-emerald-50 text-emerald-800':'bg-slate-100 text-slate-600'}`}>
-                  {text[account.active?'active':'inactive']}
-                </span>
-                <div className="flex items-center">
-                  <button type="button" className={iconButton} disabled={busy} onClick={event=>open(event,'edit',account)} aria-label={`${text.edit} · ${name}`}><Pencil className="h-4 w-4" aria-hidden="true" /></button>
-                  <button type="button" className={iconButton} disabled={busy} onClick={()=>toggle(account)} aria-label={`${text[account.active?'deactivate':'activate']} · ${name}`}><Power className="h-4 w-4" aria-hidden="true" /></button>
-                  <button type="button" className={iconButton} disabled={busy} onClick={event=>open(event,'delete',account)} aria-label={`${text.remove} · ${name}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
-                </div>
-              </li>;
-            })}
+            {children.map(account=><li key={account.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:px-4">
+              <div className="flex min-w-32 flex-1 items-baseline gap-2">
+                <bdi className="shrink-0 text-xs tabular-nums text-slate-500">{account.code}</bdi>
+                <span className="min-w-0 break-words text-sm font-medium">{account.name}</span>
+              </div>
+              <Nature nature={account.nature} text={text}/>
+              {!account.active&&<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{text.inactive}</span>}
+              <div className="flex items-center">
+                {editButton(account)}
+                {!account.purpose&&<>
+                  <button type="button" className={iconButton} disabled={busy} onClick={()=>toggle(account)} aria-label={`${text[account.active?'deactivate':'activate']} · ${account.name}`}><Power className="size-4" aria-hidden="true" /></button>
+                  <button type="button" className={iconButton} disabled={busy} onClick={event=>open(event,'delete',account)} aria-label={`${text.remove} · ${account.name}`}><Trash2 className="size-4" aria-hidden="true" /></button>
+                </>}
+              </div>
+            </li>)}
           </ul>
-        </section>;
-      })}
+        </section>
+      ))}
     </div>
     {dialog?.type==='edit' && <AccountForm account={dialog.account} {...{text,lang,busy,error,close,save}} c={t} returnFocus={trigger.current} />}
     {dialog?.type==='delete' && <Modal {...{lang,busy,close}} c={t} returnFocus={trigger.current} title={text.remove} description={text.deleteHint}>
@@ -158,5 +196,6 @@ export default function ChartAccounts({ context, api, c, lang }) {
           onClick={()=>write('DELETE',dialog.account,{revision:dialog.account.revision})}>{text.remove}</button>
       </div>
     </Modal>}
+    </>}
   </PageLayout>;
 }

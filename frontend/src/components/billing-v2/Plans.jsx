@@ -3,18 +3,20 @@ import {LoadingState} from '../page-layout/PageResults';
 import RowActionsMenu from '../page-layout/RowActionsMenu';
 import TableStatus from '../page-layout/TableStatus';
 import { focusRing, mutedButtonClass } from '../page-layout/tokens';
-import { Eye, EyeOff, Pencil, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, ListChecks, Pencil, Trash2 } from 'lucide-react';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import AuditDetails from './AuditDetails';
 import { useRef, useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Pager, Table, primaryClass } from '../business-v2/UI';
 import { billingCopy, planName } from './copy';
+import CardEditor from './CardEditor';
 import PlanForm from './PlanForm';
 import '../page-layout/admin-tables.css';
 export default function Plans({api,lang}) {
   const c=key=>billingCopy[lang]?.[key]||billingCopy.en[key]||billingCopy[lang].failed;
   const [page,setPage]=useState(1),[adding,setAdding]=useState(false),[selected,setSelected]=useState(null),[deleting,setDeleting]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [editingCard,setEditingCard]=useState(null);
   const trigger=useRef(null),resource=useResource(api,`/billing/plans?page=${page}`);
   const actionLabel=p=>c(p.priceMinor!==null?(p.published?'unpublishPaid':'publishPaid'):(p.published?'unpublish':'publish'));
   async function removePlan(){
@@ -40,6 +42,9 @@ export default function Plans({api,lang}) {
           setDialog(plan);
         };
         const items = [{ id: 'edit', label: c('editPlan'), icon: Pencil, onSelect: anchor => open(setAdding, anchor) }];
+        if (plan.priceMinor !== null) {
+          items.push({id:'features',label:c('editFeatures'),icon:ListChecks,onSelect:anchor=>open(setEditingCard,anchor)});
+        }
         if (plan.priceMinor !== null || plan.trialDays > 0) {
           items.push({ id: 'publish', label: actionLabel(plan), icon: plan.published ? EyeOff : Eye,
             onSelect: anchor => open(setSelected, anchor) });
@@ -62,6 +67,9 @@ export default function Plans({api,lang}) {
     </Table></div>
     <Pager data={resource.data} setPage={setPage} c={c}/>
   </>}
+  {editingCard&&<CardEditor plan={editingCard} {...{api,c,lang}} returnFocus={trigger.current}
+    close={()=>setEditingCard(null)} reload={resource.reload}
+    done={()=>{setEditingCard(null);setNotice('featuresSaved');resource.reload();}}/>}
   {deleting&&<Modal title={c('deletePlan')} description={c('deletePlanHint')} {...{busy,c,lang}} returnFocus={trigger.current} close={()=>setDeleting(null)}>
     <p className="font-semibold">{planName(deleting,lang)}</p><Feedback error={error} c={c}/>
     <div className="flex flex-wrap justify-end gap-2"><button className={mutedButtonClass} disabled={busy} onClick={()=>setDeleting(null)}>{c('cancel')}</button>

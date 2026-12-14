@@ -18,6 +18,8 @@ test('the only store is selected automatically and its ID is used on confirmatio
  await render();
  expect(host.querySelector('[aria-pressed="true"]').textContent).toContain(shop.name);
  expect(host.querySelector('button[type=submit]').disabled).toBe(false);
+ const category=host.querySelector('#expense-category');
+ act(()=>{category.value='utilities';category.dispatchEvent(new Event('change',{bubbles:true}));});
  fill('money-amount','25');fill('money-reason','Electricity bill');
  const writes=()=>api.mock.calls.filter(([,options])=>options?.method==='POST');
  await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
@@ -25,7 +27,7 @@ test('the only store is selected automatically and its ID is used on confirmatio
  const save=host.querySelector('[role="dialog"] button');
  await act(async()=>{save.click();save.click();});
  expect(writes()).toHaveLength(1);
- expect(writes()[0][1].body).toMatchObject({kind:'EXPENSE',amount:'25',locationId:shop.id,reason:'Electricity bill',confirm:true});
+ expect(writes()[0][1].body).toMatchObject({kind:'EXPENSE',expenseCategory:'utilities',amount:'25',locationId:shop.id,reason:'Electricity bill',confirm:true});
  expect(done).toHaveBeenCalledTimes(1);
 });
 test('a fresh expense requires a choice when another store is on the next page',async()=>{

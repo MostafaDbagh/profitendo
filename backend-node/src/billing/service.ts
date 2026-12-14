@@ -1,3 +1,4 @@
+import { withCards, saveCard } from './cards.js';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { ApiError } from '../errors.js';
 import { requireBusiness } from '../businesses/access.js';
@@ -30,7 +31,7 @@ export class BillingService {
       select:{tier:true,name:true,nameAr:true,priceMinor:true,currency:true,interval:true,maxShops:true,maxMembers:true},
       orderBy:[{priceMinor:'asc'},{id:'asc'}],
     });
-    return {plans,availability:this.serviceAvailability()};
+    return {plans:await withCards(this.auth.db,plans),availability:this.serviceAvailability()};
   }
   private serviceAvailability() {
     return {email:emailConfigured(process.env)};
@@ -75,7 +76,7 @@ export class BillingService {
       return { status, active, manualTermId, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
         locationUsage: { maxWarehouses: await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}}), maxShops: await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}}) },
         availability:this.serviceAvailability(),
-        plans: await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ priceMinor: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }) };
+        plans: await withCards(tx, await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ priceMinor: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] })) };
     });
   }
   async startTrial(ctx: AuthContext, businessId: string, planId: string) {
@@ -88,8 +89,14 @@ export class BillingService {
       return createTrial(tx, ctx.user.id, businessId, plan);
     });
   }
+  async editCard(ctx: AuthContext, id: string, input: Parameters<typeof saveCard>[3]) {
+    return this.auth.transaction(async tx => {
+      await requirePlatform(this.auth, tx, ctx);
+      return saveCard(tx, ctx.user.id, id, input);
+    });
+  }
   async plans(ctx: AuthContext, page: number) {
-    return this.auth.transaction(async tx => { await requirePlatform(this.auth, tx, ctx); return { paidCheckoutConfigured:false, page, pageSize: 25, total: await tx.billingPlan.count({where:{archivedAt:null}}), items: await tx.billingPlan.findMany({ where:{archivedAt:null}, take: 25, skip: (page - 1) * 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }) }; });
+    return this.auth.transaction(async tx => { await requirePlatform(this.auth, tx, ctx); return { paidCheckoutConfigured:false, page, pageSize: 25, total: await tx.billingPlan.count({where:{archivedAt:null}}), items: await withCards(tx, await tx.billingPlan.findMany({ where:{archivedAt:null}, take: 25, skip: (page - 1) * 25, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }), true) }; });
   }
   async createPlan(ctx: AuthContext, input: PlanInput) {
     try { return await this.auth.transaction(async tx => {
@@ -130,6 +137,9 @@ export class BillingService {
         const retired=await tx.billingPlan.updateMany({where:{id,revision,archivedAt:null},data:{published:false,archivedAt:new Date(),code:'archived-'+id,revision:{increment:1}}});
         if(!retired.count)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
         const replacement=await tx.billingPlan.create({data:{...input,published:before.published}});
+        if (!before.tier && !replacement.tier) {
+          await tx.billingCard.updateMany({where:{key:'plan:'+id},data:{key:'plan:'+replacement.id}});
+        }
         await tx.billingAudit.create({data:{actorId:ctx.user.id,planId:replacement.id,action:'plan.updated',changes:{previousPlanId:id,before:Object.fromEntries(Object.keys(input).map(k=>[k,before[k as keyof PlanInput]])),after:{...input}}}});
         return replacement;
       }

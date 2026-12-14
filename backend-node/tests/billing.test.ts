@@ -135,3 +135,25 @@ it('keeps expired-trial login, dashboard and billing accessible without allowing
  expect((await auth.transaction(tx=>billingState(tx,business,new Date(sub.trialEndsAt.getTime()-1)))).active).toBe(true);
  expect((await auth.transaction(tx=>billingState(tx,business,sub.trialEndsAt))).active).toBe(false);
 });
+
+it('restricts bilingual card updates to admins and keeps plan terms unchanged',async()=>{
+  const paid=await createPlan({...terms(),priceMinor:1400,trialDays:0});
+  const path=`/billing/plans/${paid.id}/features`;
+  const features=[{en:'Detailed reports',ar:'تقارير مفصلة'}];
+  const input={revision:paid.revision,cardRevision:0,features};
+  try {
+    expect((await write(path,input,owner,'patch')).status).toBe(403);
+    for (const invalid of [{...input,priceMinor:99},{...input,features:[...features,...features]},{...input,features:[{en:'',ar:'س'}]}]) {
+      expect((await write(path,invalid,admin,'patch')).status).toBe(422);
+    }
+    expect((await write(path,input,admin,'patch')).status).toBe(200);
+    expect((await write(path,input,admin,'patch')).status).toBe(409);
+    const list=await get('/billing/plans',admin);
+    expect(list.body.items).toContainEqual(expect.objectContaining({id:paid.id,revision:paid.revision,priceMinor:1400,cardFeatures:features,cardRevision:1}));
+    expect((await write(path,{...input,cardRevision:1,features:[]},admin,'patch')).status).toBe(200);
+    expect((await get('/billing/plans',admin)).body.items).toContainEqual(expect.objectContaining({id:paid.id,cardFeatures:[]}));
+    expect(await db.billingAudit.count({where:{planId:paid.id,action:'plan.features_updated'}})).toBe(2);
+  } finally {
+    await db.billingCard.deleteMany({where:{key:'plan:'+paid.id}});
+  }
+});

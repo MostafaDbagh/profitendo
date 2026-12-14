@@ -14,6 +14,10 @@ function PaymentDetails({changes,c,lang}){
 }
 export default function AuditDetails({row,c,lang}){
  const changes=row.changes||{};
+ if(row.action==='plan.features_updated')return <dl className="space-y-2 break-words">
+   {['before','after'].map(key=><div key={key}><dt className="font-medium">{c(key)}</dt>
+     <dd>{(changes[key]?.map(row=>row[lang]).join(' · ')??c('defaultFeatures')) || '—'}</dd></div>)}
+ </dl>;
  if(['subscription.plan_changed','subscription.manually_activated','subscription.payment_activated'].includes(row.action))return <PaymentDetails {...{changes,c,lang}}/>;
  const value=(k,v,source)=>k==='priceMinor'?(v===null?c('trialOnly'):currencyFormatter(lang,{style:'currency',currency:source.currency||'USD'}).format(v/100)):k==='interval'?c(v):String(v??'—');
  if(changes.reason)return <p className="break-words">{changes.reason}</p>;

@@ -1,0 +1,281 @@
+import { journalSource } from './source.js';
+import { Router } from 'express';
+import { z } from 'zod';
+import { authHttp } from '../auth/http.js';
+import type { AuthService, AuthContext, Tx } from '../auth/service.js';
+import { billingState, planFeatures } from '../billing/entitlements.js';
+import { requireBusiness, requireOwnerPin } from '../businesses/access.js';
+import { decimal } from '../catalogue/contracts.js';
+import { validateBody } from '../errors.js';
+import { businessDay } from '../finance/cash.js';
+import { scaled } from '../operations/decimal.js';
+import { exactMoney, currencyDigits } from '../sales/money.js';
+import { fail } from '../workflows/shared.js';
+import { post } from './post.js';
+import { filters, report, pendingMatch } from './reports.js';
+
+const confirmation = { confirm: z.literal(true) };
+const command = z.discriminatedUnion('action', [
+  z
+    .object({
+      ...confirmation,
+      action: z.literal('open'),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      cash: decimal,
+      bank: decimal,
+      inventory: decimal,
+      supplier: decimal,
+      refund: decimal,
+      card: decimal,
+      tax: decimal,
+    })
+    .strict(),
+  z.object({ ...confirmation, action: z.literal('close'), day: z.iso.date() }).strict(),
+  z
+    .object({
+      ...confirmation,
+      action: z.literal('reopen'),
+      reason: z.string().trim().min(5).max(500),
+      day: z.iso.date(),
+    })
+    .strict(),
+  z
+    .object({
+      ...confirmation,
+      action: z.literal('match'),
+      number: z.number().int().positive().max(2147483647),
+      amount: decimal,
+      fee: decimal,
+      reference: z.string().trim().min(1).max(150),
+    })
+    .strict(),
+]);
+
+async function access(auth: AuthService, tx: Tx, session: AuthContext, businessId: string) {
+  const a = await requireBusiness(auth, tx, session, businessId, 'reports.view');
+  if (
+    a.membership.role !== 'OWNER' ||
+    !a.permissions['locations.all'] ||
+    !a.permissions['catalogue.cost'] ||
+    !a.permissions['payments.view']
+  )
+    fail('FORBIDDEN', 403);
+  requireOwnerPin(a);
+  const state = await billingState(tx, businessId);
+  if (!state.active) fail('SUBSCRIPTION_REQUIRED', 402);
+  if (!planFeatures(state.subscription?.plan.tier, state.active).growth) fail('PLAN_FEATURE_REQUIRED', 403);
+  return a;
+}
+
+export function booksRouter(auth: AuthService) {
+  const router = Router({ mergeParams: true }),
+    { ctx } = authHttp(auth);
+  router.get('/', async (req, res) => {
+    const businessId = String((req.params as Record<string, string>).businessId);
+    const query = filters.safeParse(req.query);
+    if (!query.success || (query.data.account && query.data.pending)) fail('VALIDATION_ERROR', 422);
+    const q = query.data;
+    res.json(
+      await auth.transaction(async (tx) => {
+        const { business: b } = await access(auth, tx, ctx(res), businessId);
+        const today = businessDay(new Date(), b.timezone);
+        const currencies = [
+          ...new Set([
+            b.baseCurrency,
+            ...(await tx.journalEntry.groupBy({ by: ['currency'], where: { businessId } })).map((r) => r.currency),
+          ]),
+        ];
+        const currency = q.currency ?? b.baseCurrency;
+        if (!currencies.includes(currency)) fail('VALIDATION_ERROR', 422);
+        if (
+          q.account &&
+          !(await tx.chartAccount.findFirst({ where: { businessId, purpose: q.account }, select: { code: true } }))
+        )
+          fail('VALIDATION_ERROR', 422);
+        const locations = await tx.location.findMany({
+          where: { businessId },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        });
+        if (q.locationId && !locations.some((l) => l.id === q.locationId)) fail('NOT_FOUND', 404);
+        const initialized = await tx.authAudit.findFirst({
+          where: { businessId, action: 'books.open', createdAt: { gte: b.booksStartedAt } },
+        });
+        const result = await report(tx, businessId, q, currency, q.to ?? today);
+        const inventory = result.trial.find((row) => row.purpose === 'inventory');
+        const foreignStock =
+          currencies.length > 1 &&
+          !!(await tx.journalLine.findFirst({
+            where: {
+              businessId,
+              purpose: 'inventory',
+              entry: { currency: { not: b.baseCurrency }, day: { lte: result.to } },
+            },
+            select: { entryNumber: true },
+          }));
+        const stockReview =
+          foreignStock ||
+          inventory?.balance.startsWith('-') ||
+          (!!inventory &&
+            inventory.balance !== '0.0000' &&
+            result.to === today &&
+            !q.locationId &&
+            !(await tx.stockBalance.findFirst({ where: { businessId, onHand: { gt: 0 } }, select: { id: true } })));
+        return {
+          ...result,
+          stockReview: !!stockReview,
+          currencies,
+          locations,
+          today,
+          start: businessDay(b.booksStartedAt, b.timezone),
+          needsOpening: b.booksNeedsOpening,
+          canOpen: !initialized,
+          closedThrough: b.booksClosedThrough,
+        };
+      }),
+    );
+  });
+  router.get('/:number/source', async (req, res) => {
+    const businessId = String((req.params as Record<string, string>).businessId);
+    const number = z.coerce.number().int().positive().max(2147483647).safeParse(req.params.number);
+    if (!number.success) fail('VALIDATION_ERROR', 422);
+    res.json(
+      await auth.transaction(async (tx) => {
+        await access(auth, tx, ctx(res), businessId);
+        return journalSource(tx, businessId, number.data);
+      }),
+    );
+  });
+  router.post('/', validateBody(command), async (req, res) => {
+    const businessId = String((req.params as Record<string, string>).businessId);
+    const input = req.body as z.infer<typeof command>;
+    try {
+      res.json(
+        await auth.transaction(async (tx) => {
+          const { business: b, user } = await access(auth, tx, ctx(res), businessId);
+          const now = new Date(),
+            today = businessDay(now, b.timezone),
+            actorId = user.id;
+          if (input.action === 'open') {
+            if (
+              input.currency !== b.baseCurrency ||
+              (await tx.authAudit.findFirst({
+                where: { businessId, action: 'books.open', createdAt: { gte: b.booksStartedAt } },
+              }))
+            )
+              fail('REVISION_CONFLICT');
+            const value = (v: string) => exactMoney(v, currencyDigits(input.currency));
+            const balances = {
+              cash: value(input.cash),
+              bank: value(input.bank),
+              inventory: value(input.inventory),
+              card: value(input.card),
+              supplier: -value(input.supplier),
+              refund: -value(input.refund),
+              tax: -value(input.tax),
+            };
+            if (!b.booksNeedsOpening && balances.inventory) fail('USE_OPENING_STOCK', 422);
+            const capital = -Object.values(balances).reduce((s, v) => s + v, 0n);
+            await post(
+              tx,
+              {
+                businessId,
+                source: 'INITIAL',
+                sourceId: businessId,
+                reference: '',
+                currency: input.currency,
+                postedAt: b.booksStartedAt,
+                actorId,
+              },
+              { ...balances, capital },
+            );
+            await tx.business.update({ where: { id: businessId }, data: { booksNeedsOpening: false } });
+          } else if (input.action === 'close') {
+            if (
+              b.booksNeedsOpening ||
+              input.day >= today ||
+              input.day < businessDay(b.booksStartedAt, b.timezone) ||
+              input.day <= (b.booksClosedThrough ?? '')
+            )
+              fail('INVALID_PERIOD', 422);
+            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: input.day } });
+          } else if (input.action === 'reopen') {
+            if (input.day !== b.booksClosedThrough) fail('REVISION_CONFLICT');
+            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: null } });
+          } else {
+            const entry = await tx.journalEntry.findFirst({
+              where: { businessId, number: input.number, ...pendingMatch },
+              include: { lines: true },
+            });
+            if (!entry) {
+              const existing = await tx.journalEntry.findFirst({
+                where: { businessId, number: input.number },
+                select: { number: true },
+              });
+              if (!existing) fail('NOT_FOUND', 404);
+              fail('REVISION_CONFLICT');
+            }
+            const line = entry.lines.find(
+              (l) => l.purpose === 'card' || (entry.source !== 'INITIAL' && l.purpose === 'bank'),
+            );
+            if (!line) fail('VALIDATION_ERROR', 422);
+            const currency = entry.currency,
+              digits = currencyDigits(currency),
+              fee = exactMoney(input.fee, digits);
+            const gross = scaled(line.amount.toFixed(4)),
+              net = gross - fee;
+            if (
+              (line.purpose === 'bank' && fee !== 0n) ||
+              (gross > 0n && net <= 0n) ||
+              exactMoney(input.amount, digits) !== (net < 0n ? -net : net)
+            )
+              fail('MATCH_AMOUNT', 422);
+            const match = await tx.bankMatch.create({
+              data: {
+                businessId,
+                entryNumber: entry.number,
+                reference: input.reference,
+                day: today,
+                amount: input.amount,
+                actorId,
+              },
+            });
+            if (line.purpose === 'card')
+              await post(
+                tx,
+                {
+                  businessId,
+                  locationId: entry.locationId ?? undefined,
+                  source: 'SETTLEMENT',
+                  sourceId: match.id,
+                  reference: input.reference,
+                  currency,
+                  postedAt: now,
+                  actorId,
+                },
+                { bank: net, card: -gross, fees: fee },
+              );
+          }
+          await tx.authAudit.create({
+            data: {
+              businessId,
+              userId: actorId,
+              action: 'books.' + input.action,
+              changes:
+                input.action === 'open'
+                  ? { currency: input.currency }
+                  : input.action === 'match'
+                    ? { entry: input.number }
+                    : input,
+            },
+          });
+          return { ok: true };
+        }),
+      );
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') fail('REVISION_CONFLICT');
+      throw e;
+    }
+  });
+  return router;
+}

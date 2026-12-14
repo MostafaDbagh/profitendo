@@ -38,7 +38,9 @@ const planThemes = {
   PRO: {icon:Gem, color:'bg-violet-100 text-violet-800'},
 };
 
-function PlanDetails({plan,lang,alternate,availability}) {
+function PlanDetails({plan,plans,lang,alternate,availability}) {
+  const current=plans.find(item=>item.id===plan.id || (plan.tier && item.tier===plan.tier));
+  const card=current?{...plan,cardFeatures:current.cardFeatures}:plan;
   const {icon:PlanIcon, color} = planThemes[plan.tier] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
   const price = formatPlanPrice(plan);
   return <span className="block min-w-0 text-start">
@@ -60,7 +62,7 @@ function PlanDetails({plan,lang,alternate,availability}) {
         <bdi className="ms-auto font-semibold tabular-nums text-slate-900">{plan[key]}</bdi>
       </span>)}
     </span>
-    {plan.tier&&<span className="mt-3 block"><PlanFeatures {...{plan,lang,availability}} limits={false}/></span>}
+    {(plan.tier||card.cardFeatures?.length>0)&&<span className="mt-3 block"><PlanFeatures plan={card} {...{plans,lang,availability}} limits={false}/></span>}
   </span>;
 }
 
@@ -155,7 +157,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       {pending && pendingPlans.length>0 && <section className="space-y-2 text-start">
         <div className={planGridClass}>
           {pendingPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
-            <PlanDetails {...{plan,lang,availability}} alternate={alternate(plan)}/>
+            <PlanDetails plans={paidPlans} {...{plan,lang,availability}} alternate={alternate(plan)}/>
           </article>)}
         </div>
       </section>}
@@ -173,7 +175,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
           {visiblePlans.length ? <div className={planGridClass}>
             {visiblePlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision})}
               className="rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
-              <PlanDetails {...{plan,lang,availability}} alternate={alternate(plan)}/>
+              <PlanDetails plans={paidPlans} {...{plan,lang,availability}} alternate={alternate(plan)}/>
             </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>
@@ -233,7 +235,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       </section>
     </>}
     {cancellation && <Modal title={cancelLabel} description={cancellation.kind==='request'?c('withdrawHint'):lang==='ar'?`سيبقى اشتراكك متاحاً حتى نهاية الفترة المدفوعة في ${paidThrough} (UTC).`:`Your subscription will remain available through the paid period ending ${paidThrough} (UTC).`} {...{c,lang,busy}} close={()=>setCancellation(null)} returnFocus={cancelTrigger.current}>
-      {cancellingPlan && <article className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-start"><PlanDetails plan={cancellingPlan} lang={lang}/></article>}
+      {cancellingPlan && <article className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-start"><PlanDetails plans={paidPlans} plan={cancellingPlan} lang={lang}/></article>}
       <Feedback error={cancelError} c={c}/>
       <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
         <button className={buttonClass} disabled={busy} onClick={()=>setCancellation(null)}>{c(cancellation.kind==='request'?'keepRequest':'keepPaid')}</button>

@@ -1,0 +1,88 @@
+import type { Tx } from '../auth/service.js';
+import type { MoneyEntry } from '../generated/prisma/client.js';
+import { businessDay } from '../finance/cash.js';
+import { scaled, fixed } from '../operations/decimal.js';
+import { fail } from '../workflows/shared.js';
+
+type Event = {
+  businessId: string;
+  actorId: string;
+  locationId?: string;
+  source: string;
+  sourceId: string;
+  reference: string;
+  currency: string;
+  postedAt: Date;
+  reverses?: number;
+};
+export const settlementAccount = (method: string) => (method === 'CASH' ? 'cash' : method === 'CARD' ? 'card' : 'bank');
+
+// Signed amounts in 1/10,000 units. The caller owns the source transaction.
+export async function post(tx: Tx, event: Event, amounts: Record<string, bigint>) {
+  const { businessId, postedAt } = event;
+  const business = await tx.business.findUniqueOrThrow({
+    where: { id: businessId },
+    select: { timezone: true, booksClosedThrough: true },
+  });
+  const day = businessDay(postedAt, business.timezone);
+  if (business.booksClosedThrough && day <= business.booksClosedThrough) fail('PERIOD_CLOSED');
+  const lines = Object.entries(amounts).filter(([, value]) => value !== 0n);
+  if (!lines.length) return; // e.g. a count without a stock difference
+  if (lines.length < 2 || lines.reduce((s, [, value]) => s + value, 0n) !== 0n) fail('UNBALANCED_ENTRY');
+  const entry = await tx.journalEntry.create({ data: { ...event, day } });
+  await tx.journalLine.createMany({
+    data: lines.map(([purpose, value]) => ({
+      businessId,
+      entryNumber: entry.number,
+      purpose,
+      amount: fixed(value),
+    })),
+  });
+  return entry;
+}
+
+export async function postPayment(tx: Tx, e: MoneyEntry) {
+  const original = e.reversalOfId
+    ? await tx.journalEntry.findFirst({
+        where: { businessId: e.businessId, source: e.kind, sourceId: e.reversalOfId },
+        include: { lines: true },
+      })
+    : null;
+  const event = {
+    businessId: e.businessId,
+    locationId: e.locationId,
+    source: e.kind,
+    sourceId: e.id,
+    reference: e.reference || e.reason,
+    actorId: e.actorId,
+    currency: e.currency,
+    postedAt: e.createdAt,
+  };
+  if (original) {
+    await post(
+      tx,
+      { ...event, reverses: original.number },
+      Object.fromEntries(original.lines.map((l) => [l.purpose, -scaled(l.amount.toFixed(4))])),
+    );
+    return;
+  }
+  // A pre-cutover payment has no journal to reverse. Offset its opening balance.
+  const amount = scaled(e.amount.toFixed(4));
+  const incoming = e.kind === 'SUPPLIER_REFUND' || e.kind === 'CASH_IN';
+  const offset =
+    e.reversalOfId && e.kind === 'EXPENSE'
+      ? 'capital'
+      : e.kind === 'EXPENSE'
+        ? (e.expenseCategory ?? 'other')
+        : e.kind === 'CUSTOMER_REFUND'
+          ? 'refund'
+          : e.kind.startsWith('SUPPLIER')
+            ? 'supplier'
+            : e.expenseCategory === 'bank'
+              ? 'bank'
+              : incoming
+                ? 'capital'
+                : 'drawings';
+  const account = e.method === 'CARD' && e.kind !== 'CUSTOMER_REFUND' ? 'bank' : settlementAccount(e.method);
+  await post(tx, event, { [account]: incoming ? amount : -amount, [offset]: incoming ? -amount : amount });
+}

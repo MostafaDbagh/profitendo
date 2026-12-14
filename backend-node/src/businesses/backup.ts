@@ -37,6 +37,9 @@ export async function exportBusinessBackup(auth: AuthService, ctx: AuthContext, 
       CategoriesAndUnits: await collect(() => tx.catalogueReference.findMany(query())),
       Barcodes: await collect(() => tx.productBarcode.findMany(query())),
       ProductPacks: await collect(() => tx.productPack.findMany(query())),
+      Journal: await collect(() => tx.journalEntry.findMany({where:{businessId},orderBy:{number:'asc'},take:remaining+1})),
+      JournalLines: await collect(() => tx.journalLine.findMany({where:{businessId},orderBy:{entryNumber:'asc'},take:remaining+1})),
+      BankMatches: await collect(() => tx.bankMatch.findMany(query())),
       ChartAccounts: await collect(() => readChartAccounts(tx, businessId)),
       Partners: await collect(() => tx.partner.findMany(query())),
       PartnerTransactions: await collect(() => tx.partnerTransaction.findMany(query())),
@@ -65,7 +68,7 @@ export async function exportBusinessBackup(auth: AuthService, ctx: AuthContext, 
     const { id, name, countryCode, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate } = business;
     return {
       schemaVersion: 1, exportedAt: new Date().toISOString(),
-      business: { allowCashierPriceChanges:business.allowCashierPriceChanges,loyaltyProgram:business.loyaltyProgram,id, name, countryCode, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: salesTaxRate.toString() },
+      business: { booksStartedAt:business.booksStartedAt,booksClosedThrough:business.booksClosedThrough,booksNeedsOpening:business.booksNeedsOpening,allowCashierPriceChanges:business.allowCashierPriceChanges,loyaltyProgram:business.loyaltyProgram,id, name, countryCode, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: salesTaxRate.toString() },
       tables,
     };
   });

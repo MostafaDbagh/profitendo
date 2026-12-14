@@ -1,3 +1,4 @@
+import {post} from '../books/post.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -7,6 +8,7 @@ import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { convertPack } from '../catalogue/packs.js';
 import type { DocumentInput, DocumentPatch, InventoryDocumentInput } from './contracts.js';
+import {lineGross,currencyDigits} from '../sales/money.js';
 import { fixed, scaled } from './decimal.js';
 import { postReceiptStock } from './inventory.js';
 const details={lines:true,plannedItems:{orderBy:{position:'asc' as const}}} as const;
@@ -268,7 +270,24 @@ export class PurchasingService{
      status='COMPLETED';
     }
    }
-   await tx.purchaseDocument.update({where:{id},data:{status,revision:{increment:1},...(status==='COMPLETED'?{completedAt:new Date(),completedBy:ctx.user.id,completedName:ctx.user.name}:{})}});
+   const completedAt=new Date();
+   if(status==='COMPLETED'&&doc.kind==='RECEIPT'){
+    // Without FIFO the inventory screen and sales both use catalogue cost.
+    // Keep the supplier obligation at invoice cost and book the difference separately.
+    const digits=currencyDigits(doc.currency);
+    const standards=access.business.fifoStartedAt?[]:await tx.product.findMany({
+      where:{businessId,id:{in:doc.lines.map(l=>l.productId)}},select:{id:true,purchasePrice:true}});
+    const costs=new Map(standards.map(p=>[p.id,p.purchasePrice.toFixed(4)]));
+    let amount=0n,inventory=0n;
+    for(const l of doc.lines){
+      const qty=l.baseQuantity.toFixed(4),price=l.unitCost.toFixed(4);
+      amount+=scaled(lineGross(qty,price,digits));
+      inventory+=scaled(lineGross(qty,costs.get(l.productId)??price,digits));
+    }
+    await post(tx,{businessId,locationId:doc.locationId!,source:'RECEIPT',sourceId:id,reference:doc.reference,
+      currency:doc.currency,actorId:ctx.user.id,postedAt:completedAt},{inventory,variance:amount-inventory,supplier:-amount});
+   }
+   await tx.purchaseDocument.update({where:{id},data:{status,revision:{increment:1},...(status==='COMPLETED'?{completedAt,completedBy:ctx.user.id,completedName:ctx.user.name}:{})}});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.status_changed',targetId:id,changes:{from:doc.status,to:status}}});
    return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
   });

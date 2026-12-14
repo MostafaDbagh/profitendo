@@ -18,6 +18,8 @@ export async function resetOperationalData(auth: AuthService, ctx: AuthContext, 
     // This setting is transaction-local and the triggers compare it to the row's tenant.
     await tx.$queryRaw`SELECT set_config('profitlens.reset_business', ${businessId}, true)`;
     const where = { businessId };
+    await tx.journalEntry.deleteMany({where});
+    await tx.business.update({where:{id:businessId},data:{booksStartedAt:new Date(),booksNeedsOpening:false,booksClosedThrough:null}});
     await tx.reportDelivery.deleteMany({ where });
     await tx.cashClose.deleteMany({ where });
     await tx.moneyEntry.deleteMany({ where });

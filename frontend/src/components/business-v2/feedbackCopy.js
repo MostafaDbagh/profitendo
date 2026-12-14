@@ -1,5 +1,7 @@
 export const feedbackCopy={
  en:{
+ CASH_MIXED_CURRENCY:'This drawer has more than one currency. Closing is blocked to avoid combining currencies. Review the day’s payments.',
+ PERIOD_CLOSED:'The accounting period is closed. Ask the owner to reopen it before recording this transaction.',
  CASHIER_PRICES_LOCKED:'The owner has locked cashier prices. Review the basket at catalogue prices before collecting payment.',
  PAYMENT_CURRENCY_MISMATCH:"This document uses a different currency from the business. This payment was not recorded. Ask the owner to review the currency settings.",
  cashClosed:"Cash drawer closed. The counted cash and any difference have been recorded.",
@@ -32,6 +34,8 @@ export const feedbackCopy={
  reopen:'Reopen screen',support:'Contact support',
  },
  ar:{
+ CASH_MIXED_CURRENCY:'توجد أكثر من عملة في الصندوق. تعذّر الإقفال لمنع جمع عملات مختلفة. راجع مدفوعات اليوم.',
+ PERIOD_CLOSED:'الفترة المحاسبية مغلقة. اطلب من المالك إعادة فتحها قبل تسجيل العملية.',
  CASHIER_PRICES_LOCKED:'ثبّت المالك أسعار البيع للكاشير. راجع السلة بأسعار المنتجات المسجّلة قبل تحصيل الدفع.',
  PAYMENT_CURRENCY_MISMATCH:"عملة هذا المستند تختلف عن عملة النشاط. لم تُسجّل الدفعة. اطلب من المالك مراجعة إعدادات العملة.",
  cashClosed:"تم إغلاق صندوق اليوم وتسجيل النقد المعدود وأي فرق.",

@@ -1,3 +1,4 @@
+import {postPayment} from '../books/post.js';
 import {queueClosingReports} from '../reports/delivery.js';
 import {randomUUID} from 'node:crypto';
 import type {AuthService,AuthContext,Tx} from '../auth/service.js';
@@ -36,7 +37,8 @@ export class FinanceService{
   if(input.kind==='CUSTOMER_REFUND'){const b=await refundBalance(tx,bid,input.sourceId!);if(b.doc.locationId!==input.locationId)fail('SOURCE_LOCATION_MISMATCH',422);if(b.doc.currency!==a.business.baseCurrency)fail('PAYMENT_CURRENCY_MISMATCH',409);if(amount>b.remaining)fail('PAYMENT_EXCEEDS_BALANCE');}
   const postedAt=input.method==='CASH'?(await lockCash(tx,bid,input.locationId,a.business.timezone)).at:new Date();
   await tx.business.update({where:{id:bid},data:{currencyLockedAt:a.business.currencyLockedAt??new Date()}});
-  const entry=await tx.moneyEntry.create({data:{id:randomUUID(),businessId:bid,locationId:input.locationId,kind:input.kind,createdAt:postedAt,sourceId:input.sourceId??null,clientKey:input.clientKey,requestHash,method:input.method,amount:input.amount,currency:a.business.baseCurrency,reference:input.reference,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name}});
+  const entry=await tx.moneyEntry.create({data:{id:randomUUID(),businessId:bid,locationId:input.locationId,kind:input.kind,expenseCategory:input.expenseCategory,createdAt:postedAt,sourceId:input.sourceId??null,clientKey:input.clientKey,requestHash,method:input.method,amount:input.amount,currency:a.business.baseCurrency,reference:input.reference,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name}});
+  await postPayment(tx,entry);
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'payment.recorded',targetId:entry.id,changes:{kind:input.kind}}});return {id:entry.id};
  });}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.create(ctx,bid,input,false);throw e;}}
  async reverse(ctx:AuthContext,bid:string,id:string,input:ReversalInput,retry=true):Promise<{id:string}>{try{return await this.auth.transaction(async tx=>{
@@ -51,34 +53,38 @@ export class FinanceService{
   if(await tx.moneyEntry.findUnique({where:{reversalOfId:id}}))fail('PAYMENT_ALREADY_REVERSED');
   if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
   const postedAt=original.method==='CASH'?(await lockCash(tx,bid,original.locationId,a.business.timezone)).at:new Date();
-  const entry=await tx.moneyEntry.create({data:{businessId:bid,locationId:original.locationId,kind:original.kind,sourceId:original.sourceId,reversalOfId:id,clientKey:input.clientKey,requestHash,method:original.method,amount:original.amount.negated(),currency:original.currency,reference:original.reference,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name,createdAt:postedAt}});
+  const entry=await tx.moneyEntry.create({data:{businessId:bid,locationId:original.locationId,kind:original.kind,sourceId:original.sourceId,reversalOfId:id,expenseCategory:original.expenseCategory,clientKey:input.clientKey,requestHash,method:original.method,amount:original.amount.negated(),currency:original.currency,reference:original.reference,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name,createdAt:postedAt}});
+  await postPayment(tx,entry);
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'payment.reversed',targetId:id,changes:{reversalId:entry.id,reason:input.reason,amount:original.amount.toFixed(4),kind:original.kind}}});return {id:entry.id};
  });}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.reverse(ctx,bid,id,input,false);throw e;}}
  async cashTotals(tx:Tx,bid:string,locationId:string,day:string){
   // SQL uses the business timezone, including DST, and includes all cash sources.
-  const rows=await tx.$queryRaw<{kind:string;amount:string;inflow:string;outflow:string}[]>`
-   SELECT kind,SUM(amount)::text AS amount,
+  const rows=await tx.$queryRaw<{currency:string;kind:string;amount:string;inflow:string;outflow:string}[]>`
+   SELECT currency,kind,SUM(amount)::text AS amount,
      SUM(GREATEST(flow,0))::text AS inflow,SUM(GREATEST(-flow,0))::text AS outflow
    FROM (
-    SELECT 'SALE' AS kind,p.amount,p.amount AS flow
+    SELECT s.currency,'SALE' AS kind,p.amount,p.amount AS flow
     FROM sale_payments p JOIN sales s ON s.id=p.sale_id AND s.business_id=p.business_id JOIN businesses b ON b.id=s.business_id
     WHERE s.business_id=${bid}::uuid AND s.location_id=${locationId}::uuid AND p.method='CASH' AND to_char(p.created_at AT TIME ZONE b.timezone,'YYYY-MM-DD')=${day}
     UNION ALL
-    SELECT e.kind,e.amount,CASE WHEN e.kind IN ('SUPPLIER_REFUND','CASH_IN') THEN e.amount ELSE -e.amount END
+    SELECT e.currency,e.kind,e.amount,CASE WHEN e.kind IN ('SUPPLIER_REFUND','CASH_IN') THEN e.amount ELSE -e.amount END
     FROM money_entries e JOIN businesses b ON b.id=e.business_id
     WHERE e.business_id=${bid}::uuid AND e.location_id=${locationId}::uuid AND e.method='CASH' AND to_char(e.created_at AT TIME ZONE b.timezone,'YYYY-MM-DD')=${day}
-   ) flows GROUP BY kind`;
+   ) flows GROUP BY currency,kind`;
+  if(new Set(rows.map(row=>row.currency)).size>1)fail('CASH_MIXED_CURRENCY',422);
   const amounts = new Map(rows.map(row => [row.kind, scaled(row.amount)]));
   const inflow = rows.reduce((sum,row)=>sum+scaled(row.inflow),0n),outflow = rows.reduce((sum,row)=>sum+scaled(row.outflow),0n);
   const sales = amounts.get('SALE') ?? 0n, refunds = amounts.get('CUSTOMER_REFUND') ?? 0n;
   const expenses = amounts.get('EXPENSE') ?? 0n, withdrawals = amounts.get('CASH_OUT') ?? 0n;
-  return {inflow,outflow,sales,refunds,expenses,withdrawals};
+  return {inflow,outflow,sales,refunds,expenses,withdrawals,currency:rows[0]?.currency};
  }
  async cash(ctx:AuthContext,bid:string,locationId:string,day:string){return this.auth.transaction(async tx=>{
   const a=await requireLocation(this.auth,tx,ctx,bid,locationId,'cash.close',false);
   const totals=await this.cashTotals(tx,bid,locationId,day),closed=await tx.cashClose.findUnique({where:{businessId_locationId_day:{businessId:bid,locationId,day}}});
   const {inflow,outflow,sales,refunds,expenses,withdrawals} = totals;
-  return {day,today:businessDay(new Date(),a.business.timezone),currency:a.business.baseCurrency,currencyDigits:currencyDigits(a.business.baseCurrency),inflow:checked(inflow),outflow:checked(outflow),closed,
+  const currency=closed?.currency??totals.currency??a.business.baseCurrency;
+  if(totals.currency&&totals.currency!==currency)fail('CASH_MIXED_CURRENCY',422);
+  return {day,today:businessDay(new Date(),a.business.timezone),currency,currencyDigits:currencyDigits(currency),inflow:checked(inflow),outflow:checked(outflow),closed,
     breakdown:{sales:fixed(sales),refunds:fixed(refunds),expenses:fixed(expenses),withdrawals:fixed(withdrawals),other:fixed(inflow-outflow-sales+refunds+expenses+withdrawals)}};
  });}
  async cashHistory(ctx:AuthContext,bid:string,locationId:string,page:number){return this.auth.transaction(async tx=>{
@@ -91,10 +97,13 @@ export class FinanceService{
   const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,'cash.close',false);
   await tx.$queryRaw`SELECT id FROM businesses WHERE id=${bid}::uuid FOR UPDATE`;
   const prior=await tx.cashClose.findUnique({where:{businessId_locationId_day:{businessId:bid,locationId:input.locationId,day:input.day}}});if(prior){if(prior.opening.equals(input.opening)&&prior.counted.equals(input.counted)&&prior.expected.equals(input.expected)&&prior.reason===input.reason)return prior;fail('CASH_DAY_CLOSED');}
+  if(a.business.booksClosedThrough&&input.day<=a.business.booksClosedThrough)fail('PERIOD_CLOSED');
   if(input.day>businessDay(new Date(),a.business.timezone))fail('FUTURE_DAY',422);await entitled(tx,bid);
-  const digits=currencyDigits(a.business.baseCurrency),opening=exactMoney(input.opening,digits),counted=exactMoney(input.counted,digits),totals=await this.cashTotals(tx,bid,input.locationId,input.day),expected=opening+totals.inflow-totals.outflow,variance=counted-expected;
+  const totals=await this.cashTotals(tx,bid,input.locationId,input.day);
+  const currency=totals.currency??a.business.baseCurrency;
+  const digits=currencyDigits(currency),opening=exactMoney(input.opening,digits),counted=exactMoney(input.counted,digits),expected=opening+totals.inflow-totals.outflow,variance=counted-expected;
   if(scaled(input.expected)!==expected)fail('CASH_TOTAL_CHANGED');if(variance!==0n&&input.reason.length<5)fail('VARIANCE_REASON_REQUIRED',422);if(expected>999999999999999999n||expected< -999999999999999999n||variance>999999999999999999n||variance< -999999999999999999n)fail('MONEY_OVERFLOW',422);
   await tx.business.update({where:{id:bid},data:{currencyLockedAt:a.business.currencyLockedAt??new Date()}});
-  const entry=await tx.cashClose.create({data:{businessId:bid,locationId:input.locationId,day:input.day,opening:input.opening,counted:input.counted,inflow:checked(totals.inflow),outflow:checked(totals.outflow),expected:fixed(expected),variance:fixed(variance),reason:input.reason,currency:a.business.baseCurrency,actorId:ctx.user.id,actorName:ctx.user.name}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'cash.closed',targetId:entry.id,changes:{day:input.day}}});await queueClosingReports(tx,entry);return entry;
+  const entry=await tx.cashClose.create({data:{businessId:bid,locationId:input.locationId,day:input.day,opening:input.opening,counted:input.counted,inflow:checked(totals.inflow),outflow:checked(totals.outflow),expected:fixed(expected),variance:fixed(variance),reason:input.reason,currency,actorId:ctx.user.id,actorName:ctx.user.name}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'cash.closed',targetId:entry.id,changes:{day:input.day}}});await queueClosingReports(tx,entry);return entry;
  });}
 }

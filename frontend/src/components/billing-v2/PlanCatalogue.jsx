@@ -1,19 +1,21 @@
-import {Check} from 'lucide-react';
+import {Check, Lock} from 'lucide-react';
 import {currencyFormatter} from '../../lib/currencyFormat';
 
 const copy = {
   ar:{
-    STARTER:['لصاحب محل أو مشروع صغير يريد تنظيم أعماله.', ['المبيعات والمشتريات','إدارة المنتجات والمخزون','المصروفات والعملاء والموردون','التقارير الأساسية']],
-    GROWTH:['للمحلات النامية والتجار الذين لديهم فريق عمل.', ['جميع مزايا خطة البداية','تحليل الأرباح وهوامش الربح','مقارنة أداء الفروع']],
-    PRO:['للشركات متعددة الفروع.', ['جميع مزايا النظام','تقارير مالية موحدة لجميع الفروع','تقارير يومية عبر البريد الإلكتروني','تحليل المنتجات الأعلى والأقل ربحًا','تحليل المصروفات والتكاليف','دعم فني بأولوية عبر فريق المنصة']],
+    locked:'غير متاح في خطة البداية',
+    STARTER:{audience:'لصاحب محل أو مشروع صغير يريد تنظيم أعماله.', features:['المبيعات والمشتريات','إدارة المنتجات والمخزون','المصروفات والعملاء والموردون','التقارير الأساسية']},
+    GROWTH:{audience:'للمحلات النامية والتجار الذين لديهم فريق عمل.', summary:'جميع مزايا خطة البداية', features:['تحليل الأرباح وهوامش الربح','مقارنة أداء الفروع']},
+    PRO:{audience:'للشركات متعددة الفروع.', summary:'جميع مزايا النظام', features:['تقارير مالية موحدة لجميع الفروع','تقارير يومية عبر البريد الإلكتروني','تحليل المنتجات الأعلى والأقل ربحًا','تحليل المصروفات والتكاليف','دعم فني بأولوية عبر فريق المنصة']},
     shops:n=>n===1?'فرع واحد':`حتى ${n} فروع`, seats:n=>n===2?'مستخدمان':`حتى ${n} مستخدمًا`,
     MONTH:'شهريًا', YEAR:'سنويًا',
     emailPending:'يتطلب الإرسال اليومي إعداد البريد الإلكتروني.',
   },
   en:{
-    STARTER:['For a shop owner or small business organizing daily operations.', ['Sales and purchasing','Product and inventory management','Expenses, customers and suppliers','Basic reports']],
-    GROWTH:['For growing shops and merchants with a team.', ['Everything in Starter','Profit and margin analysis','Branch performance comparison']],
-    PRO:['For businesses with multiple branches.', ['All system features','Consolidated financial reports across branches','Daily email reports','Highest- and lowest-profit product analysis','Expense and cost analysis','Priority technical support from the platform team']],
+    locked:'Not included in Starter',
+    STARTER:{audience:'For a shop owner or small business organizing daily operations.', features:['Sales and purchasing','Product and inventory management','Expenses, customers and suppliers','Basic reports']},
+    GROWTH:{audience:'For growing shops and merchants with a team.', summary:'Everything in Starter', features:['Profit and margin analysis','Branch performance comparison']},
+    PRO:{audience:'For businesses with multiple branches.', summary:'All system features', features:['Consolidated financial reports across branches','Daily email reports','Highest- and lowest-profit product analysis','Expense and cost analysis','Priority technical support from the platform team']},
     shops:n=>n===1?'1 branch':`Up to ${n} branches`, seats:n=>`Up to ${n} users`,
     MONTH:'per month', YEAR:'per year',
     emailPending:'Daily delivery requires email setup.',
@@ -24,17 +26,49 @@ export function formatPlanPrice(plan) {
   return currencyFormatter('en-US',{style:'currency',currency:plan.currency}).format(plan.priceMinor/100);
 }
 
-export function PlanFeatures({plan,lang,dark=false,limits=true,availability}) {
-  const labels=copy[lang], content=labels[plan.tier];
-  if (!content) return null;
-  const [audience,features]=content;
-  const notes=plan.tier==='PRO' && availability
+export function cardRows(plan) {
+  if (plan.cardFeatures) return plan.cardFeatures;
+  const en=copy.en[plan.tier], ar=copy.ar[plan.tier];
+  if (!en) return [];
+  const rows=en.features.map((label,i)=>({en:label,ar:ar.features[i]}));
+  if (en.summary) rows.unshift({en:en.summary,ar:ar.summary,summary:true});
+  return rows;
+}
+
+function lockedFeatures(plans, included) {
+  const seen={en:new Set(),ar:new Set()};
+  function remember(row) {
+    const en=row.en.toLowerCase(), ar=row.ar.toLowerCase();
+    if (seen.en.has(en)||seen.ar.has(ar)) return false;
+    seen.en.add(en);
+    seen.ar.add(ar);
+    return true;
+  }
+  included.forEach(remember);
+  return ['GROWTH','PRO'].flatMap(tier=>{
+    const offer=plans.find(item=>item.tier===tier);
+    return offer?cardRows(offer).filter(row=>!row.summary&&remember(row)):[];
+  });
+}
+
+export function PlanFeatures({plan,plans=[],lang,dark=false,limits=true,availability}) {
+  const labels=copy[lang], audience=labels[plan.tier]?.audience;
+  const rows=cardRows(plan);
+  const included=rows.map(row=>row[lang]);
+  const locked=plan.tier==='STARTER'?lockedFeatures(plans,rows).map(row=>row[lang]):[];
+  const notes=plan.tier==='PRO' && availability && included.includes(labels.PRO.features[1])
     ? [!availability.email&&labels.emailPending].filter(Boolean) : [];
-  return <span className={`block space-y-3 text-sm ${dark?'text-slate-300':'text-slate-700'}`}>
-    <span className="block">{audience}</span>
+  return <span className={`block space-y-3 text-sm [overflow-wrap:anywhere] ${dark?'text-slate-300':'text-slate-700'}`}>
+    {audience&&<span className="block">{audience}</span>}
     <span className="grid gap-2" role="list">
-      {[...features,...(limits?[labels.shops(plan.maxShops),labels.seats(plan.maxMembers)]:[])].map(feature=><span key={feature} role="listitem" className="flex items-start gap-2"><Check aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${dark?'text-emerald-400':'text-emerald-700'}`}/>{feature}</span>)}
+      {[...included,...(limits?[labels.shops(plan.maxShops),labels.seats(plan.maxMembers)]:[])].map(feature=><span key={feature} role="listitem" className="flex items-start gap-2"><Check aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${dark?'text-emerald-400':'text-emerald-700'}`}/>{feature}</span>)}
     </span>
+    {locked.length>0&&<span role="list" aria-label={labels.locked} className={`grid gap-2 border-t pt-3 ${dark?'border-slate-800 text-slate-400':'border-slate-200 text-slate-600'}`}>
+      {locked.map(feature=><span key={feature} role="listitem" className="flex items-start gap-2">
+        <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>
+        <span><span className="sr-only">{labels.locked} — </span>{feature}</span>
+      </span>)}
+    </span>}
     {notes.map(note=><span key={note} className={`block text-xs ${dark?'text-slate-300':'text-slate-600'}`}>{note}</span>)}
   </span>;
 }
@@ -54,7 +88,7 @@ export default function PlanCatalogue({plans,lang,dark=false,availability,headin
             <span className={`text-sm ${dark?'text-slate-300':'text-slate-600'}`}>{copy[lang][offer.interval]}</span>
           </p>{!sharedLimits&&<p className="text-sm">{copy[lang].shops(offer.maxShops)} · {copy[lang].seats(offer.maxMembers)}</p>}</div>)}
         </div>
-        <PlanFeatures {...{plan,lang,dark,availability}} limits={sharedLimits}/>
+        <PlanFeatures {...{plan,plans,lang,dark,availability}} limits={sharedLimits}/>
         {action&&<div className="mt-auto pt-2">{action(plan)}</div>}
       </article>;
     })}

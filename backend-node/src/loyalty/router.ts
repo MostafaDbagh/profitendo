@@ -1,3 +1,6 @@
+import {post} from '../books/post.js';
+import {scaled} from '../operations/decimal.js';
+import {lineGross,currencyDigits} from '../sales/money.js';
 import {Router,type Request} from 'express';
 import {z} from 'zod';
 import type {AuthService} from '../auth/service.js';
@@ -65,14 +68,21 @@ export function loyaltyRouter(auth:AuthService){
   const bid=String((req as Request).params.businessId),id=String(req.params.rewardId),locationId=req.body.locationId;
   if(!z.uuid().safeParse(id).success)throw new ApiError(422,'VALIDATION_ERROR','Invalid reward');
   res.json(await auth.transaction(async tx=>{
-   const {user,permissions}=await requireLocation(auth,tx,ctx(res),bid,locationId,'loyalty.redeem');
+   const {user,permissions,business}=await requireLocation(auth,tx,ctx(res),bid,locationId,'loyalty.redeem');
    if(!permissions['customers.view'])throw new ApiError(403,'FORBIDDEN','Customer access required');
    if(!(await billingState(tx,bid)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Subscription required');
    const reward=await tx.loyaltyReward.findFirst({where:{id,businessId:bid}});
    if(!reward)throw new ApiError(404,'NOT_FOUND','Reward not found');
    if(reward.redeemedAt)return {ok:true};
    if(!(await tx.loyaltyReward.updateMany({where:{id,businessId:bid,redeemedAt:null,voided:false},data:{redeemedAt:new Date(),redeemedBy:user.id}})).count)throw new ApiError(409,'REVISION_CONFLICT','Reward unavailable');
-   if(reward.productId)await postStock(tx,{businessId:bid,locationId,productId:reward.productId,delta:'-1',type:'LOYALTY_GIFT',sourceId:id,sourceLineId:id,reference:reward.name.slice(0,40),actorId:user.id,notes:'Loyalty reward'});
+   if(reward.productId){
+    const movement=await postStock(tx,{businessId:bid,locationId,productId:reward.productId,delta:'-1',type:'LOYALTY_GIFT',sourceId:id,sourceLineId:id,reference:reward.name.slice(0,40),actorId:user.id,notes:'Loyalty reward'});
+    const currency=business.baseCurrency;
+    const cost=scaled(movement.costAmount?.toFixed(4)??lineGross('1',
+      (await tx.product.findFirstOrThrow({where:{businessId:bid,id:reward.productId}})).purchasePrice.toFixed(4),currencyDigits(currency)));
+    await post(tx,{businessId:bid,locationId,source:'LOYALTY_GIFT',sourceId:id,reference:reward.name,actorId:user.id,
+      currency,postedAt:new Date()},{inventory:-cost,other:cost});
+   }
    await tx.authAudit.create({data:{businessId:bid,userId:user.id,action:'loyalty.reward_redeemed',targetId:id,changes:{locationId}}});
    return {ok:true};
   }));

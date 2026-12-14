@@ -48,7 +48,7 @@ export class BusinessService {
       if (business.revision !== patch.revision) throw conflict();
       if(patch.timezone && patch.timezone!==business.timezone){
         await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
-        if(await tx.salePayment.count({where:{businessId}})||await tx.moneyEntry.count({where:{businessId}})||await tx.cashClose.count({where:{businessId}}))throw new ApiError(409,'TIMEZONE_LOCKED','Timezone is fixed after payment activity');
+        if(business.booksClosedThrough||await tx.journalEntry.findFirst({where:{businessId},select:{number:true}})||await tx.salePayment.count({where:{businessId}})||await tx.moneyEntry.count({where:{businessId}})||await tx.cashClose.count({where:{businessId}}))throw new ApiError(409,'TIMEZONE_LOCKED','Timezone is fixed after payment activity');
       }
       const { revision, ...data } = patch;
       const countryCode = patch.countryCode === undefined ? business.countryCode : patch.countryCode;

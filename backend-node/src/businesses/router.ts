@@ -1,3 +1,4 @@
+import { booksRouter } from '../books/router.js';
 import { configureOwnerPin, ownerPinDeviceCookie, ownerPinDeviceStatus, ownerPinDeviceToken, rememberOwnerPinDevice, unlockOwnerPin } from './owner-pin.js';
 import { chartAccountsRouter } from './chart-accounts.js';
 import { partnerRouter } from './partners.js';
@@ -88,6 +89,7 @@ export function businessRouter(auth: AuthService) {
     await resetOperationalData(auth, ctx(res), String(req.params.businessId), req.body.password);
     res.status(200).json({ ok: true });
   });
+  router.use('/:businessId/books', booksRouter(auth));
   router.use('/:businessId/accounts', chartAccountsRouter(auth));
   router.use('/:businessId/partners', partnerRouter(auth));
   router.get('/:businessId/roles', async (req, res) => { res.json(await service.roles(ctx(res), String(req.params.businessId))); });

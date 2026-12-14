@@ -622,28 +622,49 @@ it('serves all seven interactive report views and scopes finance reports to the 
   }
 });
 
-it('lists only saved accounts and keeps chart changes tenant scoped', async () => {
+it('seeds protected accounts and keeps chart changes tenant scoped', async () => {
   const path = `/${a}/accounts`;
   const chart = await get(path, ownerA);
   expect(chart.status).toBe(200);
-  expect(chart.body.items).toEqual([]);
+  const core=chart.body.items.filter((row:{purpose:string})=>!['refund','variance'].includes(row.purpose));
+  expect(core.map((row:{code:string;nameAr:string})=>[row.code,row.nameAr])).toEqual([
+    ['1000','الأصول'],['1010','الصندوق'],['1020','البنك'],['1030','البطاقات والتحصيل الإلكتروني'],['1100','العملاء'],['1200','المخزون'],
+    ['2000','الالتزامات'],['2010','الموردون'],['2020','الضرائب المستحقة'],
+    ['3000','حقوق الملكية'],['3010','رأس المال'],['3020','مسحوبات المالك'],
+    ['4000','الإيرادات'],['4010','مبيعات المنتجات'],['4090','مردودات وخصومات المبيعات'],
+    ['5000','تكلفة المبيعات'],['5010','تكلفة البضاعة المباعة'],['5020','خسائر التالف'],['5030','فاقد التحويلات'],
+    ['6000','المصروفات'],['6010','إيجار'],['6020','كهرباء ومياه'],['6030','رواتب وأجور'],['6040','تسويق وإعلانات'],
+    ['6050','اتصالات وإنترنت'],['6060','نقل وشحن'],['6070','صيانة'],['6080','مصاريف بنكية'],['6090','مصروفات أخرى'],
+  ]);
+  expect(new Set(chart.body.items.map((row:{purpose:string})=>row.purpose)).size).toBe(chart.body.items.length);
   expect((await get(path, ownerB)).status).toBe(403);
   const fields = {name:'Test utilities',category:'expenses',nature:'debit',active:true};
   const remove = (code: string, revision: number) =>
     request(app).delete(`/api/businesses${path}/${code}`).set('Origin', settings.appOrigin)
       .set('Cookie', ownerA.cookie).set('X-CSRF-Token', ownerA.csrf).send({revision});
   try {
-    expect((await write(`${path}/1000`,{...fields,revision:0},ownerA)).status).toBe(404);
+    expect((await write(`${path}/1000`,{...fields,revision:0},ownerA)).status).toBe(409);
+    const rename={language:'ar',name:'صندوق المتجر',revision:0};
+    expect((await write(`${path}/1010`,rename,ownerA)).body).toMatchObject({nameAr:rename.name,name:'Cash drawer',purpose:'cash',revision:1});
+    expect((await write(`${path}/1010`,rename,ownerA)).status).toBe(409);
+    expect((await write(`${path}/1010`,{...rename,revision:1},ownerB)).status).toBe(403);
+    await Promise.all(Array.from({length:5},()=>db.$executeRaw`SELECT seed_book_accounts(${a}::uuid)`));
+    const charts=await Promise.all(Array.from({length:5},()=>get(path,ownerA)));
+    for(const response of charts){
+      expect(response.body.items).toHaveLength(31);
+      expect(response.body.items).toContainEqual(expect.objectContaining({code:'1010',nameAr:rename.name}));
+    }
     expect((await write(path,{...fields,code:'6800'},ownerA,'post')).status).toBe(201);
     expect((await write(path,{...fields,code:'6800'},ownerA,'post')).status).toBe(409);
-    expect((await get(path,ownerA)).body.items).toMatchObject([{code:'6800',name:fields.name}]);
+    expect((await get(path,ownerA)).body.items).toContainEqual(expect.objectContaining({code:'6800',name:fields.name}));
+    expect((await remove('1010',0)).status).toBe(409);
     expect((await write(`${path}/6800`,{...fields,active:false,revision:0},ownerA)).body.active).toBe(false);
     expect((await get(`/${b}/accounts`,ownerB)).body.items.some((row:{code:string})=>row.code==='6800')).toBe(false);
-    expect((await write(path,{...fields,code:'1000'},ownerA,'post')).status).toBe(201);
-    expect((await remove('1000',0)).status).toBe(200);
+    expect((await write(path,{...fields,code:'1000'},ownerA,'post')).status).toBe(409);
+    expect((await remove('1000',0)).status).toBe(409);
     expect((await remove('6800',1)).status).toBe(200);
   } finally {
-    await db.chartAccount.deleteMany({where:{businessId:a,code:{in:['1000','6800']}}});
+    await db.chartAccount.deleteMany({where:{businessId:a,code:'6800'}});
   }
 });
 

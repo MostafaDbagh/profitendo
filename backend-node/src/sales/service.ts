@@ -1,3 +1,4 @@
+import {post,settlementAccount} from '../books/post.js';
 import {businessDateRange} from '../businesses/date-range.js';
 import { exclusiveTax } from './tax.js';
 import {recordVisit,programOf} from '../loyalty/service.js';
@@ -189,11 +190,17 @@ export class SalesService{
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
+  let cost=0n;
   for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
    const p=await tx.product.findFirst({where:{businessId:bid,id:line.productId,active:true}});if(!p)fail('PRODUCT_INACTIVE');if(!p.sellingPrice.equals(line.catalogueUnitPrice??line.unitPrice))fail('PRICE_CHANGED');
    const movement=await postStock(tx,{businessId:bid,locationId:doc.locationId,productId:line.productId,delta:fixed(-scaled(line.baseQuantity.toFixed(4))),type:'SALE',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:details?.notes??doc.notes});
+   cost+=scaled(movement.costAmount?.toFixed(4)??lineGross(line.baseQuantity.toFixed(4),line.unitCost.toFixed(4),doc.currencyDigits));
    if(movement.costAmount!==null)await tx.saleLine.update({where:{id:line.id},data:{costAmount:movement.costAmount}});
   }
+  const tax=scaled(doc.tax.toFixed(4));
+  await post(tx,{businessId:bid,locationId:doc.locationId,source:'SALE',sourceId:id,reference:doc.reference,
+    currency:doc.currency,actorId:ctx.user.id,postedAt},
+    {[settlementAccount(input.payment.method)]:total,sales:-scaled(doc.subtotal.toFixed(4)),returns:scaled(doc.discount.toFixed(4)),tax:-tax,cost,inventory:-cost});
   await tx.salePayment.create({data:{businessId:bid,saleId:id,method:input.payment.method,createdAt:postedAt,amount:doc.total,received:input.payment.received,change:checked(received-total),reference:input.payment.reference,actorId:ctx.user.id,actorName:ctx.user.name}});
   const program=programOf(access.business.loyaltyProgram);
   const day=customerId&&program.enabled?businessDay(postedAt,access.business.timezone):null;

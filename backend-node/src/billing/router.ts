@@ -1,3 +1,4 @@
+import { cardSchema } from './cards.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthService } from '../auth/service.js';
@@ -22,6 +23,9 @@ export function billingRouter(auth: AuthService) {
   router.put('/plans/:planId',validateBody(planSchema.extend({revision:z.number().int().nonnegative()})),async(req,res)=>{const {revision,...input}=req.body;res.json(await service.updateDraft(ctx(res),String(req.params.planId),revision,input,true));});
   router.delete('/plans/:planId',validateBody(z.object({revision:z.number().int().nonnegative()}).strict()),async(req,res)=>res.json(await service.deletePlan(ctx(res),String(req.params.planId),req.body.revision)));
   router.put('/plans/:planId/draft',validateBody(planSchema.extend({revision:z.number().int().nonnegative()})),async(req,res)=>{const {revision,...input}=req.body;res.json(await service.updateDraft(ctx(res),String(req.params.planId),revision,input));});
+  router.patch('/plans/:planId/features', validateBody(cardSchema), async (req,res) => {
+    res.json(await service.editCard(ctx(res),String(req.params.planId),req.body));
+  });
   router.patch('/plans/:planId', validateBody(z.object({ revision: z.number().int().nonnegative(), published: z.boolean() }).strict()), async (req, res) => { res.json(await service.publishPlan(ctx(res), String(req.params.planId), req.body.revision, req.body.published)); });
   router.get('/audit', async (req, res) => { res.json(await service.audit(ctx(res), page(req.query))); });
   return router;

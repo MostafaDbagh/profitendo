@@ -1,5 +1,6 @@
+import {post} from '../books/post.js';
 import {originalLayers,sliceCosts,sliceCostAmount} from '../operations/fifo.js';
-import {currencyDigits} from '../sales/money.js';
+import {lineGross,currencyDigits} from '../sales/money.js';
 import { requireBusiness } from '../businesses/access.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -133,7 +134,8 @@ export class TransferService{
    if(input.kind!=='LOSS'&&(await tx.location.findFirstOrThrow({where:{businessId,id:affected}})).archivedAt)throw new ApiError(409,'LOCATION_ARCHIVED','Location archived');
    for(const entry of input.lines){const line=doc.lines.find(l=>l.id===entry.lineId);if(!line||scaled(entry.quantity)>remaining(line))throw new ApiError(409,'TRANSFER_QUANTITY_EXCEEDED','Quantity exceeds what remains in transit');}
    const eventId=randomUUID();
-   await tx.transferEvent.create({data:{id:eventId,businessId,transferId:id,clientKey:input.clientKey,requestHash,kind:input.kind,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name}});
+   let loss=0n;
+   const event=await tx.transferEvent.create({data:{id:eventId,businessId,transferId:id,clientKey:input.clientKey,requestHash,kind:input.kind,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name}});
    for(const entry of [...input.lines].sort((a,b)=>doc.lines.find(l=>l.id===a.lineId)!.productId.localeCompare(doc.lines.find(l=>l.id===b.lineId)!.productId))){
     const line=doc.lines.find(l=>l.id===entry.lineId)!,eventLineId=randomUUID();
     // Match recorded damage valuation: freeze catalogue cost when the loss is
@@ -143,10 +145,13 @@ export class TransferService{
     const layers=sourceCosts?sliceCosts(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
     const costAmount=sourceCosts?sliceCostAmount(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
     const unitCost=input.kind==='LOSS'?(await tx.product.findFirstOrThrow({where:{businessId,id:line.productId}})).purchasePrice:null;
+    if(input.kind==='LOSS')loss+=scaled(costAmount??lineGross(entry.quantity,unitCost!.toFixed(4),currencyDigits(access.business.baseCurrency)));
     await tx.transferEventLine.create({data:{id:eventLineId,businessId,transferId:id,eventId,transferLineId:line.id,quantity:entry.quantity,unitCost,costAmount}});
     if(input.kind!=='LOSS')await postStock(tx,{businessId,locationId:affected,productId:line.productId,delta:entry.quantity,layers,type:input.kind==='RECEIVE'?'TRANSFER_IN':'TRANSFER_RETURN',sourceId:id,sourceLineId:eventLineId,reference:doc.reference,actorId:ctx.user.id,notes:input.reason});
     await tx.transferLine.update({where:{id:line.id},data:{[input.kind==='RECEIVE'?'received':input.kind==='RETURN'?'returned':'lost']:{increment:entry.quantity}}});
    }
+   if(loss)await post(tx,{businessId,locationId:doc.sourceId,source:'LOSS',sourceId:eventId,reference:doc.reference,
+     currency:access.business.baseCurrency,actorId:ctx.user.id,postedAt:event.createdAt},{loss,inventory:-loss});
    const lines=await tx.transferLine.findMany({where:{businessId,transferId:id}}),completed=lines.every(l=>remaining(l)===0n);
    await tx.stockTransfer.update({where:{id},data:{status:completed?'COMPLETED':'PARTIAL',revision:{increment:1},...(completed?{completedAt:new Date()}:{})}});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'transfer.event_recorded',targetId:id,changes:{eventId,kind:input.kind}}});

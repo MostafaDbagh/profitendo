@@ -1,3 +1,4 @@
+import {post,postPayment} from '../books/post.js';
 import {businessDateRange} from '../businesses/date-range.js';
 import {lockCash} from '../finance/cash.js';
 import {reverseReturnedVisit} from '../loyalty/service.js';
@@ -84,7 +85,7 @@ export class WorkflowService{
   if(d.status!=='DRAFT')fail('DOCUMENT_STATE');if(d.revision!==input.revision)fail('REVISION_CONFLICT');
   if(input.action==='confirm'){
    if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
-   const source=d.sourceId?await this.source(tx,ctx,bid,d.kind,d.sourceId):null;let total=0n;
+   const source=d.sourceId?await this.source(tx,ctx,bid,d.kind,d.sourceId):null;let total=0n,returnedTax=0n,stock=0n;
    for(const l of [...d.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
     let amount=l.amount.toFixed(4),tax=l.tax.toFixed(4);
     if(source){const origin=source.lines.find(x=>x.id===l.sourceLineId)!;const used=await this.used(tx,bid,origin.id);if(used.quantity+scaled(l.quantity.toFixed(4))>scaled(origin.quantity))fail('RETURN_QUANTITY_EXCEEDED');amount=credit(origin.total,origin.quantity,used.quantity,used.amount,scaled(l.quantity.toFixed(4)),d.currencyDigits);if(scaled(origin.total)>0n)tax=credit(origin.tax,origin.total,used.amount,used.tax,scaled(amount),d.currencyDigits);if(scaled(amount)!==scaled(l.amount.toFixed(4))||scaled(tax)!==scaled(l.tax.toFixed(4)))fail('RETURN_VALUE_CHANGED');}
@@ -97,9 +98,22 @@ export class WorkflowService{
      layers=sliceCosts(originalCost,used.quantity,scaled(l.quantity.toFixed(4)),d.currencyDigits);
      costAmount=sliceCostAmount(originalCost,used.quantity,scaled(l.quantity.toFixed(4)),d.currencyDigits);
     }
+    if(d.kind==='CUSTOMER_RETURN'&&l.sourceLineId&&costAmount===undefined){
+     const original=await tx.saleLine.findFirstOrThrow({where:{businessId:bid,id:l.sourceLineId}});
+     const used=await this.used(tx,bid,l.sourceLineId),qty=original.baseQuantity.toFixed(4);
+     const full=original.costAmount?.toFixed(4)??lineGross(qty,original.unitCost.toFixed(4),d.currencyDigits);
+     const prior=scaled(credit(full,qty,0n,0n,used.quantity,d.currencyDigits));
+     costAmount=credit(full,qty,used.quantity,prior,scaled(l.quantity.toFixed(4)),d.currencyDigits);
+    }
+    returnedTax+=scaled(tax);
     if(!l.delta.isZero()){
      const movement=await postStock(tx,{businessId:bid,locationId:d.locationId,productId:l.productId,delta:l.delta.toFixed(4),unitCost:l.unitCost.toFixed(4),layers,type:d.kind,sourceId:id,sourceLineId:l.id,reference:d.reference,actorId:ctx.user.id,notes:d.reason});
      if(costAmount===undefined&&movement.costAmount!==null)costAmount=movement.costAmount.toFixed(4);
+     const price=d.kind==='SUPPLIER_RETURN'&&costAmount===undefined
+       ? (await tx.product.findFirstOrThrow({where:{businessId:bid,id:l.productId},select:{purchasePrice:true}})).purchasePrice
+       : l.unitCost;
+     const value=scaled(costAmount??lineGross(l.delta.abs().toFixed(4),price.toFixed(4),d.currencyDigits));
+     stock+=l.delta.isNegative()?-value:value;
     }
     await tx.adjustmentLine.update({where:{id:l.id},data:{amount,tax,costAmount}});total+=scaled(amount);
    }
@@ -114,9 +128,16 @@ export class WorkflowService{
       amount:checked(total),currency:d.currency,reference:d.sourceReference,reason:d.reason,
       clientKey:randomUUID(),requestHash:hash({cashReturn:id}),actorId:ctx.user.id,actorName:ctx.user.name,createdAt:completedAt,
      }});
+     await postPayment(tx,refund);
      await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'payment.recorded',targetId:refund.id,changes:{kind:'CUSTOMER_REFUND',returnId:id}}});
     }
    }
+   const lines:Record<string,bigint>={inventory:stock};
+   if(d.kind==='CUSTOMER_RETURN')Object.assign(lines,{returns:total-returnedTax,tax:returnedTax,refund:-total,cost:-stock});
+   else if(d.kind==='SUPPLIER_RETURN')Object.assign(lines,{supplier:total,variance:-total-stock});
+   else lines[d.kind==='OPENING'?'capital':d.kind==='DAMAGE'?'damage':'variance']=-stock;
+   await post(tx,{businessId:bid,locationId:d.locationId,source:d.kind,sourceId:id,reference:d.reference,
+     actorId:ctx.user.id,currency:d.currency,postedAt:completedAt},lines);
    await tx.adjustment.update({where:{id},data:{total:checked(total),status:'COMPLETED',revision:{increment:1},completedBy:ctx.user.id,completedName:ctx.user.name,completedAt}});
    if(d.kind==='CUSTOMER_RETURN'&&d.sourceId)await reverseReturnedVisit(tx,bid,d.sourceId);
   }else await tx.adjustment.update({where:{id},data:{status:'CANCELLED',revision:{increment:1}}});

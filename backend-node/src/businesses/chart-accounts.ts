@@ -13,6 +13,10 @@ const fields = z.object({
 }).strict();
 const revision = z.number().int().nonnegative();
 const maxAccounts = 500;
+const editSchema = z.union([
+  fields.extend({revision}),
+  z.object({revision,language:z.enum(['ar','en']),name:fields.shape.name}).strict(),
+]);
 
 export async function readChartAccounts(tx: Tx, businessId: string) {
   const rows = await tx.chartAccount.findMany({where:{businessId}});
@@ -41,7 +45,7 @@ export function chartAccountsRouter(auth: AuthService) {
     try {
       res.status(201).json(await auth.transaction(async tx => {
         const userId=await owner(tx,res,businessId,true);
-        if(await tx.chartAccount.count({where:{businessId}})>=maxAccounts) {
+        if(await tx.chartAccount.count({where:{businessId,purpose:null}})>=maxAccounts) {
           throw new ApiError(409,'ACCOUNT_LIMIT_REACHED','Account limit reached');
         }
         const row=await tx.chartAccount.create({data:{businessId,...input}});
@@ -53,17 +57,22 @@ export function chartAccountsRouter(auth: AuthService) {
       throw error;
     }
   });
-  router.patch('/:code',validateBody(fields.extend({revision})),async(req,res) => {
+  router.patch('/:code',validateBody(editSchema),async(req,res) => {
     const businessId=String(req.params.businessId), code=String(req.params.code);
-    const {revision:expected,...input}=req.body as z.infer<typeof fields> & {revision:number};
+    const {revision:expected,...input}=req.body as z.infer<typeof editSchema>;
     res.json(await auth.transaction(async tx => {
       const userId=await owner(tx,res,businessId,true);
       const where={businessId_code:{businessId,code}};
       const stored=await tx.chartAccount.findUnique({where});
       if(!stored) throw new ApiError(404,'NOT_FOUND','Account not found');
+      // Only the localized display name can change for a mapped account.
+      if(Boolean(stored.purpose)!==('language' in input)) throw new ApiError(409,'SYSTEM_ACCOUNT','Account type mismatch');
+      const changes='language' in input
+        ? input.language==='ar'?{nameAr:input.name}:{name:input.name}
+        : input;
       if(stored.revision!==expected) throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
-      const row=await tx.chartAccount.update({where,data:{...input,revision:{increment:1}}});
-      await tx.authAudit.create({data:{businessId,userId,action:'chart_account.updated',changes:{code}}});
+      const row=await tx.chartAccount.update({where,data:{...changes,revision:{increment:1}}});
+      await tx.authAudit.create({data:{businessId,userId,action:'chart_account.updated',changes:'language' in input?{code,language:input.language,previous:input.language==='ar'?stored.nameAr:stored.name,name:input.name}:{code}}});
       return row;
     }));
   });
@@ -71,7 +80,7 @@ export function chartAccountsRouter(auth: AuthService) {
     const businessId=String(req.params.businessId), code=String(req.params.code);
     res.json(await auth.transaction(async tx => {
       const userId=await owner(tx,res,businessId,true);
-      const removed=await tx.chartAccount.deleteMany({where:{businessId,code,revision:req.body.revision}});
+      const removed=await tx.chartAccount.deleteMany({where:{businessId,code,purpose:null,revision:req.body.revision}});
       if(!removed.count) throw new ApiError(409,'REVISION_CONFLICT','Reload before deleting');
       await tx.authAudit.create({data:{businessId,userId,action:'chart_account.deleted',changes:{code}}});
       return {ok:true};

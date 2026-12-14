@@ -60,6 +60,10 @@ model AuthUser {
   @@map("auth_users")
 }
 model Business {
+  journal JournalEntry[]
+  booksClosedThrough String? @map("books_closed_through")
+  booksStartedAt DateTime @default(now()) @map("books_started_at") @db.Timestamptz(3)
+  booksNeedsOpening Boolean @default(false) @map("books_needs_opening")
   fifoStartedAt DateTime? @map("fifo_started_at") @db.Timestamptz(3)
   manualPayments ManualSubscriptionPayment[]
   id           String @id @default(uuid()) @db.Uuid
@@ -867,6 +871,7 @@ model AdjustmentLine {
  @@map("adjustment_lines")
 }
 model MoneyEntry {
+ expenseCategory String? @map("expense_category")
  id String @id @default(uuid()) @db.Uuid
  businessId String @map("business_id") @db.Uuid
  locationId String @map("location_id") @db.Uuid
@@ -1168,6 +1173,10 @@ model PartnerTransaction {
 }
 
 model ChartAccount {
+  purpose String?
+  nameAr String? @map("name_ar")
+  journalLines JournalLine[]
+  @@unique([businessId,purpose])
   businessId String @map("business_id") @db.Uuid
   code       String
   name       String
@@ -1218,4 +1227,61 @@ model LoyaltyReward {
   voided Boolean @default(false)
   @@index([businessId,customerId])
   @@map("loyalty_rewards")
+}
+
+model JournalEntry {
+  number Int @id @default(autoincrement())
+  businessId String @map("business_id") @db.Uuid
+  business Business @relation(fields:[businessId],references:[id],onDelete:Cascade)
+  source String
+  sourceId String @map("source_id") @db.Uuid
+  reference String
+  day String
+  currency String
+  locationId String? @map("location_id") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  postedAt DateTime @default(now()) @map("posted_at") @db.Timestamptz(3)
+  reverses Int?
+  original JournalEntry? @relation("reversal",fields:[businessId,reverses],references:[businessId,number],onDelete:NoAction,onUpdate:NoAction)
+  reversedBy JournalEntry[] @relation("reversal")
+  lines JournalLine[]
+  matches BankMatch[]
+  @@unique([businessId,number])
+  @@unique([businessId,reverses])
+  @@unique([businessId,source,sourceId])
+  @@index([businessId,currency,day])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  businessId String @map("business_id") @db.Uuid
+  entryNumber Int @map("entry_number")
+  entry JournalEntry @relation(fields:[businessId,entryNumber],references:[businessId,number],onDelete:Cascade)
+  purpose String
+  account ChartAccount @relation(fields:[businessId,purpose],references:[businessId,purpose],onDelete:NoAction,onUpdate:NoAction)
+  amount Decimal @db.Decimal(26,4)
+  @@id([businessId,entryNumber,purpose])
+  @@map("journal_lines")
+}
+
+model BankMatch {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  entryNumber Int @map("entry_number")
+  entry JournalEntry @relation(fields:[businessId,entryNumber],references:[businessId,number],onDelete:Cascade)
+  reference String
+  day String
+  amount Decimal @db.Decimal(26,4)
+  actorId String @map("actor_id") @db.Uuid
+  @@unique([businessId,entryNumber])
+  @@unique([businessId,reference])
+  @@map("bank_matches")
+}
+
+// Shared by billing interval and independent of subscription terms.
+model BillingCard {
+  key      String @id
+  revision Int    @default(1)
+  features Json
+  @@map("billing_cards")
 }
