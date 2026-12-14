@@ -396,8 +396,8 @@ for (const [tier, shops, seats, monthly, yearly] of [
    expect((await get(reports+'plan-insights?from=2025-01-01&to=2025-02-01',subscriber)).status).toBe(422);
   }
   expect(!!report.body.consolidated).toBe(tier==='PRO');
+  if(tier==='PRO')expect(Object.keys(report.body).sort()).toEqual(['branches','consolidated','from','products','to']);
   if(tier!=='PRO'){
-   expect((await write(reports+'finance-ai',{from:'2025-01-01',to:'2025-01-31',lang:'ar'},subscriber)).status).toBe(403);
    expect((await write(path+'/workflows/report-delivery/settings',{revision:0,enabled:true,language:'ar',reportTypes:['SALES']},subscriber,'put')).status).toBe(403);
   }
   expect((await auth.transaction(tx=>billingState(tx,businessId,new Date(+term.endsAt-1)))).active).toBe(true);

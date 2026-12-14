@@ -25,7 +25,6 @@ import { DrilldownModal } from "../components/dashboard/DrilldownModal";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { fmtMoney, fmtPct, buildInsights } from "../lib/calculations";
-import { AiAssistant } from "../components/AiAssistant";
 import { PremiumLock, PremiumBadge } from "../components/PremiumLock";
 import { ChartsSection } from "../components/dashboard/ChartsSection";
 import { InsightsPanel } from "../components/dashboard/InsightsPanel";
@@ -281,7 +280,6 @@ export default function Dashboard() {
           </button>
         ) : null}/>
 
-      <AiAssistant />
       <DrilldownModal metric={drill} onClose={() => setDrill(null)} />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" data-testid="quick-actions">

@@ -5,7 +5,6 @@ import { requirePlatform } from '../platform/service.js';
 import { billingState, lockCapacity, memberUsage } from './entitlements.js';
 import { requireBillingOwner } from './access.js';
 import { emailConfigured } from '../auth/mail-settings.js';
-import { aiConfigured } from '../reports/plan-insights.js';
 export type PlanInput = { code: string; name: string; nameAr: string; priceMinor: number | null; currency: string; interval: string; trialDays: number; maxMembers: number; maxWarehouses: number; maxShops: number; tier?: string | null };
 async function createTrial(tx: Tx, actorId: string, businessId: string, plan: { id: string; trialDays: number }, automatic = false) {
   const start = new Date();
@@ -34,7 +33,7 @@ export class BillingService {
     return {plans,availability:this.serviceAvailability()};
   }
   private serviceAvailability() {
-    return {ai:aiConfigured(),email:emailConfigured(process.env)};
+    return {email:emailConfigured(process.env)};
   }
   async startTrialsAfterSignIn(ctx: AuthContext) {
     if (this.auth.stage(ctx) !== 'authenticated') return;

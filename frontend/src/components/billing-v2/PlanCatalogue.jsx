@@ -5,17 +5,17 @@ const copy = {
   ar:{
     STARTER:['لصاحب محل أو مشروع صغير يريد تنظيم أعماله.', ['المبيعات والمشتريات','إدارة المنتجات والمخزون','المصروفات والعملاء والموردون','التقارير الأساسية']],
     GROWTH:['للمحلات النامية والتجار الذين لديهم فريق عمل.', ['جميع مزايا خطة البداية','تحليل الأرباح وهوامش الربح','مقارنة أداء الفروع']],
-    PRO:['للشركات متعددة الفروع.', ['جميع مزايا النظام','تحليلات مالية متقدمة بالذكاء الاصطناعي','توصيات ذكية للأرباح والمبيعات','تقارير مالية موحدة لجميع الفروع','تقارير يومية عبر البريد الإلكتروني','تحليل المنتجات الأعلى والأقل ربحًا','تحليل المصروفات والتكاليف','دعم فني بأولوية عبر فريق المنصة']],
+    PRO:['للشركات متعددة الفروع.', ['جميع مزايا النظام','تقارير مالية موحدة لجميع الفروع','تقارير يومية عبر البريد الإلكتروني','تحليل المنتجات الأعلى والأقل ربحًا','تحليل المصروفات والتكاليف','دعم فني بأولوية عبر فريق المنصة']],
     shops:n=>n===1?'فرع واحد':`حتى ${n} فروع`, seats:n=>n===2?'مستخدمان':`حتى ${n} مستخدمًا`,
-    MONTH:'شهريًا', YEAR:'سنويًا', aiPending:'يتطلب الذكاء الاصطناعي تفعيل مزوّد الخدمة.',
+    MONTH:'شهريًا', YEAR:'سنويًا',
     emailPending:'يتطلب الإرسال اليومي إعداد البريد الإلكتروني.',
   },
   en:{
     STARTER:['For a shop owner or small business organizing daily operations.', ['Sales and purchasing','Product and inventory management','Expenses, customers and suppliers','Basic reports']],
     GROWTH:['For growing shops and merchants with a team.', ['Everything in Starter','Profit and margin analysis','Branch performance comparison']],
-    PRO:['For businesses with multiple branches.', ['All system features','Advanced AI financial analysis','AI recommendations for profits and sales','Consolidated financial reports across branches','Daily email reports','Highest- and lowest-profit product analysis','Expense and cost analysis','Priority technical support from the platform team']],
+    PRO:['For businesses with multiple branches.', ['All system features','Consolidated financial reports across branches','Daily email reports','Highest- and lowest-profit product analysis','Expense and cost analysis','Priority technical support from the platform team']],
     shops:n=>n===1?'1 branch':`Up to ${n} branches`, seats:n=>`Up to ${n} users`,
-    MONTH:'per month', YEAR:'per year', aiPending:'AI requires an enabled service provider.',
+    MONTH:'per month', YEAR:'per year',
     emailPending:'Daily delivery requires email setup.',
   },
 };
@@ -29,7 +29,7 @@ export function PlanFeatures({plan,lang,dark=false,limits=true,availability}) {
   if (!content) return null;
   const [audience,features]=content;
   const notes=plan.tier==='PRO' && availability
-    ? [!availability.ai&&labels.aiPending,!availability.email&&labels.emailPending].filter(Boolean) : [];
+    ? [!availability.email&&labels.emailPending].filter(Boolean) : [];
   return <span className={`block space-y-3 text-sm ${dark?'text-slate-300':'text-slate-700'}`}>
     <span className="block">{audience}</span>
     <span className="grid gap-2" role="list">

@@ -22,7 +22,7 @@ export const PremiumLock = ({ title, testid }) => {
           <Crown className="w-4 h-4" /> {t("upgradeNow")}
         </Link>
       ) : (
-        <p className="text-xs font-semibold text-slate-400" data-testid="premium-contact-owner">{t("aiContactOwner")}</p>
+        <p className="text-xs font-semibold text-slate-400" data-testid="premium-contact-owner">{t("premiumContactOwner")}</p>
       )}
     </div>
   );

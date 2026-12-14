@@ -128,10 +128,8 @@ export default function Subscription() {
   const isPaid = ["active", "past_due", "cancellation_scheduled", "pending_payment"].includes(sub?.status);
   const isCurrentPlan = (p) => isPaid && sub?.plan === p;
 
-  const planFeatures = [t("premF1"), t("premF2"), t("premF5"), t("premF6")];
+  const planFeatures = [t("premF2"), t("premF3"), t("premF4")];
   const compareRows = [
-    { label: t("compAI"), monthly: true, yearly: true },
-    { label: t("compInsights"), monthly: true, yearly: true },
     { label: t("compProfit"), monthly: true, yearly: true },
     { label: t("compReports"), monthly: true, yearly: true },
   ];
