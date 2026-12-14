@@ -132,7 +132,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
     <button key={key} type="button" aria-current={current === key ? 'page' : undefined} onClick={() => setSection(key)}
       className={`flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2 text-start text-sm font-medium focus-visible:ring-2 focus-visible:ring-emerald-500 ${current === key ? 'border-emerald-100 bg-emerald-50 text-emerald-700' : 'border-transparent text-slate-600 hover:bg-slate-50'}`}>
       <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-      <span>{c(key)}</span>
+      <span>{ar && key === 'accounts' ? 'دليل المحاسبة' : c(key)}</span>
     </button>
   ));
   const logoutButton = (

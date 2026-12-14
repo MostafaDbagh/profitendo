@@ -104,7 +104,7 @@ export const translations = {
     fSpecCustom: "وحدة مخصصة…",
     fSpecCustomPh: "اكتب اسم الوحدة",
     specHint: "معلومات للعرض فقط — لا تؤثر على المخزون إطلاقًا",
-    navAccounts: "دليل المحاسبة",
+    navAccounts: "دليل الحسابات",
     accountsSubtitle: "الهيكل المحاسبي الأساسي لحسابات منشأتك",
     addAccount: "إضافة حساب",
     editAccount: "تعديل الحساب",

@@ -27,7 +27,7 @@ const copy = {
     renameHint:'عدّل الاسم العربي. سيبقى رقم الحساب والقيود المرتبطة به كما هي.',
     extra:'إظهار حسابَي المبالغ المستحقة للعملاء وفروقات المخزون',
     help:{assets:'ما يملكه المحل',liabilities:'المبالغ التي على المحل دفعها',equity:'ما يضعه المالك في المحل وما يسحبه',revenue:'المبيعات بعد المرتجعات والخصومات',cost_of_sales:'تكلفة البضاعة المباعة وخسائر المخزون',expenses:'تكاليف تشغيل المحل اليومية'},
-    title:'دليل المحاسبة', intro:'نظّم الهيكل المحاسبي لحسابات منشأتك.', search:'ابحث برقم الحساب أو اسمه',
+    title:'دليل الحسابات', intro:'نظّم الهيكل المحاسبي لحسابات منشأتك.', search:'ابحث برقم الحساب أو اسمه',
     add:'إضافة حساب', edit:'تعديل الحساب', name:'اسم الحساب', code:'رقم الحساب', group:'مجموعة الحساب', nature:'طبيعة الحساب',
     assets:'الأصول', liabilities:'الالتزامات', equity:'حقوق الملكية', revenue:'الإيرادات', cost_of_sales:'تكلفة المبيعات', expenses:'المصاريف',
     debit:'مدين', credit:'دائن', active:'نشط', inactive:'غير نشط', activate:'تفعيل', deactivate:'تعطيل',
@@ -82,7 +82,7 @@ export default function ChartAccounts({ context, api, c, lang }) {
   const trigger = useRef(null);
   const [view,setView]=useState('chart');
   const tabs=lang==='ar'
-    ? {chart:'دليل المحاسبة',journal:'اليومية',ledger:'دفتر الأستاذ',trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',match:'مطابقة البنك والبطاقات',setup:'الأرصدة والإقفال'}
+    ? {chart:'دليل الحسابات',journal:'اليومية',ledger:'دفتر الأستاذ',trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',match:'مطابقة البنك والبطاقات',setup:'الأرصدة والإقفال'}
     : {chart:'Chart of accounts',journal:'Journal',ledger:'General ledger',trial:'Trial balance',income:'Profit and loss',balance:'Balance sheet',match:'Bank and card matching',setup:'Opening and closing'};
   const accounts=(data?.items??[]).map(row=>({...row,name:lang==='ar'&&row.nameAr?row.nameAr:row.name}));
   const [showExtra,setShowExtra]=useState(false);
