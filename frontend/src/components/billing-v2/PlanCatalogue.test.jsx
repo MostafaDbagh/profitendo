@@ -37,7 +37,7 @@ it.each(['en','ar'])('keeps %s notes separate from fixed access and escapes mark
 const monthly={tier:'STARTER',currency:'USD',interval:'MONTH',priceMinor:999,maxShops:1,maxMembers:2};
 const yearly={...monthly,interval:'YEAR',priceMinor:9900,maxShops:3};
 
-it('switches prices, limits and actions together across tiers',()=>{
+it('switches prices, limits and actions independently on each card',()=>{
   global.IS_REACT_ACT_ENVIRONMENT=true;
   const host=document.createElement('div');
   const root=createRoot(host);
@@ -47,6 +47,9 @@ it('switches prices, limits and actions together across tiers',()=>{
     act(()=>root.render(<PlanCatalogue plans={plans} lang="en" action={plan=><button>{plan.interval}</button>}/>));
     expect(prices()).toEqual(['$9.99','$49.99']);
     act(()=>host.querySelector('input[value="YEAR"]').click());
+    expect(prices()).toEqual(['$99.00','$49.99']);
+    expect(host.querySelectorAll('button')[1].textContent).toBe('MONTH');
+    act(()=>host.querySelectorAll('input[value="YEAR"]')[1].click());
     expect(prices()).toEqual(['$99.00','$399.00']);
     expect(host.textContent).toContain('Up to 3 branches');
     expect(host.querySelector('button').textContent).toBe('YEAR');
