@@ -82,8 +82,8 @@ export default function ChartAccounts({ context, api, c, lang }) {
   const trigger = useRef(null);
   const [view,setView]=useState('chart');
   const tabs=lang==='ar'
-    ? {chart:'دليل الحسابات',journal:'اليومية',ledger:'دفتر الأستاذ',trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',match:'مطابقة البنك والبطاقات',setup:'الأرصدة والإقفال'}
-    : {chart:'Chart of accounts',journal:'Journal',ledger:'General ledger',trial:'Trial balance',income:'Profit and loss',balance:'Balance sheet',match:'Bank and card matching',setup:'Opening and closing'};
+    ? {chart:'دليل الحسابات',journal:'اليومية',trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',match:'مطابقة البنك والبطاقات',setup:'الأرصدة والإقفال'}
+    : {chart:'Chart of accounts',journal:'Journal',trial:'Trial balance',income:'Profit and loss',balance:'Balance sheet',match:'Bank and card matching',setup:'Opening and closing'};
   const accounts=(data?.items??[]).map(row=>({...row,name:lang==='ar'&&row.nameAr?row.nameAr:row.name}));
   const [showExtra,setShowExtra]=useState(false);
   const query = search.trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).toLocaleLowerCase(lang);
