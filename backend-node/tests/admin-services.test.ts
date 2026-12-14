@@ -1,3 +1,4 @@
+import {paymentDetailsKey} from '../src/billing/payment-details.js';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {beforeAll,afterAll,it,expect} from 'vitest';
 import request from 'supertest';
@@ -20,7 +21,19 @@ function get(path:string,c=admin){return request(app).get('/api'+path).set('Cook
 function write(path:string,body:object,c=admin,method:'post'|'patch'|'put'='post'){return request(app)[method]('/api'+path).set('Cookie',cookie(c)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,c.token)).send(body);}
 async function actor(role:'SUPER_ADMIN'|'USER'='USER'){const id=randomUUID();ids.push(id);const u=await db.authUser.create({data:{id,name:'Test Subscriber',email:`${id}@example.test`,passwordHash:hash,emailVerifiedAt:new Date(),platformRole:role,mfaSecret:encrypt(settings.key,'JBSWY3DPEHPK3PXP',`mfa:${id}`)}});return auth.transaction(tx=>auth.makeSession(tx,u,true));}
 beforeAll(async()=>{hash=await passwordHash('Admin test passphrase 123!');admin=await actor('SUPER_ADMIN');owner=await actor();other=await actor();const b=await db.business.create({data:{name:'Subscriber test '+scope}});bid=b.id;bids.push(bid);await db.membership.create({data:{businessId:bid,userId:owner.user.id,role:'OWNER'}});const plan=await db.billingPlan.create({data:{code:'test-'+scope,name:'Monthly',nameAr:'شهري',priceMinor:1900,currency:'USD',interval:'MONTH',trialDays:0,maxMembers:5,maxWarehouses:2,maxShops:3,published:true}});planId=plan.id;pids.push(planId);});
-afterAll(async()=>{await db.location.deleteMany({where:{businessId:{in:bids}}});await db.manualSubscriptionPayment.deleteMany({where:{businessId:{in:bids}}});await db.supportTicket.deleteMany({where:{id:{in:tickets}}});await db.billingReceipt.deleteMany({where:{checkout:{businessId:{in:bids}}}});await db.billingCheckout.deleteMany({where:{businessId:{in:bids}}});await db.billingAudit.deleteMany({where:{actorId:{in:ids}}});await db.authAudit.deleteMany({where:{userId:{in:ids}}});await db.business.deleteMany({where:{id:{in:bids}}});await db.billingPlan.deleteMany({where:{id:{in:pids}}});await db.authUser.deleteMany({where:{id:{in:ids}}});await db.$disconnect();});
+const paymentDefaults={SHAM_CASH:'Test wallet 001',BANK_TRANSFER:'Test bank\nAccount 002',CASH:'Test office',PAYPAL:'billing@example.test'};
+let originalDetails:string|undefined;
+beforeAll(async()=>{
+ const where={key:paymentDetailsKey};
+ originalDetails=(await db.systemMetadata.findUnique({where}))?.value;
+ const value=JSON.stringify({revision:1,...paymentDefaults});
+ await db.systemMetadata.upsert({where,create:{...where,value},update:{value}});
+});
+afterAll(async()=>{
+ const where={key:paymentDetailsKey};
+ if(originalDetails!==undefined)await db.systemMetadata.update({where,data:{value:originalDetails}});
+ else await db.systemMetadata.deleteMany({where});
+ await db.location.deleteMany({where:{businessId:{in:bids}}});await db.manualSubscriptionPayment.deleteMany({where:{businessId:{in:bids}}});await db.supportTicket.deleteMany({where:{id:{in:tickets}}});await db.billingReceipt.deleteMany({where:{checkout:{businessId:{in:bids}}}});await db.billingCheckout.deleteMany({where:{businessId:{in:bids}}});await db.billingAudit.deleteMany({where:{actorId:{in:ids}}});await db.authAudit.deleteMany({where:{userId:{in:ids}}});await db.business.deleteMany({where:{id:{in:bids}}});await db.billingPlan.deleteMany({where:{id:{in:pids}}});await db.authUser.deleteMany({where:{id:{in:ids}}});await db.$disconnect();});
 it('allows trial immediately and denies unapproved paid checkout before any provider call',async()=>{
  const trial=await db.billingPlan.create({data:{code:'trial-'+scope,name:'Trial',nameAr:'تجربة',priceMinor:null,trialDays:7,maxMembers:5,maxWarehouses:1,maxShops:1,published:true}});pids.push(trial.id);
  expect((await write(`/billing/businesses/${bid}/trial`,{planId:trial.id},owner)).status).toBe(201);
@@ -449,4 +462,31 @@ it('keeps unclassified paid subscriptions on basic access across reports and exp
  expect(summary.body).not.toHaveProperty('estimatedProfit');
  expect(summary.body).not.toHaveProperty('estimatedCost');
  expect((await write(path+'/workflows/report-delivery/settings',{revision:0,enabled:true,language:'en',reportTypes:['SALES']},owner,'put')).status).toBe(403);
+});
+
+it('restricts payment destinations to Super Admin and checks configured methods for owner requests',async()=>{
+ const settings='/billing/payment-details', path='/billing/approvals?page=1';
+ const customer=await actor(), business=await db.business.create({data:{name:'Payment details test'}});
+ bids.push(business.id);
+ await db.membership.create({data:{businessId:business.id,userId:customer.user.id,role:'OWNER'}});
+ const approvals='/billing/businesses/'+business.id+'/approvals';
+ const initial=(await get(path)).body.paymentDetails;
+ const update={...initial,SHAM_CASH:'  Updated wallet  ',PAYPAL:'  '};
+ expect((await write(settings,update,customer,'patch')).status).toBe(403);
+ expect((await write(settings,{...update,CASH:'x'.repeat(1001)},admin,'patch')).status).toBe(422);
+ const saved=await write(settings,update,admin,'patch');
+ expect(saved.status,saved.text).toBe(200);
+ expect(saved.body).toEqual({...initial,revision:initial.revision+1,SHAM_CASH:'Updated wallet',PAYPAL:''});
+ expect((await write(settings,update,admin,'patch')).status).toBe(409);
+ expect((await get(path)).body.paymentDetails).toEqual(saved.body);
+ expect((await get(approvals+'?page=1',customer)).body.paymentDetails).toEqual(saved.body);
+ expect((await get(approvals+'?page=1',other)).status).toBe(403);
+ expect((await request(app).get('/api/billing/public-plans')).body).not.toHaveProperty('paymentDetails');
+ expect((await write(approvals,{planId,method:'PAYPAL'},customer)).body.error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
+ expect((await write(approvals,{planId,method:'SHAM_CASH',detailsRevision:initial.revision},customer)).body.error.code).toBe('REVISION_CONFLICT');
+ const created=await write(approvals,{planId,method:'BANK_TRANSFER',detailsRevision:saved.body.revision},customer);
+ expect(created.status).toBe(201);
+ expect((await write(approvals+'/'+created.body.id+'/method',{method:'PAYPAL',revision:0},customer,'patch')).body.error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
+ const audit=await db.billingAudit.findFirstOrThrow({where:{actorId:admin.user.id,action:'billing.payment_details_updated'}});
+ expect(audit.changes).toEqual({methods:['SHAM_CASH','PAYPAL'],revision:saved.body.revision});
 });

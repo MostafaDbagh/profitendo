@@ -1,3 +1,4 @@
+import {manualMethod, paymentDetailsSchema, readPaymentDetails, requirePaymentMethod, savePaymentDetails} from './payment-details.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthService, Tx } from '../auth/service.js';
@@ -16,6 +17,10 @@ export function approvalRouter(auth:AuthService){
  const router=Router(),{origin,attach,full,csrf,ctx}=authHttp(auth);
  router.use(origin,attach,full);router.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');if(req.method==='GET')next();else csrf(req,res,next);});
  for(const k of ['businessId','id'])router.param(k,(_q,_s,next,id)=>{if(!z.uuid().safeParse(id).success)return next(new ApiError(400,'INVALID_ID','Invalid ID'));next();});
+ router.patch('/payment-details',validateBody(paymentDetailsSchema),async(req,res)=>res.json(await auth.transaction(async tx=>{
+  const {user}=await requirePlatform(auth,tx,ctx(res));
+  return savePaymentDetails(tx,user.id,req.body);
+ })));
  router.get('/businesses/:businessId/approvals',async(req,res)=>res.json(await auth.transaction(async tx=>{
   const businessId=String(req.params.businessId);await requireBillingOwner(auth,tx,ctx(res),businessId);
   const query = paging.pick({page:true}).safeParse(req.query);
@@ -37,9 +42,9 @@ export function approvalRouter(auth:AuthService){
     const row=await tx.paidApproval.findFirst({where:{businessId,status:'PENDING'},include,orderBy:[{createdAt:'desc'},{id:'desc'}]});
     if(row) pending={...row,plan:row.requestedPlan??row.plan};
   }
-  return {page,pageSize,total,items,pending};
+  return {page,pageSize,total,items,pending,paymentDetails:await readPaymentDetails(tx)};
  })));
- router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL'])}).strict()])),async(req,res)=>{
+ router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),method:manualMethod,detailsRevision:z.number().int().nonnegative().optional()}).strict()])),async(req,res)=>{
   const businessId=String(req.params.businessId);await auth.limit('paid-requests',ctx(res).user.id,10,3600);
   res.status(201).json(await auth.transaction(async tx=>{
    if(req.body.method){
@@ -60,6 +65,7 @@ export function approvalRouter(auth:AuthService){
     }else if(await tx.billingPlan.findFirst({where:{published:true,priceMinor:{gt:0}},select:{id:true}})){
      throw new ApiError(422,'PLAN_REQUIRED','Choose a subscription plan');
     }
+    await requirePaymentMethod(tx,req.body.method,req.body.detailsRevision);
     const renewal=await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
     const provider=await tx.billingCheckout.findUnique({where:{businessId},select:{paidUntil:true}});
     const kind=renewal||provider?.paidUntil?'RENEW':'SUBSCRIBE';
@@ -78,7 +84,7 @@ export function approvalRouter(auth:AuthService){
    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:plan.id,action:'approval.requested',changes:{approvalId:row.id}}});return row;
   }));
  });
- router.patch('/businesses/:businessId/approvals/:id/method',validateBody(z.object({method:z.enum(['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL']),revision:z.number().int().nonnegative()}).strict()),async(req,res)=>res.json(await auth.transaction(async tx=>{
+ router.patch('/businesses/:businessId/approvals/:id/method',validateBody(z.object({method:manualMethod,detailsRevision:z.number().int().nonnegative().optional(),revision:z.number().int().nonnegative()}).strict()),async(req,res)=>res.json(await auth.transaction(async tx=>{
   const businessId=String(req.params.businessId),id=String(req.params.id);
   await requireBillingOwner(auth,tx,ctx(res),businessId);
   await lockCapacity(tx,businessId);
@@ -88,6 +94,7 @@ export function approvalRouter(auth:AuthService){
   if(!row)throw new ApiError(404,'NOT_FOUND','Request not found');
   if(row.status!=='PENDING')throw new ApiError(409,'REVISION_CONFLICT','Request is no longer pending');
   if(row.paymentMethod===req.body.method)return {ok:true};
+  await requirePaymentMethod(tx,req.body.method,req.body.detailsRevision);
   const changed=await tx.paidApproval.updateMany({where:{id,businessId,revision:req.body.revision,status:'PENDING'},data:{paymentMethod:req.body.method,instructions:'',revision:{increment:1}}});
   if(!changed.count)throw new ApiError(409,'REVISION_CONFLICT','Request changed; refresh before updating');
   await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:row.requestedPlanId,action:'approval.method_changed',changes:{approvalId:id,method:req.body.method}}});
@@ -122,7 +129,7 @@ export function approvalRouter(auth:AuthService){
   res.json(await auth.transaction(async tx=>{await requirePlatform(auth,tx,ctx(res));const where=status==='ALL'?{}:{status};
    const rows=await tx.paidApproval.findMany({where,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],
     include:{plan:true,requestedPlan:true,business:{select:{name:true,suspendedAt:true,manualPayments:{where:{supersededAt:null},orderBy:{endsAt:'desc'},take:1,select:{id:true,planId:true,endsAt:true}}}}}});
-   return {page,pageSize:25,total:await tx.paidApproval.count({where}),items:rows.map(({business,requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan,businessName:business.name,suspendedAt:business.suspendedAt,currentPayment:business.manualPayments[0]??null}))};
+   return {page,pageSize:25,paymentDetails:await readPaymentDetails(tx),total:await tx.paidApproval.count({where}),items:rows.map(({business,requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan,businessName:business.name,suspendedAt:business.suspendedAt,currentPayment:business.manualPayments[0]??null}))};
   }));
  });
  router.patch('/approvals/:id/instructions',validateBody(z.object({revision:z.number().int().nonnegative(),instructions:z.string().trim().min(1).max(1000)}).strict()),async(req,res)=>res.json(await auth.transaction(async tx=>{

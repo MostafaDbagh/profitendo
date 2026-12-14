@@ -98,19 +98,23 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
     ? [pending.plan,...paidPlans.filter(plan=>plan.interval===pending.plan.interval&&plan.id!==pending.plan.id)]
     : visiblePlans;
   const rows = requests.data?.items || [];
-  const method = pending ? pending.paymentMethod : draftMethod;
+  const details = requests.data?.paymentDetails;
+  const availableMethods = paymentMethods.filter(([key]) => details?.[key]);
+  const method = pending ? pending.paymentMethod : details?.[draftMethod] ? draftMethod : availableMethods[0]?.[0];
+  const instructions = pending?.instructions || details?.[method];
+  const detailsRevision = details?.revision;
   const hold = state.data?.accessStatus;
   function refresh() { if (!billing) requests.reload(); state.reload(); }
-  async function saveRequest(plan, method='SHAM_CASH') {
-    if (saving.current || busy) return;
+  async function saveRequest(plan, chosenMethod=method) {
+    if (saving.current || busy || !chosenMethod) return;
     saving.current = true;
     setBusy(true);
     setFailure('');
     try {
       if (pending) {
-        await api(path + '/approvals/' + pending.id + '/method', {method:'PATCH', body:{method,revision:pending.revision}});
+        await api(path + '/approvals/' + pending.id + '/method', {method:'PATCH', body:{method:chosenMethod,detailsRevision,revision:pending.revision}});
       } else {
-        await api(path + '/approvals', {method:'POST', body:{method,...(plan && {planId:plan.id,planRevision:plan.revision})}});
+        await api(path + '/approvals', {method:'POST', body:{method:chosenMethod,detailsRevision,...(plan && {planId:plan.id,planRevision:plan.revision})}});
         setPage(1);
         setSelection(null);
         setDraftMethod('SHAM_CASH');
@@ -179,15 +183,17 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
             </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>
-        {!paidPlans.length && <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(null)}>{lang==='ar'?'طلب تفاصيل الخطط':'Ask about plans'}</button>}
+        {!paidPlans.length && <button type="button" className={primaryClass} disabled={busy || !method} onClick={()=>saveRequest(null)}>{lang==='ar'?'طلب تفاصيل الخطط':'Ask about plans'}</button>}
       </div>}
-      {(pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && <div className="space-y-3">
+      {!hold?.subscriptionBlocked && !availableMethods.length && !pending?.instructions &&
+        <p role="status" className="text-sm text-slate-600">{c('PAYMENT_METHOD_UNAVAILABLE')}</p>}
+      {(pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && (availableMethods.length>0 || pending?.instructions) && <div className="space-y-3">
         <div id={paymentOptionsId} hidden={!pending && !methodsExpanded} className="space-y-3">
           <p className="text-sm text-slate-600">{c('manualHint')}</p>
           <fieldset disabled={busy} className="min-w-0 max-w-4xl">
             <legend className="sr-only">{c('paymentMethod')}</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {paymentMethods.map(([key, Icon]) => (
+              {availableMethods.map(([key, Icon]) => (
                 <label key={key} className="relative min-w-0">
                   <input type="radio" name="paymentMethod" value={key} checked={method===key}
                     onChange={()=>pending ? saveRequest(null,key) : setDraftMethod(key)} className="peer sr-only" />
@@ -200,9 +206,15 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
               ))}
             </div>
           </fieldset>
+          <div aria-live="polite" className="max-w-4xl rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+            {instructions ? <>
+              <p className="font-semibold text-slate-900">{c('paymentInstructions')} · {c(method)}</p>
+              <p dir="auto" className="mt-2 select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700">{instructions}</p>
+            </> : <p>{c('PAYMENT_METHOD_UNAVAILABLE')}</p>}
+          </div>
         </div>
         {!pending && selectedPlan && <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(selectedPlan,draftMethod)}>
+          <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(selectedPlan)}>
             <Check size={16} aria-hidden="true"/>{lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'}
           </button>
           <button type="button" className={`${buttonClass} !bg-white !text-slate-700 hover:!bg-slate-50`}
