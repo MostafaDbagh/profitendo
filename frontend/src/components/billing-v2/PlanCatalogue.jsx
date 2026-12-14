@@ -1,3 +1,4 @@
+import {useId, useState} from 'react';
 import {Check, Lock} from 'lucide-react';
 import {currencyFormatter} from '../../lib/currencyFormat';
 
@@ -8,6 +9,7 @@ const copy = {
     GROWTH:{audience:'للمحلات النامية والتجار الذين لديهم فريق عمل.', summary:'جميع مزايا خطة البداية', features:['تحليل الأرباح وهوامش الربح','مقارنة أداء الفروع']},
     PRO:{audience:'للشركات متعددة الفروع.', summary:'جميع مزايا النظام', features:['تقارير مالية موحدة لجميع الفروع','تقارير يومية عبر البريد الإلكتروني','تحليل المنتجات الأعلى والأقل ربحًا','تحليل المصروفات والتكاليف','دعم فني بأولوية عبر فريق المنصة']},
     shops:n=>n===1?'فرع واحد':`حتى ${n} فروع`, seats:n=>n===2?'مستخدمان':`حتى ${n} مستخدمًا`,
+    cycle:'دورة الفوترة', options:{MONTH:'شهري', YEAR:'سنوي'},
     MONTH:'شهريًا', YEAR:'سنويًا',
     emailPending:'يتطلب الإرسال اليومي إعداد البريد الإلكتروني.',
   },
@@ -17,6 +19,7 @@ const copy = {
     GROWTH:{audience:'For growing shops and merchants with a team.', summary:'Everything in Starter', features:['Profit and margin analysis','Branch performance comparison']},
     PRO:{audience:'For businesses with multiple branches.', summary:'All system features', features:['Consolidated financial reports across branches','Daily email reports','Highest- and lowest-profit product analysis','Expense and cost analysis','Priority technical support from the platform team']},
     shops:n=>n===1?'1 branch':`Up to ${n} branches`, seats:n=>`Up to ${n} users`,
+    cycle:'Billing cycle', options:{MONTH:'Monthly', YEAR:'Yearly'},
     MONTH:'per month', YEAR:'per year',
     emailPending:'Daily delivery requires email setup.',
   },
@@ -74,23 +77,38 @@ export function PlanFeatures({plan,plans=[],lang,dark=false,limits=true,availabi
 }
 
 export default function PlanCatalogue({plans,lang,dark=false,availability,heading:Heading='h3',action}) {
-  return <div className="grid gap-4 md:grid-cols-3 items-stretch">
-    {['STARTER','GROWTH','PRO'].map(tier=>{
-      const offers=plans.filter(plan=>plan.tier===tier);
-      const plan=offers.find(plan=>plan.interval==='MONTH')??offers[0];
-      if(!plan)return null;
-      const sharedLimits=offers.every(offer=>offer.maxShops===plan.maxShops&&offer.maxMembers===plan.maxMembers);
-      return <article key={tier} data-testid={`subscription-tier-${tier.toLowerCase()}`} className={`flex min-w-0 flex-col gap-4 border ${dark?'rounded-3xl bg-slate-950/60 border-slate-800 p-6 text-slate-100':'rounded-xl bg-white border-slate-200 p-5 text-slate-900'}`}>
-        <Heading className="text-xl font-bold">{lang==='ar'?plan.nameAr:plan.name}</Heading>
-        <div className="space-y-1">
-          {offers.map(offer=><div key={offer.interval}><p className="flex flex-wrap items-baseline gap-2">
-            <bdi dir="ltr" className={`font-bold tabular-nums ${offer.interval==='MONTH'?'text-3xl':'text-lg'}`}>{formatPlanPrice(offer)}</bdi>
-            <span className={`text-sm ${dark?'text-slate-300':'text-slate-600'}`}>{copy[lang][offer.interval]}</span>
-          </p>{!sharedLimits&&<p className="text-sm">{copy[lang].shops(offer.maxShops)} · {copy[lang].seats(offer.maxMembers)}</p>}</div>)}
-        </div>
-        <PlanFeatures {...{plan,plans,lang,dark,availability}} limits={sharedLimits}/>
-        {action&&<div className="mt-auto pt-2">{action(plan)}</div>}
-      </article>;
-    })}
-  </div>;
+  const group=useId();
+  const [selected,setSelected]=useState('MONTH');
+  const intervals=['MONTH','YEAR'].filter(interval=>plans.some(plan=>plan.interval===interval));
+  const interval=intervals.includes(selected)?selected:intervals[0];
+  const visiblePlans=plans.filter(plan=>plan.interval===interval);
+  const labels=copy[lang];
+
+  return <>
+    {intervals.length>1&&<fieldset className="mx-auto mb-8 grid w-fit grid-cols-2 rounded-full bg-neutral-100 p-1 text-sm font-semibold text-neutral-600">
+      <legend className="sr-only">{labels.cycle}</legend>
+      {intervals.map(value=><label key={value} className="cursor-pointer">
+        <input className="peer sr-only" type="radio" name={group} value={value}
+          checked={interval===value} onChange={()=>setSelected(value)}/>
+        <span className="flex min-h-11 items-center justify-center rounded-full px-6 transition-colors hover:text-neutral-950 peer-checked:bg-white peer-checked:text-neutral-950 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600">
+          {labels.options[value]}
+        </span>
+      </label>)}
+    </fieldset>}
+    <div className="grid gap-4 md:grid-cols-3 items-stretch">
+      {['STARTER','GROWTH','PRO'].map(tier=>{
+        const plan=visiblePlans.find(plan=>plan.tier===tier);
+        if(!plan)return null;
+        return <article key={tier} data-testid={`subscription-tier-${tier.toLowerCase()}`} className={`flex min-w-0 flex-col gap-4 border ${dark?'rounded-3xl bg-slate-950/60 border-slate-800 p-6 text-slate-100':'rounded-xl bg-white border-slate-200 p-5 text-slate-900'}`}>
+          <Heading className="text-xl font-bold">{lang==='ar'?plan.nameAr:plan.name}</Heading>
+          <p className="flex flex-wrap items-baseline gap-2">
+            <bdi dir="ltr" className="text-3xl font-bold tabular-nums">{formatPlanPrice(plan)}</bdi>
+            <span className={`text-sm ${dark?'text-slate-300':'text-slate-600'}`}>{labels[interval]}</span>
+          </p>
+          <PlanFeatures {...{plan,lang,dark,availability}} plans={visiblePlans}/>
+          {action&&<div className="mt-auto pt-2">{action(plan)}</div>}
+        </article>;
+      })}
+    </div>
+  </>;
 }
