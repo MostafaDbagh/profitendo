@@ -13,7 +13,10 @@ export const preferenceSchema=z.object({revision:z.number().int().min(0),enabled
 export const sendReportSchema=z.object({clientKey:z.uuid(),from:z.iso.date(),to:z.iso.date(),locationId:z.uuid().optional()}).strict();
 export async function queueClosingReports(tx:Tx,close:CashClose){
  const preferences=await tx.reportPreference.findMany({where:{businessId:close.businessId,enabled:true}});
- if(!preferences.length || (await billingState(tx,close.businessId)).subscription?.plan.tier)return;
+ if(!preferences.length)return;
+ // Paid Pro uses the daily scheduler. Only an explicit Pro trial can send at close.
+ const state=await billingState(tx,close.businessId);
+ if(state.status!=='TRIAL'||state.subscription?.plan.tier!=='PRO')return;
  const data=[];
  for(const p of preferences){if(!await reportRecipient(tx,close.businessId,p.userId,p.reportTypes,close.locationId))continue;
   data.push({businessId:close.businessId,userId:p.userId,requestKey:`close:${close.id}`,requestHash:hash({closeId:close.id}),automatic:true,closeId:close.id,locationId:close.locationId,fromDay:close.day,toDay:close.day,reportTypes:p.reportTypes,language:p.language,extraEmails:p.extraEmails,partnerRecipients:partnerRecipients(p.partnerRecipients),createdAt:close.createdAt});
@@ -24,6 +27,7 @@ export class ReportDeliveryService{
  constructor(readonly auth:AuthService){}
  async settings(ctx:AuthContext,bid:string){return this.auth.transaction(async tx=>{
   const a=await requireBusiness(this.auth,tx,ctx,bid,'reports.deliver');if(!a.permissions['reports.view']||!a.permissions['locations.view'])fail('FORBIDDEN',403);
+  await requirePlanFeature(tx,bid,'pro');
   const row=await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:bid,userId:ctx.user.id}}}),allowed=allowedReportTypes(a.permissions);
   const partners=a.membership.role==='OWNER'?await activeReportPartners(tx,bid):[];
   const activeIds=new Set(partners.map(partner=>partner.id));
@@ -60,11 +64,13 @@ export class ReportDeliveryService{
  });}catch(error){if(retry&&(error as {code?:string}).code==='P2002')return this.send(ctx,bid,input,false);throw error;}}
  async list(ctx:AuthContext,bid:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,bid,'reports.deliver');
+  await requirePlanFeature(tx,bid,'pro');
   const rows=await tx.reportDelivery.findMany({where:{businessId:bid,userId:ctx.user.id},orderBy:[{createdAt:'desc'},{id:'desc'}],take:50,include:{mail:{where:{reportPartnerId:null,reportAdditional:false},select:{deliveredAt:true,attempts:true},take:1}}});
   const items=[];for(const row of rows){if(!await reportRecipient(tx,bid,ctx.user.id,row.reportTypes,row.locationId))continue;items.push({id:row.id,from:row.fromDay,to:row.toDay,automatic:row.automatic,createdAt:row.createdAt,reportTypes:row.reportTypes,ready:!!row.snapshot,status:row.cancelledAt?'CANCELLED':row.mail[0]?.deliveredAt?'SENT':(row.mail[0]?.attempts??row.attempts)>=8?'FAILED':row.snapshot?'EMAIL_QUEUED':'PREPARING'});}return {items};
  });}
  async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{
-  await requireBusiness(this.auth,tx,ctx,bid,'reports.deliver');const row=await tx.reportDelivery.findFirst({where:{id,businessId:bid,userId:ctx.user.id}});
+  await requireBusiness(this.auth,tx,ctx,bid,'reports.deliver');await requirePlanFeature(tx,bid,'pro');
+  const row=await tx.reportDelivery.findFirst({where:{id,businessId:bid,userId:ctx.user.id}});
   if(!row||!await reportRecipient(tx,bid,ctx.user.id,row.reportTypes,row.locationId))fail('NOT_FOUND',404);
   if(!row.snapshot)fail('REPORT_NOT_READY',409);return JSON.parse(decrypt(this.auth.settings.key,row.snapshot,`report:${id}`));
  });}

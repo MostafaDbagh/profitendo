@@ -3,11 +3,11 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Field } from '../auth-v2/Fields';
 import { Feedback, Modal, primaryClass } from '../business-v2/UI';
 import { mutedButtonClass } from '../page-layout/tokens';
-import { cardRows } from './PlanCatalogue';
+import { cardNotes, cardRows } from './PlanCatalogue';
 import { planName } from './copy';
 
 export default function CardEditor({ plan, api, c, lang, close, done, reload, returnFocus }) {
-  const [rows, setRows] = useState(() => cardRows(plan).map((row, id) => ({ ...row, id })));
+  const [rows, setRows] = useState(() => cardNotes(plan).map((row, id) => ({ ...row, id })));
   const next = useRef(rows.length);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -23,6 +23,7 @@ export default function CardEditor({ plan, api, c, lang, close, done, reload, re
       ...(summary && { summary: true }),
     }));
     if (
+      cardNotes({cardFeatures:features}).length !== features.length ||
       ['en', 'ar'].some(
         (key) =>
           features.some((row) => !row[key]) ||
@@ -51,6 +52,12 @@ export default function CardEditor({ plan, api, c, lang, close, done, reload, re
       description={[plan.tier && c('sharedCard'), c('cardHint')].filter(Boolean).join(' ')}
     >
       <form className="space-y-4" onSubmit={submit}>
+        <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+          <h3 className="font-semibold">{c('includedAccess')}</h3>
+          <ul className="mt-2 list-inside list-disc space-y-1 text-slate-700">
+            {cardRows(plan).map(row => <li key={row.en}>{row[lang]}</li>)}
+          </ul>
+        </section>
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           {rows.map((row, index) => (
             <div key={row.id} className="flex items-end gap-2 border-b border-slate-100 pb-3">

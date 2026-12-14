@@ -24,6 +24,7 @@ afterAll(async()=>{await db.location.deleteMany({where:{businessId:{in:bids}}});
 it('allows trial immediately and denies unapproved paid checkout before any provider call',async()=>{
  const trial=await db.billingPlan.create({data:{code:'trial-'+scope,name:'Trial',nameAr:'تجربة',priceMinor:null,trialDays:7,maxMembers:5,maxWarehouses:1,maxShops:1,published:true}});pids.push(trial.id);
  expect((await write(`/billing/businesses/${bid}/trial`,{planId:trial.id},owner)).status).toBe(201);
+ expect((await get('/businesses/'+bid,owner)).body.subscriptionAccess.features).toEqual({growth:false,pro:false});
  await expect(new CheckoutService(auth,provider).create(owner,bid,planId,'P-123456789012345678901234')).rejects.toMatchObject({code:'PAID_APPROVAL_REQUIRED'});
  expect((await auth.transaction(tx=>billingState(tx,bid))).active).toBe(true);
  expect((await write(`/billing/businesses/${bid}/approvals`,{planId},other)).status).toBe(403);
@@ -291,7 +292,8 @@ it('publishes both terms for each subscription tier and preserves requests acros
  expect(catalogue.body.plans).toHaveLength(6);
  for(const [tier,monthly,yearly,maxShops,maxMembers] of [['STARTER',999,9900,1,2],['GROWTH',2499,19900,3,5],['PRO',4999,39900,10,15]]){
   for(const [interval,priceMinor] of [['MONTH',monthly],['YEAR',yearly]]){
-   const expected=expect.objectContaining({tier,priceMinor,currency:'USD',interval,maxShops,maxMembers});
+   const includedFeatures={growth:tier!=='STARTER',pro:tier==='PRO'};
+   const expected=expect.objectContaining({tier,priceMinor,currency:'USD',interval,maxShops,maxMembers,includedFeatures});
    expect(offers).toContainEqual(expected);
    expect(catalogue.body.plans).toContainEqual(expected);
   }
@@ -393,7 +395,27 @@ for (const [tier, shops, seats, monthly, yearly] of [
   expect(report.status,report.text).toBe(tier==='STARTER'?403:200);
   if(tier!=='STARTER'){
    expect(report.body.branches).toHaveLength(shops);
+   const branch=report.body.branches[0];
+   expect(branch).toHaveProperty('margin');
+   for(const field of ['expenses','cost','damage','transferLoss'])expect(field in branch).toBe(tier==='PRO');
    expect((await get(reports+'plan-insights?from=2025-01-01&to=2025-02-01',subscriber)).status).toBe(422);
+  }
+  for(const view of ['summary','profit']){
+   const url=path+'/workflows/reports'+range+'&view='+view;
+   const result=await get(url,subscriber);
+   const csv=await get(url+'&export=true',subscriber);
+   if(tier==='STARTER'&&view==='profit'){
+    expect(result.status).toBe(403);
+    expect(csv.status).toBe(403);
+    continue;
+   }
+   expect(result.status,result.text).toBe(200);
+   expect(csv.status,csv.text).toBe(200);
+   expect('estimatedProfit' in result.body).toBe(tier!=='STARTER');
+   for(const field of ['estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue',...(view==='profit'?['expenses']:[])]){
+    expect(field in result.body).toBe(tier==='PRO');
+    expect(csv.body.csv.includes(field)).toBe(tier==='PRO');
+   }
   }
   expect(!!report.body.consolidated).toBe(tier==='PRO');
   if(tier==='PRO')expect(Object.keys(report.body).sort()).toEqual(['branches','consolidated','from','products','to']);
@@ -404,3 +426,27 @@ for (const [tier, shops, seats, monthly, yearly] of [
   expect((await auth.transaction(tx=>billingState(tx,businessId,term.endsAt))).active).toBe(false);
  });
 }
+
+it('keeps unclassified paid subscriptions on basic access across reports and exports',async()=>{
+ const tenant=await db.business.create({data:{name:'Legacy '+scope}});
+ const businessId=tenant.id;
+ bids.push(businessId);
+ await db.membership.create({data:{businessId,userId:owner.user.id,role:'OWNER'}});
+ const payment=await write('/platform/subscribers/'+businessId+'/payments',{
+  planId,method:'CASH',confirmed:true,requestKey:randomUUID(),reference:randomUUID(),
+ });
+ expect(payment.status,payment.text).toBe(201);
+ const path='/businesses/'+businessId;
+ const context=await get(path,owner);
+ expect(context.body.subscriptionAccess).toMatchObject({active:true,features:{growth:false,pro:false}});
+ const query='?from=2025-01-01&to=2025-01-31';
+ const reports=path+'/workflows/reports';
+ for(const suffix of ['/plan-insights'+query,query+'&view=profit',query+'&view=profit&export=true']){
+  expect((await get(reports+suffix,owner)).body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+ }
+ const summary=await get(reports+query+'&view=summary',owner);
+ expect(summary.status).toBe(200);
+ expect(summary.body).not.toHaveProperty('estimatedProfit');
+ expect(summary.body).not.toHaveProperty('estimatedCost');
+ expect((await write(path+'/workflows/report-delivery/settings',{revision:0,enabled:true,language:'en',reportTypes:['SALES']},owner,'put')).status).toBe(403);
+});

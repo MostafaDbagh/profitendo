@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Tx } from '../auth/service.js';
+import { planFeatures } from './entitlements.js';
 import { ApiError } from '../errors.js';
 
 const label = z.string().trim().min(1).max(160);
@@ -31,6 +32,7 @@ export async function withCards<T extends Offer>(tx: Pick<Tx, 'billingCard'>, pl
     const card = byKey.get(cardKey(plan));
     return {
       ...plan,
+      includedFeatures: planFeatures(plan.tier, true),
       ...(card && { cardFeatures: card.features }),
       ...(admin && { cardRevision: card?.revision ?? 0 }),
     };

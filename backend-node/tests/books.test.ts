@@ -197,6 +197,11 @@ it('limits reports to authorized businesses and plans and locks closed periods',
   expect((await read('', randomUUID())).status).toBe(403);
   await db.billingPlan.update({ where: { id: planId }, data: { tier: 'STARTER' } });
   expect((await read()).status).toBe(403);
+  await db.billingPlan.update({ where: { id: planId }, data: { tier: 'GROWTH' } });
+  const growth = await read();
+  expect(growth.status).toBe(200);
+  expect(growth.body.metrics).toHaveProperty('profit');
+  for (const key of ['expenses', 'cost', 'adjustments']) expect(growth.body.metrics).not.toHaveProperty(key);
   await db.billingPlan.update({ where: { id: planId }, data: { tier: 'PRO' } });
   await save('/books', { action: 'close', day: yesterday, confirm: true });
   await expect(

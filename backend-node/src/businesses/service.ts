@@ -28,7 +28,7 @@ export class BusinessService {
       const state = await billingState(tx, businessId);
       const plan=state.subscription?.plan;
       const subscriptionAccess = { active: state.active, status: state.status, endsAt: state.subscription?.trialEndsAt ?? null, paid: !!state.paidUntil,
-        features:plan?.tier?planFeatures(plan.tier,state.active):undefined,
+        features:planFeatures(plan?.tier,state.active),
         ...(access.membership.role==='OWNER'&&plan ? {plan:{name:plan.name,nameAr:plan.nameAr,tier:plan.tier,maxShops:plan.maxShops,maxMembers:plan.maxMembers,interval:plan.interval}}:{}) };
       return { subscriptionAccess, ownerPin: ownerPinStatus(access), business: access.business, ownerAsCashier: access.membership.role === 'OWNER' && access.membership.ownerAsCashier, hiddenTabs: access.membership.hiddenTabs, tabOrder: access.membership.tabOrder, membershipId: access.membership.id, role: access.membership.role, permissions: access.permissions };
     });

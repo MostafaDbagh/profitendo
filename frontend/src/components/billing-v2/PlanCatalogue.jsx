@@ -30,35 +30,34 @@ export function formatPlanPrice(plan) {
 }
 
 export function cardRows(plan) {
-  if (plan.cardFeatures) return plan.cardFeatures;
-  const en=copy.en[plan.tier], ar=copy.ar[plan.tier];
+  const tier=plan.includedFeatures
+    ? (plan.includedFeatures.pro?'PRO':plan.includedFeatures.growth?'GROWTH':'STARTER')
+    : plan.tier??'STARTER';
+  const en=copy.en[tier], ar=copy.ar[tier];
   if (!en) return [];
   const rows=en.features.map((label,i)=>({en:label,ar:ar.features[i]}));
   if (en.summary) rows.unshift({en:en.summary,ar:ar.summary,summary:true});
   return rows;
 }
 
-function lockedFeatures(plans, included) {
-  const seen={en:new Set(),ar:new Set()};
-  function remember(row) {
-    const en=row.en.toLowerCase(), ar=row.ar.toLowerCase();
-    if (seen.en.has(en)||seen.ar.has(ar)) return false;
-    seen.en.add(en);
-    seen.ar.add(ar);
-    return true;
-  }
-  included.forEach(remember);
-  return ['GROWTH','PRO'].flatMap(tier=>{
-    const offer=plans.find(item=>item.tier===tier);
-    return offer?cardRows(offer).filter(row=>!row.summary&&remember(row)):[];
-  });
+const tierRows=['STARTER','GROWTH','PRO'].flatMap(tier=>cardRows({tier}));
+
+// Older cards may contain copies of the original feature list. Never present
+// free text as an entitlement, or repeat a standard feature as a note.
+export function cardNotes(plan) {
+  return (plan.cardFeatures??[]).filter(note=>!tierRows.some(row=>
+    ['en','ar'].every(lang=>row[lang].toLowerCase()===note[lang].trim().toLowerCase())
+  ));
 }
 
 export function PlanFeatures({plan,plans=[],lang,dark=false,limits=true,availability}) {
   const labels=copy[lang], audience=labels[plan.tier]?.audience;
   const rows=cardRows(plan);
   const included=rows.map(row=>row[lang]);
-  const locked=plan.tier==='STARTER'?lockedFeatures(plans,rows).map(row=>row[lang]):[];
+  const locked=plan.tier==='STARTER'?['GROWTH','PRO']
+    .filter(tier=>plans.some(offer=>offer.tier===tier))
+    .flatMap(tier=>cardRows({tier}).filter(row=>!row.summary).map(row=>row[lang])):[];
+  const custom=cardNotes(plan);
   const notes=plan.tier==='PRO' && availability && included.includes(labels.PRO.features[1])
     ? [!availability.email&&labels.emailPending].filter(Boolean) : [];
   return <span className={`block space-y-3 text-sm [overflow-wrap:anywhere] ${dark?'text-slate-300':'text-slate-700'}`}>
@@ -71,6 +70,10 @@ export function PlanFeatures({plan,plans=[],lang,dark=false,limits=true,availabi
         <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>
         <span><span className="sr-only">{labels.locked} — </span>{feature}</span>
       </span>)}
+    </span>}
+    {custom.length>0&&<span className="block space-y-1 text-sm">
+      <span className="block font-semibold">{lang==='ar'?'ملاحظات الخطة':'Plan notes'}</span>
+      {custom.map(note=><span className="block" key={note[lang]}>{note[lang]}</span>)}
     </span>}
     {notes.map(note=><span key={note} className={`block text-xs ${dark?'text-slate-300':'text-slate-600'}`}>{note}</span>)}
   </span>;

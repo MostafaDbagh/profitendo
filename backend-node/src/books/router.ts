@@ -63,8 +63,9 @@ async function access(auth: AuthService, tx: Tx, session: AuthContext, businessI
   requireOwnerPin(a);
   const state = await billingState(tx, businessId);
   if (!state.active) fail('SUBSCRIPTION_REQUIRED', 402);
-  if (!planFeatures(state.subscription?.plan.tier, state.active).growth) fail('PLAN_FEATURE_REQUIRED', 403);
-  return a;
+  const features = planFeatures(state.subscription?.plan.tier, state.active);
+  if (!features.growth) fail('PLAN_FEATURE_REQUIRED', 403);
+  return { ...a, features };
 }
 
 export function booksRouter(auth: AuthService) {
@@ -77,7 +78,7 @@ export function booksRouter(auth: AuthService) {
     const q = query.data;
     res.json(
       await auth.transaction(async (tx) => {
-        const { business: b } = await access(auth, tx, ctx(res), businessId);
+        const { business: b, features } = await access(auth, tx, ctx(res), businessId);
         const today = businessDay(new Date(), b.timezone);
         const currencies = [
           ...new Set([
@@ -102,6 +103,10 @@ export function booksRouter(auth: AuthService) {
           where: { businessId, action: 'books.open', createdAt: { gte: b.booksStartedAt } },
         });
         const result = await report(tx, businessId, q, currency, q.to ?? today);
+        if (!features.pro) {
+          // Keep the ledger intact. The income statement only shows profit totals on Growth.
+          for (const key of ['expenses', 'cost', 'adjustments']) delete result.metrics[key];
+        }
         const inventory = result.trial.find((row) => row.purpose === 'inventory');
         const foreignStock =
           currencies.length > 1 &&

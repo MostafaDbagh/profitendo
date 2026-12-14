@@ -26,8 +26,8 @@ export async function lockCapacity(tx: Tx, businessId: string) {
 
 export function planFeatures(tier: string | null | undefined, active: boolean) {
   return {
-    growth: active && tier !== 'STARTER',
-    pro: active && tier !== 'STARTER' && tier !== 'GROWTH',
+    growth: active && (tier === 'GROWTH' || tier === 'PRO'),
+    pro: active && tier === 'PRO',
   };
 }
 

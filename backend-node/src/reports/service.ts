@@ -31,7 +31,7 @@ export class ReportService{
   const pin = ownerPinStatus(access);
   const financeVisible = !pin.enabled || Boolean(pin.unlockedUntil && pin.unlockedUntil.getTime() > Date.now());
   const state = q.view==='profit'||q.view==='summary' ? await billingState(tx,bid) : null;
-  const profitAllowed = !state?.subscription?.plan.tier || planFeatures(state.subscription.plan.tier,state.active).growth;
+  const {growth:profitAllowed,pro:costAnalysis}=planFeatures(state?.subscription?.plan.tier,state?.active??false);
   const calendarDays=(new Date(q.to).getTime()-new Date(q.from).getTime())/86400000+1;
   if(calendarDays<1||calendarDays>366)fail('REPORT_RANGE',422);
   const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${q.from}::date)::timestamp AT TIME ZONE ${access.business.timezone} AS start,(${q.to}::date+1)::timestamp AT TIME ZONE ${access.business.timezone} AS end`;
@@ -44,8 +44,8 @@ export class ReportService{
    const totals = await summaryTotals(tx,bid,range,scoped,digits);
    const { saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
      damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue, unvaluedTransferLosses } = totals;
-   const metrics = {saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
-     damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue};
+   const metrics = {saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, grossProfit, estimatedProfit,
+     ...(costAnalysis && {expenses, estimatedCost, damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue})};
    const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
     ...(totals.hasTransferLosses?[currency]:[])]);
    if(currencies.size>1)fail('REPORT_MIXED_CURRENCY',422);
@@ -73,7 +73,7 @@ export class ReportService{
    const reportCurrency=[...currencies][0]??currency;
    const metadata={...base,currency:reportCurrency,currencyDigits:currencyDigits(reportCurrency)};
    const metrics={...publicTotals,...(received?{purchases:fixed(received.reduce((sum,r)=>sum+r.lines.reduce((a,l)=>a+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n),0n))}:{}),
-    ...(canSeeExpenses?{expenses}:{}),...(canSeeProfit?{estimatedProfit,grossProfit,transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
+    ...(canSeeExpenses?{expenses}:{}),...(canSeeProfit?{estimatedProfit,grossProfit}:{}),...(canSeeProfit&&costAnalysis?{transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
    if(q.export){
     const result=await exportReport(tx,bid,ctx.user.id,q,metadata,['metric','amount','currency'],metricRows(metrics,reportCurrency));
     return {...result,...(canSeeProfit?{unvaluedTransferLosses}:{})};

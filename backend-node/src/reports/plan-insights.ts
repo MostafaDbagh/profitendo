@@ -13,7 +13,7 @@ export async function planInsights(auth:AuthService, ctx:AuthContext, businessId
     requireOwnerPin(access);
     const state = await billingState(tx,businessId);
     const tier = state.subscription?.plan.tier;
-    const features = planFeatures(tier,state.active && !!tier);
+    const features = planFeatures(tier,state.active);
     if (!features.growth) fail('PLAN_FEATURE_REQUIRED',403);
     const days=(Date.parse(to)-Date.parse(from))/86400000+1;
     if (days<1 || days>31 || to>businessDay(new Date(),access.business.timezone)) fail('REPORT_RANGE',422);
@@ -36,8 +36,9 @@ export async function planInsights(auth:AuthService, ctx:AuthContext, businessId
         ? (Number(totals.estimatedProfit)*100/Number(totals.netSalesExTax)).toFixed(2) : null;
       return {
         mixedCurrencies:false,currency:[...currencies][0]??currency,sales:totals.netSalesExTax,
-        grossProfit:totals.grossProfit,profit:totals.estimatedProfit,margin,expenses:totals.expenses,cost:totals.estimatedCost,
-        damage:totals.damageCost,transferLoss:totals.transferLossCost,
+        profit:totals.estimatedProfit,margin,
+        ...(features.pro && {grossProfit:totals.grossProfit,expenses:totals.expenses,cost:totals.estimatedCost,
+          damage:totals.damageCost,transferLoss:totals.transferLossCost}),
       };
     }
     const branches = [];

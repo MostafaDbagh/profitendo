@@ -40,7 +40,7 @@ beforeAll(async () => {
   hash = await passwordHash('Integration test passphrase 142!');
   a = (await db.business.create({ data: { name: 'Tenant Alpha' } })).id;
   b = (await db.business.create({ data: { name: 'Tenant Beta' } })).id; businesses.push(a, b);
-  planId = (await db.billingPlan.create({ data: { code: `test-${randomUUID()}`, name: 'Test plan', nameAr: 'اختبار', maxMembers: 100, maxWarehouses: 1, maxShops: 1 } })).id;
+  planId = (await db.billingPlan.create({ data: { code: `test-${randomUUID()}`, name: 'Test plan', nameAr:'اختبار',tier:'PRO',priceMinor:4999,archivedAt:new Date(),maxMembers:100, maxWarehouses: 1, maxShops: 1 } })).id;
   await db.businessSubscription.createMany({ data: [a,b].map(businessId => ({ businessId, planId, trialStartedAt: new Date(), trialEndsAt: new Date(Date.now() + 86400000) })) });
   ownerA = await actor('OWNER', a); ownerB = await actor('OWNER', b);
 });

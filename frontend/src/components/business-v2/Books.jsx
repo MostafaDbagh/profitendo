@@ -335,7 +335,7 @@ export default function Books({ context, api, c, lang, accounts, view, title }) 
           )}
           {['income', 'balance'].includes(view) && (
             <dl className={panelClass + ' divide-y divide-slate-100'}>
-              {summary.map((k) => (
+              {summary.filter((k) => data.metrics[k] !== undefined).map((k) => (
                 <div
                   key={k}
                   className={
