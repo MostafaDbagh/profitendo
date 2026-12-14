@@ -43,7 +43,7 @@ function PlanDetails({plan,plans,lang,alternate,availability}) {
   const card=current?{...plan,cardFeatures:current.cardFeatures}:plan;
   const {icon:PlanIcon, color} = planThemes[plan.tier] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
   const price = formatPlanPrice(plan);
-  return <span className="block min-w-0 text-start">
+  return <span className="block w-full min-w-0 text-start">
     <span className="flex flex-wrap items-start justify-between gap-2">
       <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${color}`}>
         <PlanIcon size={23} aria-hidden="true"/>
@@ -174,7 +174,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
           </div>}
           {visiblePlans.length ? <div className={planGridClass}>
             {visiblePlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision})}
-              className="rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
+              className="flex flex-col justify-start rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
               <PlanDetails plans={paidPlans} {...{plan,lang,availability}} alternate={alternate(plan)}/>
             </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
