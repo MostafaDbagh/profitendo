@@ -1,3 +1,4 @@
+import UpgradeSummary from './UpgradeSummary';
 import { createPortal } from 'react-dom';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Banknote, Check, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse } from 'lucide-react';
@@ -87,13 +88,15 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const [methodsExpanded, setMethodsExpanded] = useState(true);
   const [draftMethod, setDraftMethod] = useState('SHAM_CASH');
   const selectedPlan = selection?.businessId === businessId && paidPlans.find(plan =>
-    plan.id === selection.id && plan.revision === selection.revision);
+    plan.id === selection.id && plan.revision === selection.revision && plan.upgrade?.paymentId === selection.paymentId);
   const [busy, setBusy] = useState(false);
   const [cancellation, setCancellation] = useState(null);
   const cancelTrigger = useRef(null);
   const [cancelError, setCancelError] = useState('');
   const [failure, setFailure] = useState('');
   const pending = requests.data?.pending;
+  const upgrade = pending ? pending.upgrade : selectedPlan?.upgrade;
+  const expiredUpgrade = upgrade && Date.parse(upgrade.endsAt)<=Date.now();
   const pendingPlans = pending?.plan
     ? [pending.plan,...paidPlans.filter(plan=>plan.interval===pending.plan.interval&&plan.id!==pending.plan.id)]
     : visiblePlans;
@@ -114,7 +117,8 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       if (pending) {
         await api(path + '/approvals/' + pending.id + '/method', {method:'PATCH', body:{method:chosenMethod,detailsRevision,revision:pending.revision}});
       } else {
-        await api(path + '/approvals', {method:'POST', body:{method:chosenMethod,detailsRevision,...(plan && {planId:plan.id,planRevision:plan.revision})}});
+        await api(path + '/approvals', {method:'POST', body:{method:chosenMethod,detailsRevision,...(plan && {planId:plan.id,planRevision:plan.revision}),
+          ...(plan?.upgrade && {expectedPaymentId:plan.upgrade.paymentId,expectedAmountMinor:plan.upgrade.amountMinor})}});
         setPage(1);
         setSelection(null);
         setDraftMethod('SHAM_CASH');
@@ -123,7 +127,10 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       requests.reload();
     } catch (error) {
       setFailure(error.message);
-      requests.reload();
+      if(error.message==='REVISION_CONFLICT' && plan?.upgrade) {
+        setSelection(null);
+        refresh();
+      } else requests.reload();
     } finally {
       saving.current = false;
       setBusy(false);
@@ -177,17 +184,21 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
               onClick={()=>{setTerm(value);setSelection(null);}}>{billingCopy[lang][value]}</button>)}
           </div>}
           {visiblePlans.length ? <div className={planGridClass}>
-            {visiblePlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision})}
+            {visiblePlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision,paymentId:plan.upgrade?.paymentId})}
               className="flex flex-col justify-start rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
+              {plan.upgrade && <span className="mb-3 rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-900">
+                {lang==='ar'?'الترقية مقابل':'Upgrade for'} <bdi dir="ltr">{formatPlanPrice({...plan,priceMinor:plan.upgrade.amountMinor})}</bdi>
+              </span>}
               <PlanDetails plans={paidPlans} {...{plan,lang,availability}} alternate={alternate(plan)}/>
             </button>)}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>
         {!paidPlans.length && <button type="button" className={primaryClass} disabled={busy || !method} onClick={()=>saveRequest(null)}>{lang==='ar'?'طلب تفاصيل الخطط':'Ask about plans'}</button>}
       </div>}
+      {upgrade && <UpgradeSummary plan={pending?.plan || selectedPlan} {...{upgrade,lang}} expired={expiredUpgrade}/>}
       {!hold?.subscriptionBlocked && !availableMethods.length && !pending?.instructions &&
         <p role="status" className="text-sm text-slate-600">{c('PAYMENT_METHOD_UNAVAILABLE')}</p>}
-      {(pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && (availableMethods.length>0 || pending?.instructions) && <div className="space-y-3">
+      {!expiredUpgrade && (pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && (availableMethods.length>0 || pending?.instructions) && <div className="space-y-3">
         <div id={paymentOptionsId} hidden={!pending && !methodsExpanded} className="space-y-3">
           <p className="text-sm text-slate-600">{c('manualHint')}</p>
           <fieldset disabled={busy} className="min-w-0 max-w-4xl">
@@ -215,7 +226,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
         </div>
         {!pending && selectedPlan && <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(selectedPlan)}>
-            <Check size={16} aria-hidden="true"/>{lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'}
+            <Check size={16} aria-hidden="true"/>{upgrade ? (lang==='ar'?'طلب الترقية':'Request upgrade') : (lang==='ar'?'تأكيد الاشتراك':'Confirm subscription')}
           </button>
           <button type="button" className={`${buttonClass} !bg-white !text-slate-700 hover:!bg-slate-50`}
             aria-controls={paymentOptionsId} aria-expanded={methodsExpanded} onClick={()=>setMethodsExpanded(open=>!open)}>
@@ -230,12 +241,12 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
         {rows.length ? <Table compact tools={false} headers={lang==='ar'?['الخطة','نوع الطلب','تاريخ الطلب','طريقة الدفع','الحالة','الإجراء']:['Plan','Request type','Request date','Payment method','Status','Action']} c={label=>label}>
           {rows.map(row => <tr key={row.id}>
             <td className="font-semibold">{row.plan ? planName(row.plan,lang) : '—'}</td>
-            <td>{c(row.kind || 'SUBSCRIBE')}</td>
+            <td>{row.upgrade ? (lang==='ar'?'طلب ترقية':'Upgrade request') : c(row.kind || 'SUBSCRIBE')}</td>
             <td className="whitespace-nowrap">{row.createdAt ? <time dateTime={row.createdAt}>{requestDate.format(new Date(row.createdAt))}</time> : '—'}</td>
             <td>{row.paymentMethod ? c(row.paymentMethod) : '—'}</td>
             <td>
               <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${requestTones[row.status] || 'bg-slate-100 text-slate-700'}`}>{c(row.status)}</span>
-              {row.instructions && row.status==='PENDING' && <p className="mt-2 whitespace-pre-wrap break-words text-sm"><strong>{c('paymentInstructions')}</strong><br/><bdi>{row.instructions}</bdi></p>}
+              {!expiredUpgrade && row.instructions && row.status==='PENDING' && <p className="mt-2 whitespace-pre-wrap break-words text-sm"><strong>{c('paymentInstructions')}</strong><br/><bdi>{row.instructions}</bdi></p>}
               {row.reason && <p dir="auto" className="mt-1 break-words text-sm">{row.reason}</p>}
             </td>
             <td>{row.status==='PENDING'

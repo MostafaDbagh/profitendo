@@ -952,6 +952,7 @@ model ProductImage {
 }
 
 model PaidApproval {
+  upgrade Json?
   business Business @relation(fields:[businessId],references:[id],onDelete:Cascade)
   plan BillingPlan? @relation("ProviderApprovalPlan",fields:[planId],references:[id])
   requestedPlanId String? @map("requested_plan_id") @db.Uuid

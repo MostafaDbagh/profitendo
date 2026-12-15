@@ -490,3 +490,63 @@ it('restricts payment destinations to Super Admin and checks configured methods 
  const audit=await db.billingAudit.findFirstOrThrow({where:{actorId:admin.user.id,action:'billing.payment_details_updated'}});
  expect(audit.changes).toEqual({methods:['SHAM_CASH','PAYPAL'],revision:saved.body.revision});
 });
+
+for(const interval of ['MONTH','YEAR']) it('credits the full paid '+interval+' plan and preserves the renewal date',async()=>{
+ const business=await db.business.create({data:{name:'Upgrade '+scope}});
+ const businessId=business.id,customer=await actor();
+ bids.push(businessId);
+ await db.membership.create({data:{businessId,userId:customer.user.id,role:'OWNER'}});
+ async function offer(priceMinor:number,currency='USD'){
+  const p=await db.billingPlan.create({data:{code:randomUUID(),name:'Upgrade',nameAr:'ترقية',priceMinor,currency,interval,trialDays:0,maxMembers:5,maxWarehouses:2,maxShops:3,published:true}});
+  pids.push(p.id);return p;
+ }
+ const basic=await offer(2000),higher=await offer(10000),top=await offer(15000),foreign=await offer(12000,'EUR');
+ const path='/billing/businesses/'+businessId,payments='/platform/subscribers/'+businessId+'/payments';
+ const pay=(id:string)=>({planId:id,method:'CASH',confirmed:true,reference:randomUUID(),requestKey:randomUUID()});
+ const first=await write(payments,pay(basic.id));
+ expect(first.status,first.text).toBe(201);
+ const quote={paymentId:first.body.id,creditMinor:2000,amountMinor:8000,endsAt:first.body.endsAt};
+ const ownerPlans=(await get(path,customer)).body.plans;
+ const adminPlans=(await get('/platform/activation-plans?businessId='+businessId)).body;
+ for(const plans of [ownerPlans,adminPlans]){
+  expect(plans).toContainEqual(expect.objectContaining({id:higher.id,upgrade:quote}));
+  for(const id of [basic.id,foreign.id])expect(plans.find((p:{id:string})=>p.id===id)).not.toHaveProperty('upgrade');
+ }
+ const input={planId:higher.id,method:'CASH',expectedAmountMinor:8000,expectedPaymentId:first.body.id};
+ expect((await write(path+'/approvals',{...input,expectedAmountMinor:1},customer)).status).toBe(409);
+ const approval=await write(path+'/approvals',input,customer);
+ expect(approval.status,approval.text).toBe(201);
+ expect(approval.body.upgrade).toEqual(quote);
+ expect((await get(path+'/approvals?page=1',customer)).body.pending.upgrade).toEqual(quote);
+ expect((await get(path,customer)).body.subscription.planId).toBe(basic.id);
+ const confirm={...pay(higher.id),...input,requestKey:approval.body.id,approvalId:approval.body.id,approvalRevision:0,replaceActivePlan:true};
+ expect((await write(payments,{...confirm,expectedAmountMinor:10000})).status).toBe(409);
+ const result=await write(payments,confirm);
+ expect(result.status,result.text).toBe(201);
+ expect(result.body).toMatchObject({amountMinor:8000,endsAt:first.body.endsAt,planId:higher.id});
+ expect((await write(payments,confirm)).body.id).toBe(result.body.id);
+ expect((await get(path,customer)).body.subscription.planId).toBe(higher.id);
+ const audit=await db.billingAudit.findFirstOrThrow({where:{businessId,action:'subscription.plan_changed'}});
+ expect(audit.changes).toMatchObject({creditMinor:2000,amountMinor:8000});
+ const next=await write(payments,{...pay(top.id),expectedAmountMinor:5000,expectedPaymentId:result.body.id,replaceActivePlan:true});
+ expect(next.body).toMatchObject({amountMinor:5000,endsAt:first.body.endsAt});
+ const renewal=await write(payments,pay(top.id));
+ expect(renewal.body).toMatchObject({amountMinor:15000,startsAt:first.body.endsAt});
+});
+
+it('rejects an expired upgrade request even if the administrator submits the full price',async()=>{
+ const business=await db.business.create({data:{name:'Expired upgrade '+scope}});
+ const businessId=business.id,customer=await actor();
+ bids.push(businessId);
+ await db.membership.create({data:{businessId,userId:customer.user.id,role:'OWNER'}});
+ const target=await db.billingPlan.findFirstOrThrow({where:{tier:'PRO',interval:'MONTH',published:true}});
+ const payments='/platform/subscribers/'+businessId+'/payments';
+ const first=await write(payments,{planId,method:'CASH',requestKey:randomUUID(),reference:randomUUID(),confirmed:true});
+ const approval=await write('/billing/businesses/'+businessId+'/approvals',{planId:target.id,method:'CASH',expectedPaymentId:first.body.id,expectedAmountMinor:3099},customer);
+ expect(approval.status).toBe(201);
+ await db.manualSubscriptionPayment.update({where:{id:first.body.id},data:{startsAt:new Date(Date.now()-86400000),endsAt:new Date(Date.now()-1000)}});
+ const result=await write(payments,{planId:target.id,method:'CASH',confirmed:true,requestKey:approval.body.id,approvalId:approval.body.id,approvalRevision:0,reference:randomUUID(),expectedAmountMinor:4999,expectedPaymentId:first.body.id});
+ expect(result.status).toBe(409);
+ expect((await db.paidApproval.findUniqueOrThrow({where:{id:approval.body.id}})).status).toBe('PENDING');
+ expect(await db.manualSubscriptionPayment.count({where:{businessId}})).toBe(1);
+});

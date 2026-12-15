@@ -1,3 +1,4 @@
+import {latestTerm,withUpgradeQuotes} from '../billing/upgrade.js';
 import {decrypt} from '../auth/crypto.js';
 import { MOCK_SCOPE,stagingTarget } from '../staging/guard.js';
 import { Router } from 'express';
@@ -30,7 +31,13 @@ export function platformBillingRouter(auth:AuthService,scope?:string){
   }));
  });
  router.post('/subscribers/:businessId/activate',csrf,validateBody(z.object({revision:z.number().int().nonnegative(),transactionId:z.string().min(1).max(200),confirmed:z.literal(true)}).strict()),async(req,res)=>{const id=String(req.params.businessId);if(!z.uuid().safeParse(id).success)throw new ApiError(400,'INVALID_ID','Invalid business');res.json(await activateProviderPayment(auth,ctx(res),id,req.body));});
- router.get('/activation-plans',async(_req,res)=>res.json(await auth.transaction(async tx=>{await requirePlatform(auth,tx,ctx(res));return tx.billingPlan.findMany({where:{published:true,priceMinor:{not:null}},orderBy:{createdAt:'asc'}});})));
+ router.get('/activation-plans',async(req,res)=>res.json(await auth.transaction(async tx=>{
+  await requirePlatform(auth,tx,ctx(res));
+  const query=z.object({businessId:z.uuid().optional()}).strict().safeParse(req.query);
+  if(!query.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid business');
+  const plans=await tx.billingPlan.findMany({where:{published:true,priceMinor:{not:null}},orderBy:{createdAt:'asc'}});
+  return query.data.businessId ? withUpgradeQuotes(plans,await latestTerm(tx,query.data.businessId)) : plans;
+ })));
  router.post('/subscribers/:businessId/payments',csrf,validateBody(manualPaymentSchema),async(req,res)=>{const id=String(req.params.businessId);if(!z.uuid().safeParse(id).success)throw new ApiError(400,'INVALID_ID','Invalid business');res.status(201).json(await activateManualPayment(auth,ctx(res),id,req.body));});
  router.get('/subscribers',async(req,res)=>{
   const q=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),view:z.enum(['all','trials']).default('all'),q:z.string().trim().max(100).default('')}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid query');

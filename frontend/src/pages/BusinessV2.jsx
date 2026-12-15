@@ -52,6 +52,12 @@ const Team = deferredScreen(() => import('../components/business-v2/Team'));
 const Dashboard = deferredScreen(() => import('../components/business-v2/Dashboard'));
 
 const sections = [ ['dashboard',null,BarChart3], ['guidance',null,BookOpen], ['reports','reports.view',BarChart3], ['catalogue','catalogue.view',Package], ['sales','sales.view',ShoppingCart], ['customers','customers.view',Users], ['purchases','purchasing.view',ShoppingBag], ['inventory','inventory.view',Boxes], ['returns','returns.view',RotateCcw], ['expenses','payments.view',Receipt], ['payments','payments.view',Wallet], ['counts','counts.view',ClipboardCheck], ['damage','damage.view',Package], ['transfers','transfers.view',ArrowLeftRight], ['suppliers','suppliers.view',Users], ['partners','business.edit',Handshake], ['accounts','business.edit',BookOpen], ['locations','locations.view',Building2], ['billing','billing.manage',ShieldCheck], ['team','team.view',Users], ['roles','roles.view',ShieldCheck], ['audit','audit.view',History], ['contactSupport',null,Headset], ['security',null,ShieldCheck], ['settings','business.view',SettingsIcon] ];
+function WorkspaceFailure({ error, c }) {
+  const navigate = useNavigate();
+  return <Feedback workspace error={error} c={c}
+    retry={() => navigate('/auth-v2', { replace: true, state: { workspaceLogin: true } })} />;
+}
+
 function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, locationId, businessControls, desktopHeader }) {
   const { data: loadedContext, error, reload } = useResource(api, `/businesses/${businessId}`);
   const locationsPath = loadedContext?.permissions['locations.view'] ? `/businesses/${businessId}/locations?state=all` : null;
@@ -97,7 +103,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
   const {contentRef,requestScroll}=useTabScroll(section);
   const businessName = loadedContext?.business.name;
   useEffect(() => { if (businessName) onName(businessName); }, [businessName, onName]);
-  if (!context) return <>{desktopHeader}<div className="grid flex-1 place-items-center overflow-y-auto p-5"><Feedback workspace error={error} c={c} retry={reload} />{!error && <WorkspaceLoader label={c('loading')} />}</div></>;
+  if (!context) return <>{desktopHeader}<div className="grid flex-1 place-items-center overflow-y-auto p-5"><WorkspaceFailure error={error} c={c} />{!error && <WorkspaceLoader label={c('loading')} />}</div></>;
   if (context.business.initialSetupPending && context.role === 'OWNER' && context.permissions['business.edit']) {
     return <DraftScope.Provider value={{...context, lang}}>
       {desktopHeader}
@@ -190,7 +196,7 @@ export default function BusinessV2() {
   const [params]=useSearchParams();
   const { lang } = useLanguage(), navigate = useNavigate(), api = useBusinessApi();
   const c = (key, fallback = 'failed') => businessCopy[lang]?.[key] || businessCopy.en[key] || businessCopy[lang]?.[fallback] || businessCopy.en[fallback];
-  const [businesses, setBusinesses] = useState(null), [selected, setSelected] = useState(''), [error, setError] = useState(''), [version, setVersion] = useState(0);
+  const [businesses, setBusinesses] = useState(null), [selected, setSelected] = useState(''), [error, setError] = useState('');
   const [headerLocations, setHeaderLocations] = useState(null);
   const [locationIds,setLocationIds] = useState({});
   const onName = useCallback(name => setBusinesses(rows => rows?.map(b => b.id === selected ? { ...b, name } : b)), [selected]);
@@ -203,7 +209,7 @@ export default function BusinessV2() {
       if (!controller.signal.aborted) { setBusinesses(rows); setSelected(old => rows.some(b => b.id === old) ? old : rows[0]?.id || ''); }
     })().catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [api, navigate, version]);
+  }, [api, navigate]);
   const hasBusiness = businesses?.some(business => business.id === selected);
   const header = headerLocations?.businessId === selected ? headerLocations : null;
   const activeName = header?.activeLocation?.name ?? businesses?.find(b => b.id === selected)?.name;
@@ -240,7 +246,7 @@ export default function BusinessV2() {
     {!hasBusiness && desktopHeader}
     <h1 className="sr-only">{c('title')}</h1>
     <RequestStatus {...{api,lang}} businessId={selected}/>
-    {error && <main className="grid flex-1 place-items-center p-5"><Feedback workspace error={error} c={c} retry={() => setVersion(v => v + 1)} /></main>}
+    {error && <main className="grid flex-1 place-items-center p-5"><WorkspaceFailure error={error} c={c} /></main>}
     {!businesses && !error && <WorkspaceLoader label={c('loading')} />}
     {businesses?.length === 0 && params.get('tab')==='security'&&<PageContainer><Security {...{api,lang}}/></PageContainer>}
     {businesses?.length === 0 && params.get('tab')!=='security' && <div className="px-4 md:px-8 space-y-4"><p className="text-sm text-slate-500">{c('noBusiness')}</p><Link className={buttonClass} to="/billing-v2">{lang==='ar'?'الفوترة وإلغاء الاشتراك':'Billing and cancellation'}</Link><Link className={`${buttonClass} ms-2`} to="/contact">{lang==='ar'?'تواصل معنا':'Contact Us'}</Link></div>}

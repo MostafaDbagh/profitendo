@@ -1,3 +1,4 @@
+import {latestTerm,withUpgradeQuotes} from './upgrade.js';
 import { withCards, saveCard } from './cards.js';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { ApiError } from '../errors.js';
@@ -72,11 +73,12 @@ export class BillingService {
     return this.auth.transaction(async tx => {
       await requireBillingOwner(this.auth, tx, ctx, businessId);
       const { subscription, active, status, paidUntil, manualTermId } = await billingState(tx, businessId);
+      const term=manualTermId ? await latestTerm(tx,businessId) : null;
       const hasPaidHistory = !!paidUntil || !!await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
       return { status, active, manualTermId, hasPaidHistory, checkoutAvailable: false, accessStatus: await tx.business.findUniqueOrThrow({where:{id:businessId},select:{subscriptionBlocked:true,suspendedAt:true}}), paidUntil, subscription, usage: await memberUsage(tx, businessId),
         locationUsage: { maxWarehouses: await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}}), maxShops: await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}}) },
         availability:this.serviceAvailability(),
-        plans: await withCards(tx, await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ priceMinor: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] })) };
+        plans: withUpgradeQuotes(await withCards(tx, await tx.billingPlan.findMany({ where: { published: true }, orderBy: [{ priceMinor: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] })),term) };
     });
   }
   async startTrial(ctx: AuthContext, businessId: string, planId: string) {

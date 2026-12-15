@@ -6,7 +6,7 @@ import OwnerPinField from '../components/auth-v2/OwnerPinField';
 import PhoneInput from '../components/auth-v2/PhoneInput';
 import PhoneVerification from '../components/auth-v2/PhoneVerification';
 import OtpField from '../components/auth-v2/OtpField';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthBranding, MobileLogo } from '../components/auth/AuthBranding';
 import { useLanguage } from '../context/LanguageContext';
@@ -19,6 +19,7 @@ const SESSION_CHECK_SECONDS = 60;
 export default function AuthV2() {
   const { lang, t } = useLanguage();
   const navigate=useNavigate();
+  const workspaceLogin = useLocation().state?.workspaceLogin === true;
   const c = (key) => authCopy[lang]?.[key] || authCopy.en[key] || authCopy[lang].failed;
   const [emailOtp,setEmailOtp]=useState(false);
   const [mockOtp,setMockOtp]=useState(false),[emailChallenge,setEmailChallenge]=useState(null),[recoveryMode,setRecoveryMode]=useState(false),[resendAt,setResendAt]=useState(0),[now,setNow]=useState(Date.now());
@@ -27,7 +28,7 @@ export default function AuthV2() {
   const [linkAction, setLinkAction] = useState(initial.get('action'));
   const linkToken = useRef(initial.get('token') || '');
   const csrf = useRef('');
-  const [session, setSession] = useState(null), [checking, setChecking] = useState(true);
+  const [session, setSession] = useState(null), [checking, setChecking] = useState(!workspaceLogin);
   const [secondsLeft, setSecondsLeft] = useState(SESSION_CHECK_SECONDS);
   const [emailRequired,setEmailRequired]=useState(false),[phoneRequired,setPhoneRequired]=useState(false);
   const [initialFailed, setInitialFailed] = useState(false), [checkAttempt, setCheckAttempt] = useState(0);
@@ -62,7 +63,7 @@ export default function AuthV2() {
     receiveLink();
     window.addEventListener('hashchange', receiveLink);
     let active = true;
-    setChecking(true); setInitialFailed(false); setError('');
+    setChecking(!workspaceLogin); setInitialFailed(false); setError('');
     const controller = new AbortController();
     const duration = SESSION_CHECK_SECONDS * 1000;
     const endsAt = Date.now() + duration;
@@ -77,14 +78,15 @@ export default function AuthV2() {
         setEmailRequired(data.emailRequired); setPhoneRequired(data.ownerPhoneRequired);
       }
     });
-    const currentSession = call('/me', undefined, controller.signal).catch(err => {
+    // A valid session would send the user straight back to the failed workspace.
+    const currentSession = workspaceLogin ? null : call('/me', undefined, controller.signal).catch(err => {
       if (err.status === 401) return null;
       throw err;
     });
     Promise.all([config, currentSession]).then(([, data]) => {
-      if (active) setSession(data);
+      if (active && !workspaceLogin) setSession(data);
     }).catch(() => {
-      if (active) setInitialFailed(true);
+      if (active && !workspaceLogin) setInitialFailed(true);
     }).finally(() => {
       clearInterval(countdown); clearTimeout(deadline);
       controller.abort();
@@ -94,7 +96,7 @@ export default function AuthV2() {
       active = false; clearInterval(countdown); clearTimeout(deadline); controller.abort();
       window.removeEventListener('hashchange', receiveLink);
     };
-  }, [call, checkAttempt]);
+  }, [call, checkAttempt, workspaceLogin]);
   useEffect(() => { if (error || notice) statusRef.current?.focus(); }, [error, notice]);
   useEffect(()=>{if(!emailChallenge)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[emailChallenge]);
   const set = key => e => setForm(f => ({ ...f, [key]: e.target.value }));

@@ -1,3 +1,4 @@
+import {latestTerm,upgradeQuote} from './upgrade.js';
 import {manualMethod, paymentDetailsSchema, readPaymentDetails, requirePaymentMethod, savePaymentDetails} from './payment-details.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -44,7 +45,7 @@ export function approvalRouter(auth:AuthService){
   }
   return {page,pageSize,total,items,pending,paymentDetails:await readPaymentDetails(tx)};
  })));
- router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),method:manualMethod,detailsRevision:z.number().int().nonnegative().optional()}).strict()])),async(req,res)=>{
+ router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),expectedAmountMinor:z.number().int().positive().optional(),expectedPaymentId:z.uuid().optional(),method:manualMethod,detailsRevision:z.number().int().nonnegative().optional()}).strict()])),async(req,res)=>{
   const businessId=String(req.params.businessId);await auth.limit('paid-requests',ctx(res).user.id,10,3600);
   res.status(201).json(await auth.transaction(async tx=>{
    if(req.body.method){
@@ -58,9 +59,15 @@ export function approvalRouter(auth:AuthService){
      if(requestedPlanId && requestedPlanId!==(pending.requestedPlanId??pending.planId))throw new ApiError(409,'REVISION_CONFLICT','Another plan request is pending');
      return pending;
     }
+    const term=await latestTerm(tx,businessId);
+    let upgrade=null;
     if(requestedPlanId){
      const plan=await tx.billingPlan.findFirst({where:{id:requestedPlanId,published:true,priceMinor:{gt:0}}});
      if(!plan)throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
+     upgrade=upgradeQuote(term,plan,new Date());
+     if((req.body.expectedAmountMinor!==undefined && req.body.expectedAmountMinor!==(upgrade?.amountMinor??plan.priceMinor)) ||
+        req.body.expectedPaymentId!==upgrade?.paymentId)
+      throw new ApiError(409,'REVISION_CONFLICT','The upgrade changed. Review the current amount.');
      if(req.body.planRevision!==undefined && req.body.planRevision!==plan.revision)throw new ApiError(409,'REVISION_CONFLICT','Plan terms changed; refresh before submitting');
     }else if(await tx.billingPlan.findFirst({where:{published:true,priceMinor:{gt:0}},select:{id:true}})){
      throw new ApiError(422,'PLAN_REQUIRED','Choose a subscription plan');
@@ -69,10 +76,10 @@ export function approvalRouter(auth:AuthService){
     const renewal=await tx.manualSubscriptionPayment.findFirst({where:{businessId},select:{id:true}});
     const provider=await tx.billingCheckout.findUnique({where:{businessId},select:{paidUntil:true}});
     const kind=renewal||provider?.paidUntil?'RENEW':'SUBSCRIBE';
-    const created=await tx.paidApproval.createMany({data:{businessId,kind,requestedPlanId,paymentMethod:req.body.method,requestedBy:ctx(res).user.id},skipDuplicates:true});
+    const created=await tx.paidApproval.createMany({data:{businessId,kind,requestedPlanId,...(upgrade&&{upgrade}),paymentMethod:req.body.method,requestedBy:ctx(res).user.id},skipDuplicates:true});
     const row=await tx.paidApproval.findFirstOrThrow({where:{businessId,kind:{not:null},status:'PENDING'}});
     if(!created.count)return row;
-    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:requestedPlanId,action:'approval.requested',changes:{approvalId:row.id,kind:row.kind}}});
+    await tx.billingAudit.create({data:{actorId:ctx(res).user.id,businessId,planId:requestedPlanId,action:'approval.requested',changes:{approvalId:row.id,kind:row.kind,...(upgrade&&{upgrade})}}});
     return row;
    }
    await requireBusiness(auth,tx,ctx(res),businessId,'billing.manage');

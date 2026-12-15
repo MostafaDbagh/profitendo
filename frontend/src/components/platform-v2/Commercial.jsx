@@ -47,7 +47,7 @@ export default function Commercial({kind,api,lang}){
    const current = row.currentPayment;
    setActivation({
     id: row.businessId, name: row.businessName, requestedPlan: row.plan, approvalId: row.id,
-    approvalRevision: row.revision, requestedPlanId: row.requestedPlanId || row.planId, paymentMethod: row.paymentMethod,
+    upgrade: row.upgrade, approvalRevision: row.revision, requestedPlanId: row.requestedPlanId || row.planId, paymentMethod: row.paymentMethod,
     manualPaymentId: current?.id, currentPlanId: current?.planId,
     status: current && new Date(current.endsAt) > new Date() ? 'ACTIVE' : 'EXPIRED',
    });

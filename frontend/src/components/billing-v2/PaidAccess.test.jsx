@@ -62,3 +62,31 @@ it('prioritizes the pending request instructions over platform defaults',async()
   expect(host.textContent).toContain('Override');
   expect(host.textContent).not.toContain(paymentDetails.PAYPAL);
 });
+
+it.each(['en','ar'])('quotes only the difference and submits the reviewed %s upgrade',async lang=>{
+  const upgrade={amountMinor:8000,creditMinor:2000,paymentId:'active',endsAt:'2099-01-01T00:00:00Z'};
+  const target={...plan,priceMinor:10000,upgrade};
+  const api=jest.fn(async()=>({paymentDetails,items:[],total:0,pageSize:25}));
+  const show=offer=><LanguageProvider><PaidAccess api={api} lang={lang} businessId="shop"
+    billing={{data:{plans:[offer]}}}/></LanguageProvider>;
+  await act(async()=>root.render(show(target)));
+  expect(host.querySelector('button[aria-pressed]').textContent).toContain('$80.00');
+  act(()=>host.querySelector('button[aria-pressed]').click());
+  expect(Array.from(host.querySelectorAll('dl dd'),el=>el.textContent)).toEqual(['$100.00','−$20.00','$80.00']);
+  const button=()=>Array.from(host.querySelectorAll('button')).find(el=>el.textContent===(lang==='ar'?'طلب الترقية':'Request upgrade'));
+  await act(async()=>root.render(show({...target,upgrade:undefined})));
+  expect(host.querySelector('input[type=radio]')).toBeNull();
+  await act(async()=>root.render(show(target)));
+  act(()=>host.querySelector('button[aria-pressed]').click());
+  await act(async()=>button().click());
+  expect(api).toHaveBeenCalledWith('/billing/businesses/shop/approvals',{method:'POST',body:expect.objectContaining({
+    expectedAmountMinor:8000,expectedPaymentId:'active',planId:'plan',
+  })});
+});
+
+it('hides payment details for an expired pending upgrade',async()=>{
+  await render('en',paymentDetails,{kind:'RENEW',plan,paymentMethod:'CASH',
+    upgrade:{amountMinor:8000,creditMinor:2000,endsAt:'2000-01-01T00:00:00Z'}});
+  expect(host.querySelector('[role=alert]').textContent).toContain('expired');
+  expect(host.textContent).not.toContain(paymentDetails.CASH);
+});
