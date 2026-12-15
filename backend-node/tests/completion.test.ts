@@ -630,6 +630,9 @@ it.each([['90','-10','10'],['110','10','-10']])('treasury: owner approves a coun
  expect(close.status,close.text).toBe(200);
  const cash=()=>get('/cash?locationId='+locationId+'&day='+day);
  expect((await cash()).body).toMatchObject({pendingDay:day,closed:{varianceEntry:null},breakdown:{deposits:'100.0000',supplierPayments:'0.0000',supplierRefunds:'0.0000'}});
+ const reportOwner=await actor('OWNER');
+ const summaryPath='/reports?view=summary&from='+day+'&to='+day+'&locationId='+locationId;
+ expect((await get(summaryPath,reportOwner)).body).toMatchObject({expenses:'0.0000',cashVarianceExpense:'0.0000',estimatedProfit:'0.0000'});
  const path='/cash/'+close.body.id+'/variance',body={reason:'Reviewed cash records',currency:'USD',variance,confirm:true};
  expect((await write(path,{...body,confirm:false})).status).toBe(422);
  expect((await write(path,{...body,reason:'   '})).status).toBe(422);
@@ -645,7 +648,11 @@ it.each([['90','-10','10'],['110','10','-10']])('treasury: owner approves a coun
  expect(await db.authAudit.count({where:{businessId:business,targetId:close.body.id,action:'cash.variance.approved'}})).toBe(1);
  const profit=await get('/reports?view=profit&from='+day+'&to='+day+'&locationId='+locationId);
  expect(profit.status,profit.text).toBe(200);
- expect(profit.body.estimatedProfit).toBe(variance+'.0000');
+ const expected={expenses:offset+'.0000',cashVarianceExpense:offset+'.0000',estimatedProfit:variance+'.0000'};
+ expect(profit.body).toMatchObject(expected);
+ expect((await get(summaryPath,reportOwner)).body).toMatchObject(expected);
+ const exported=await get(summaryPath+'&export=true&format=rows',reportOwner);
+ expect(exported.body.items).toContainEqual({metric:'cashVarianceExpense',amount:expected.cashVarianceExpense,currency:'USD'});
  const history=await get('/cash/history?locationId='+locationId);
  expect(history.body.items[0].varianceEntry).toBe(journal[0]!.number);
  expect((await get('/cash?locationId='+locationId+'&day=2099-01-01')).body.previous).toMatchObject({day,counted,currency:'USD'});

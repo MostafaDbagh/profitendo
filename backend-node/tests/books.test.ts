@@ -229,6 +229,15 @@ it('limits reports to authorized businesses and plans and locks closed periods',
   expect((await read()).body.closedThrough).toBeNull();
 });
 
+async function reportMetrics(view: string, day: string, location = '') {
+  const res = await request(app)
+    .get('/api/businesses/' + businessId + '/workflows/reports')
+    .query({ view, from: day, to: day, ...(location && {locationId: location}) })
+    .set('Cookie', 'pl_session=' + owner.token);
+  expect(res.status, res.text).toBe(200);
+  return res.body;
+}
+
 it('matches a terminal deposit once and separates fees from cash and sales', async () => {
   const item = await db.product.create({
     data: { businessId, sku: 'CARD', name: 'Card item', unit: 'PIECE', purchasePrice: '5', sellingPrice: '20' },
@@ -269,8 +278,16 @@ it('matches a terminal deposit once and separates fees from cash and sales', asy
   };
   expect((await write('/books', { ...match, amount: '21' })).status).toBe(422);
   expect((await write('/books', {...match, day:yesterday})).status).toBe(422);
+  const day = new Date().toISOString().slice(0, 10);
+  const before = await reportMetrics('summary', day);
+  const local = await reportMetrics('profit', day, locationId);
   await save('/books', match);
   expect((await write('/books', match)).status).toBe(409);
+  for (const [prior, after] of [[before, await reportMetrics('summary', day)], [local, await reportMetrics('profit', day, locationId)]]) {
+    expect(Number(after.expenses)).toBe(Number(prior.expenses) + 1);
+    expect(Number(after.estimatedProfit)).toBe(Number(prior.estimatedProfit) - 1);
+    expect(after.grossProfit).toBe(prior.grossProfit);
+  }
   const result = await read();
   expect(result.body.trial).toEqual(
     expect.arrayContaining([
@@ -577,7 +594,7 @@ it('uses the effective bank day for the match and the fee journal', async () => 
   const sourceId = randomUUID();
   const postedAt = new Date(Date.now() - 86400000);
   const card = await auth.transaction(tx => post(tx, {
-    businessId, sourceId, source: 'TEST', actorId: userId, currency: 'USD', postedAt, reference: 'Terminal',
+    businessId, locationId, sourceId, source: 'TEST', actorId: userId, currency: 'USD', postedAt, reference: 'Terminal',
   }, { card: 150000n, cash: -150000n }));
   const match = { action:'match', number:card!.number, fee:'1', amount:'14', reference:'Bank', confirm:true, day:yesterday };
   await save('/books', match);
@@ -585,6 +602,15 @@ it('uses the effective bank day for the match and the fee journal', async () => 
   expect(stored.day).toBe(yesterday);
   const entry = await db.journalEntry.findFirstOrThrow({where:{businessId,source:'SETTLEMENT',sourceId:stored.id}});
   expect(entry.day).toBe(yesterday);
+  const other = await db.location.create({data:{businessId, kind:'SHOP', name:'Other shop', code:'OTHER-FEE'}});
+  const today = new Date().toISOString().slice(0,10);
+  expect((await reportMetrics('summary', yesterday, locationId)).expenses).toBe('1.0000');
+  expect((await reportMetrics('summary', yesterday, other.id)).expenses).toBe('0.0000');
+  const current = await reportMetrics('summary', today, locationId);
+  await pay('EXPENSE', '2', {expenseCategory:'fees'});
+  const updated = await reportMetrics('summary', today, locationId);
+  expect(Number(updated.expenses) - Number(current.expenses)).toBeCloseTo(2);
+  expect((await reportMetrics('summary', yesterday, locationId)).expenses).toBe('1.0000');
 });
 
 it('blocks period close until the owner posts the pending drawer shortage', async () => {

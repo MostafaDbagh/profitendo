@@ -1,3 +1,4 @@
+import CashVarianceNote from './CashVarianceNote';
 import PlanCatalogue from '../billing-v2/PlanCatalogue';
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
@@ -98,6 +99,7 @@ function Summary({context, api, c, lang, pinLocked}) {
         </dt>
         <dd className="mt-3 break-words text-xl font-semibold tabular-nums text-slate-900">
           <bdi>{formatMetric(key)}</bdi>
+          {key === 'expenses' && <CashVarianceNote amount={values.cashVarianceExpense} lang={lang} format={format.format} />}
         </dd>
       </div>)}
     </dl>}

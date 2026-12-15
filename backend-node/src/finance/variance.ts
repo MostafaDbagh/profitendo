@@ -1,5 +1,5 @@
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
-import type { Prisma, CashClose } from '../generated/prisma/client.js';
+import type { CashClose } from '../generated/prisma/client.js';
 import { post } from '../books/post.js';
 import { requireLocation } from '../locations/access.js';
 import { scaled } from '../operations/decimal.js';
@@ -8,22 +8,6 @@ import { businessDay } from './cash.js';
 import type { VarianceInput } from './contracts.js';
 
 const source = 'CASH_VARIANCE';
-
-export async function approvedCashVariance(tx: Tx, businessId: string, range: {gte:Date;lt:Date},
-  scope: {locationId?:string;location?:Prisma.LocationWhereInput}) {
-  const locations = scope.location
-    ? (await tx.location.findMany({where:{businessId, ...scope.location, ...(scope.locationId && {id:scope.locationId})},select:{id:true}})).map(l=>l.id)
-    : null;
-  const entries = await tx.journalEntry.findMany({
-    where:{businessId,source, postedAt:range, locationId:locations?{in:locations}:scope.locationId},
-    select:{currency:true,lines:{where:{purpose:'cash'},select:{amount:true}}},take:10001,
-  });
-  if(entries.length>10000) fail('REPORT_TOO_LARGE',422);
-  return {
-    amount: entries.reduce((total,e)=>total+scaled(e.lines[0]!.amount.toFixed(4)),0n),
-    currencies: [...new Set(entries.map(e=>e.currency))],
-  };
-}
 
 export async function withVarianceEntries(tx:Tx,businessId:string,rows:CashClose[]) {
   const ids = rows.filter(row=>!row.variance.isZero()).map(row=>row.id);

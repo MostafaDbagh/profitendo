@@ -1,3 +1,4 @@
+import CashVarianceNote from '../business-v2/CashVarianceNote';
 import {PageActions, PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import Disclosure from '../business-v2/Disclosure';
@@ -73,7 +74,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const restricted = pinLocked && ['profit','payments','expenses','cash','balances','refunds'].includes(view);
   const {data, error: loadError, reload} = useResource(api, restricted ? null : path, {refreshKey:pinLocked});
   const safeData = pinLocked && view === 'summary' && data
-    ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue'].includes(key)))
+    ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','cashVarianceExpense','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue'].includes(key)))
     : data;
   const isTotals = view === 'summary' || view === 'profit';
   const mixedCurrencies=data?.mixedCurrencies||loadError==='REPORT_MIXED_CURRENCY';
@@ -117,7 +118,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
       const metrics = isTotals ? new Map(report.items.map(item=>[item.metric,item])) : null;
       const headers = isTotals ? [c('reportMetric'),c('column_amount')] : report.headers.filter(key=>key!=='currency');
       const rows = isTotals
-        ? totals.filter(key=>metrics.has(key)).map(key=>[c(`metric_${key}`),metricValue(key,metrics.get(key).amount,report.currency)])
+        ? totals.flatMap(key=>key==='expenses' && Number(metrics.get('cashVarianceExpense')?.amount) ? [key,'cashVarianceExpense'] : [key]).filter(key=>metrics.has(key)).map(key=>[c(`metric_${key}`),metricValue(key,metrics.get(key).amount,report.currency)])
         : report.items.map(row=>headers.map(name=>reportValue({name,value:row[name],lang,timezone,c,money,currency:row.currency??report.currency})));
       printReport({lang,title:reportTitle,business:context.business.name,
         details:[`${c('reportPeriod')} ⁦${period}⁩`,location?.name??c('allLocations'),report.timeBasis].filter(Boolean),
@@ -181,7 +182,9 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
           <dt className="text-sm text-slate-500">{c(`metric_${key}`)}</dt>
           <dd className="mt-2 break-words text-xl font-bold"><bdi>
             {metricValue(key,safeData[key],data.currency)}
-          </bdi></dd>
+          </bdi>
+          {key === 'expenses' && <CashVarianceNote amount={safeData.cashVarianceExpense} lang={lang} format={value=>money(value,data.currency)} />}
+          </dd>
         </div>)}
       </dl>
       {safeData.estimatedProfit !== undefined && <p className="text-sm text-slate-500">{profitNote(data)}</p>}

@@ -1,4 +1,3 @@
-import { approvedCashVariance } from '../finance/variance.js';
 import { ownerPinStatus, requireOwnerPin } from '../businesses/access.js';
 import {costOf,type CostSlice} from '../operations/fifo.js';
 import type {Prisma} from '../generated/prisma/client.js';
@@ -46,7 +45,7 @@ export class ReportService{
    const { saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
      damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue, unvaluedTransferLosses } = totals;
    const metrics = {saleSubtotal, salesDiscounts, negotiatedDiscounts:totals.negotiatedDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, grossProfit, estimatedProfit,
-     ...(costAnalysis && {expenses, estimatedCost, damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue})};
+     ...(costAnalysis && {expenses, cashVarianceExpense:totals.cashVarianceExpense, estimatedCost, damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue})};
    const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
     ...(totals.hasTransferLosses?[currency]:[])]);
    if(currencies.size>1)fail('REPORT_MIXED_CURRENCY',422);
@@ -60,7 +59,7 @@ export class ReportService{
   }
   if(q.view==='summary'){
    const totals=await summaryTotals(tx,bid,range,{...(q.locationId?{locationId:q.locationId}:{}),...(where.location?{location:where.location}:{})},digits);
-   const {expenses,estimatedProfit,grossProfit,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
+   const {expenses,cashVarianceExpense,estimatedProfit,grossProfit,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
    const received=purchase?await tx.purchaseDocument.findMany({where:{...scoped,kind:'RECEIPT',status:'COMPLETED',completedAt:range},include:{lines:true},take:limit+1}):null;
    if(received&&received.length>limit)fail('REPORT_TOO_LARGE',422);
    const canSeeExpenses=financeVisible&&access.permissions['payments.view'];
@@ -74,7 +73,7 @@ export class ReportService{
    const reportCurrency=[...currencies][0]??currency;
    const metadata={...base,currency:reportCurrency,currencyDigits:currencyDigits(reportCurrency)};
    const metrics={...publicTotals,...(received?{purchases:fixed(received.reduce((sum,r)=>sum+r.lines.reduce((a,l)=>a+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n),0n))}:{}),
-    ...(canSeeExpenses?{expenses}:{}),...(canSeeProfit?{estimatedProfit,grossProfit}:{}),...(canSeeProfit&&costAnalysis?{transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
+    ...(canSeeExpenses?{expenses,cashVarianceExpense}:{}),...(canSeeProfit?{estimatedProfit,grossProfit}:{}),...(canSeeProfit&&costAnalysis?{transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
    if(q.export){
     const result=await exportReport(tx,bid,ctx.user.id,q,metadata,['metric','amount','currency'],metricRows(metrics,reportCurrency));
     return {...result,...(canSeeProfit?{unvaluedTransferLosses}:{})};
@@ -147,6 +146,40 @@ export class ReportService{
  });}
 }
 
+// These adjustments exist only in the journal. Ordinary expense payments
+// (including manually entered bank fees) are already counted from money entries.
+async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:Date},
+  scope:{locationId?:string;location?:Prisma.LocationWhereInput}) {
+  const locations = scope.location
+    ? (await tx.location.findMany({
+        where:{businessId, AND:[scope.location, {id:scope.locationId}]}, select:{id:true},
+      })).map(l=>l.id)
+    : null;
+  const lines = await tx.journalLine.findMany({
+    where:{
+      businessId,
+      entry:{postedAt:range, locationId:locations ? {in:locations} : scope.locationId},
+      OR:[
+        {purpose:'cashvariance', entry:{source:'CASH_VARIANCE'}},
+        {purpose:'fees', entry:{source:'SETTLEMENT'}},
+      ],
+    },
+    select:{purpose:true, amount:true, entry:{select:{currency:true}}}, take:10001,
+  });
+  if(lines.length>10000) fail('REPORT_TOO_LARGE',422);
+  // Use the expense side of the approved posting. A shortage is a debit
+  // and a surplus is a credit. Both enter profit only through expenses.
+  let cashVarianceExpense=0n, fees=0n;
+  const currencies=new Set<string>();
+  for(const line of lines){
+    const amount=scaled(line.amount.toFixed(4));
+    if(line.purpose==='fees') fees+=amount;
+    else cashVarianceExpense+=amount;
+    currencies.add(line.entry.currency);
+  }
+  return {cashVarianceExpense,fees,currencies};
+}
+
 /** Pure tenant-scoped totals shared by interactive reports and durable delivery jobs. */
 export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number){
  const scoped={businessId:bid,...scope},limit=10000;
@@ -156,7 +189,9 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
    const entries=await tx.moneyEntry.findMany({where:{...scoped,createdAt:range},take:limit+1});
    const losses=await tx.transferEvent.findMany({where:{businessId:bid,kind:'LOSS',createdAt:range,transfer:{...(scope.locationId?{sourceId:scope.locationId}:{}),...(scope.location?{source:scope.location}:{})}},include:{lines:true},take:limit+1});
    if([sales,returns,entries,losses].some(r=>r.length>limit))fail('REPORT_TOO_LARGE',422);
-   const sold=sales.reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n),customerReturns=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n),expenses=entries.filter(e=>e.kind==='EXPENSE').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n);
+   const sold=sales.reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n),customerReturns=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n);
+   const adjustments=await journalAdjustments(tx,bid,range,scope);
+   const expenses=adjustments.cashVarianceExpense+adjustments.fees+entries.filter(e=>e.kind==='EXPENSE').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n);
    const collectedTax=sales.reduce((s,d)=>s+scaled(d.tax.toFixed(4)),0n),returnedTax=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.tax.toFixed(4)),0n),0n);
    // Show reductions against list price even on older lines where a manual
    // discount was calculated on the negotiated subtotal. Never change receipts.
@@ -168,7 +203,6 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
     negotiated+=list-grossAt(line.unitPrice.toFixed(4));
     excluded+=list-scaled(line.gross.toFixed(4));
    }
-   const variance=await approvedCashVariance(tx,bid,range,scope);
    const saleSubtotal=excluded+sales.reduce((sum,sale)=>sum+scaled(sale.subtotal.toFixed(4)),0n);
    const salesDiscounts=excluded+sales.reduce((sum,sale)=>sum+scaled(sale.discount.toFixed(4)),0n);
    const saleCost=sales.reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled((l.costAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits))),0n),0n),recoveredCost=await recoveredReturnCost(tx,bid,returns.filter(d=>d.kind==='CUSTOMER_RETURN').flatMap(d=>d.lines)),damageCost=returns.filter(d=>d.kind==='DAMAGE').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.costAmount?.toFixed(4)??lineGross(l.quantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits)),0n),0n);
@@ -187,13 +221,13 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
  const grossProfit=netSalesExTax-saleCost+recoveredCost;
  return {saleCount:sales.length,saleSubtotal:fixed(saleSubtotal),salesDiscounts:fixed(salesDiscounts),negotiatedDiscounts:fixed(negotiated),salesTax:fixed(collectedTax),
   sales:fixed(sold),customerReturns:fixed(customerReturns),netSales:fixed(sold-customerReturns),netTax:fixed(collectedTax-returnedTax),netSalesExTax:fixed(netSalesExTax),
-  expenses:fixed(expenses),zeroStockProducts:low,grossProfit:fixed(grossProfit),
-  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit+variance.amount-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment),
+  expenses:fixed(expenses),cashVarianceExpense:fixed(adjustments.cashVarianceExpense),zeroStockProducts:low,grossProfit:fixed(grossProfit),
+  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment),
   transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(saleCost-recoveredCost),damageCost:fixed(damageCost),
   supplierReturnAdjustment:fixed(supplierReturnAdjustment),countAdjustmentValue:fixed(countAdjustmentValue),
   salesCurrencies:new Set([...sales.map(row=>row.currency),...returns.filter(row=>row.kind==='CUSTOMER_RETURN').map(row=>row.currency)]),
-  expenseCurrencies:new Set(entries.filter(row=>row.kind==='EXPENSE').map(row=>row.currency)),
-  costCurrencies:new Set([...variance.currencies,...returns.filter(row=>row.kind!=='CUSTOMER_RETURN').map(row=>row.currency)]),hasTransferLosses:lossLines.length>0};
+  expenseCurrencies:new Set([...adjustments.currencies,...entries.filter(row=>row.kind==='EXPENSE').map(row=>row.currency)]),
+  costCurrencies:new Set(returns.filter(row=>row.kind!=='CUSTOMER_RETURN').map(row=>row.currency)),hasTransferLosses:lossLines.length>0};
 }
 
 

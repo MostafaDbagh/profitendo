@@ -73,3 +73,11 @@ test.each([
   const term = [...host.querySelectorAll('dt')].find(node => node.textContent.startsWith(label));
   expect(term.nextElementSibling.textContent).toBe(expected);
 });
+
+test.each([['en','3','Cash shortage included'],['ar','-3','فائض الصندوق']])('explains approved drawer differences and respects the PIN lock in %s',async(lang,amount,label)=>{
+  api.mockResolvedValue({currency:'USD',expenses:amount,cashVarianceExpense:amount});
+  await render(lang);
+  expect(host.querySelector('dd').textContent).toContain(label);
+  await render(lang,true);
+  expect(host.textContent).not.toContain(label);
+});
