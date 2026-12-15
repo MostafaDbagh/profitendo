@@ -10,7 +10,8 @@ import {fail} from './shared.js';
 import {WorkflowService} from './service.js';
 import {adjustmentSchema,adjustmentAction,kinds} from './contracts.js';
 import {FinanceService} from '../finance/service.js';
-import {paymentSchema,closeSchema,reversalSchema} from '../finance/contracts.js';
+import {approveVariance} from '../finance/variance.js';
+import {paymentSchema,closeSchema,reversalSchema,varianceSchema} from '../finance/contracts.js';
 import {ReportService} from '../reports/service.js';
 import {MigrationService,previewSchema} from '../migration/service.js';
 export function completionRouter(auth:AuthService){
@@ -39,6 +40,7 @@ export function completionRouter(auth:AuthService){
  r.get('/balances/:id',async(req,res)=>{const q=query(z.object({kind:z.enum(['SUPPLIER','CUSTOMER'])}).strict(),req.query);res.json(await finance.balance(ctx(res),bid(req),q.kind,id(req)));});
  r.get('/cash',async(req,res)=>{const q=query(z.object({locationId:z.uuid(),day:z.iso.date()}).strict(),req.query);res.json(await finance.cash(ctx(res),bid(req),q.locationId,q.day));});
  r.get('/cash/history',async(req,res)=>{const q=query(z.object({locationId:z.uuid(),page}).strict(),req.query);res.json(await finance.cashHistory(ctx(res),bid(req),q.locationId,q.page));});
+ r.post('/cash/:id/variance',validateBody(varianceSchema),async(req,res)=>res.json(await approveVariance(auth,ctx(res),bid(req),id(req),req.body)));
  r.post('/cash',validateBody(closeSchema),async(req,res)=>res.json(await finance.close(ctx(res),bid(req),req.body)));
  const insightsRange=z.object({from:z.iso.date(),to:z.iso.date()}).strict();
  r.get('/reports/plan-insights',async(req,res)=>{

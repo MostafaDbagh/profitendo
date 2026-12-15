@@ -21,12 +21,13 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
   const { setLang } = useLanguage();
   const [form, setForm] = useState(business), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
  const draft=useLocalDraft(`business-settings:${business.revision}`,{form},saved=>{setForm(saved.form);});
+  const locked = Boolean(business.currencyLocked || business.currencyLockedAt || business.booksClosedThrough || business.fifoStartedAt);
   const editable = permissions['business.edit'];
   const syria = form.countryCode === 'SY';
   const countryNames = new Intl.DisplayNames([lang === 'ar' ? 'ar' : 'en'], {type:'region'});
   const changeCountry = event => {
     const countryCode = event.target.value || null;
-    setForm(f => ({...f, countryCode, ...(countryCode === 'SY' ? {salesTaxRate:'0'} : {}), ...(countryCode && (initialSetup || !['USD',countryCurrencies[countryCode]].includes(f.baseCurrency)) ? {baseCurrency:countryCurrencies[countryCode]} : {})}));
+    setForm(f => ({...f, countryCode, ...(countryCode === 'SY' ? {salesTaxRate:'0'} : {}), ...(!locked && countryCode && (initialSetup || !['USD',countryCurrencies[countryCode]].includes(f.baseCurrency)) ? {baseCurrency:countryCurrencies[countryCode]} : {})}));
   };
   const set = key => event => setForm(f => ({ ...f, [key]: event.target.value }));
   const save = async event => {
@@ -53,8 +54,8 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
     <LocalDraftNotice {...{draft,lang,busy}}/><Feedback error={error} notice={notice} c={c} retry={reload} />
     <fieldset disabled={!editable || busy || error === 'REVISION_CONFLICT'} className="grid sm:grid-cols-2 gap-5 disabled:opacity-75">
       <div className="sm:col-span-2"><Field id="business-name" label={c('business')} placeholder={c('businessPlaceholder')} value={form.name} onChange={set('name')} minLength={2} maxLength={120} required /></div>
-      <div className="sm:col-span-2"><Select id="business-country" label={c('country')} value={form.countryCode ?? ''} onChange={changeCountry}><option value="">{c('chooseCountry')}</option>{countries.map(code=><option key={code} value={code}>{countryNames.of(code)}</option>)}</Select></div>
-      <div><Select id="business-currency" label={c('currency')} value={form.baseCurrency} onChange={set('baseCurrency')}>{(form.countryCode ? [...new Set([countryCurrencies[form.countryCode],'USD'])] : currencies).map(v => <option key={v}>{v}</option>)}</Select><p className="text-xs text-slate-500 mt-1.5">{c('currencyHint')}</p></div>
+      <div className="sm:col-span-2"><Select id="business-country" label={c('country')} value={form.countryCode ?? ''} onChange={changeCountry}><option value="">{c('chooseCountry')}</option>{countries.filter(code=>!locked || business.baseCurrency==='USD' || countryCurrencies[code]===business.baseCurrency).map(code=><option key={code} value={code}>{countryNames.of(code)}</option>)}</Select></div>
+      <div><Select id="business-currency" disabled={locked} label={c('currency')} value={form.baseCurrency} onChange={set('baseCurrency')}>{(form.countryCode ? [...new Set([countryCurrencies[form.countryCode],'USD'])] : currencies).map(v => <option key={v}>{v}</option>)}</Select><p className="text-xs text-slate-500 mt-1.5">{c(locked ? 'CURRENCY_LOCKED' : 'currencyHint')}</p></div>
       {syria ? <div className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800" role="status">{c('syriaTaxDisabled')}</div> : <div><Field id="business-tax" label={c('salesTaxRate')} type="number" dir="ltr" min="0" max="100" step="0.0001" value={form.salesTaxRate ?? '0'} onChange={set('salesTaxRate')} required aria-describedby="business-tax-hint" /><p id="business-tax-hint" className="text-xs text-slate-500 mt-1.5">{c('salesTaxHint')}</p></div>}
       {initialSetup?<div className="sm:col-span-2"><OptionalFields>      <Select id="business-date" label={c('dateFormat')} value={form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></OptionalFields></div>:<>      <Select id="business-date" label={c('dateFormat')} value={form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>

@@ -50,3 +50,11 @@ export async function requireMemberCapacity(tx: Tx, businessId: string, exclude:
   const usage = await memberUsage(tx, businessId, exclude);
   if (usage.reservedMembers >= state.subscription.plan.maxMembers) throw new ApiError(409, 'MEMBER_LIMIT_REACHED', 'Your plan team limit has been reached');
 }
+
+// Call under lockCapacity, including on the final provider activation.
+export async function requirePlanCapacity(tx: Tx, businessId: string, plan: {maxMembers:number; maxShops:number; maxWarehouses:number}) {
+  const usage=await memberUsage(tx,businessId);
+  const shops=await tx.location.count({where:{businessId,kind:'SHOP',archivedAt:null}});
+  const warehouses=await tx.location.count({where:{businessId,kind:'WAREHOUSE',archivedAt:null}});
+  if(usage.reservedMembers>plan.maxMembers||shops>plan.maxShops||warehouses>plan.maxWarehouses)throw new ApiError(409,'PLAN_CAPACITY_EXCEEDED','Selected plan cannot accommodate current stores, warehouses, members and pending invitations');
+}

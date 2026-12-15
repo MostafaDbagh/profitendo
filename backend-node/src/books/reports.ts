@@ -3,20 +3,24 @@ import type { Prisma } from '../generated/prisma/client.js';
 
 // Use identical eligibility for displaying and recording bank matches.
 // Opening bank balances are already settled, but opening card funds are not.
-export const pendingMatch = {
-  source: { not: 'SETTLEMENT' },
-  matches: { none: {} },
-  reversedBy: { none: {} },
-  AND: [
-    { OR: [{ reverses: null }, { original: { is: { matches: { some: {} } } } }] },
-    {
-      OR: [
-        { lines: { some: { purpose: 'card' } } },
-        { source: { not: 'INITIAL' }, lines: { some: { purpose: 'bank' } } },
-      ],
-    },
-  ],
-} satisfies Prisma.JournalEntryWhereInput;
+export function pendingAt(to?: string) {
+  const through = to ? { day: { lte: to } } : {};
+  return {
+    source: { not: 'SETTLEMENT' },
+    matches: { none: through },
+    reversedBy: { none: through },
+    AND: [
+      { OR: [{ reverses: null }, { original: { is: { matches: { some: through } } } }] },
+      {
+        OR: [
+          { lines: { some: { purpose: 'card' } } },
+          { source: { not: 'INITIAL' }, lines: { some: { purpose: 'bank' } } },
+        ],
+      },
+    ],
+  } satisfies Prisma.JournalEntryWhereInput;
+}
+export const pendingMatch = pendingAt();
 import type { Tx } from '../auth/service.js';
 import { fixed, scaled } from '../operations/decimal.js';
 import { fail } from '../workflows/shared.js';
@@ -49,6 +53,7 @@ const expenseAccounts = [
   'communications',
   'transport',
   'maintenance',
+  'cashvariance',
   'fees',
   'other',
 ];
@@ -151,7 +156,7 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
     locationId: q.locationId,
     day: { gte: from, lte: to },
     ...(q.account ? { lines: { some: { purpose: q.account } } } : {}),
-    ...(q.pending ? pendingMatch : {}),
+    ...(q.pending ? pendingAt(to) : {}),
   };
   const total = await tx.journalEntry.count({ where });
   const entries = await tx.journalEntry.findMany({
@@ -161,6 +166,7 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
     take: pageSize,
     include: {
       lines: true,
+      ...(q.pending && { _count: { select: { matches: true, reversedBy: true } } }),
       matches: { where: { day: { lte: to } } },
       reversedBy: { where: { day: { lte: to } }, select: { number: true } },
     },
@@ -197,6 +203,8 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
       if (change) running += scaled(change.amount.toFixed(4));
       return {
         ...e,
+        _count: undefined,
+        ...(q.pending && { resolvedLater: Boolean(e._count?.matches || e._count?.reversedBy) }),
         running: q.account ? fixed(running) : undefined,
         lines: e.lines.map((l) => ({ purpose: l.purpose, amount: l.amount.toFixed(4) })),
       };

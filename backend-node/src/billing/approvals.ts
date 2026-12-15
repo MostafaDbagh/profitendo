@@ -1,10 +1,10 @@
-import {latestTerm,upgradeQuote} from './upgrade.js';
+import {latestTerm,requirePaymentAmount,upgradeQuote} from './upgrade.js';
 import {manualMethod, paymentDetailsSchema, readPaymentDetails, requirePaymentMethod, savePaymentDetails} from './payment-details.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthService, Tx } from '../auth/service.js';
 import { authHttp } from '../auth/http.js';
-import { billingState, lockCapacity } from './entitlements.js';
+import { billingState, lockCapacity, requirePlanCapacity } from './entitlements.js';
 import { requireBusiness } from '../businesses/access.js';
 import { requireBillingOwner } from './access.js';
 import { requirePlatform } from '../platform/service.js';
@@ -12,6 +12,7 @@ import { ApiError, validateBody } from '../errors.js';
 export async function requirePaidApproval(tx:Tx,businessId:string,planId:string){
  const row=await tx.paidApproval.findUnique({where:{businessId_planId:{businessId,planId}}});
  if(row?.status!=='APPROVED')throw new ApiError(403,'PAID_APPROVAL_REQUIRED','Request administrator approval before paid checkout');
+  if(row.paymentMethod && row.paymentMethod!=='PAYPAL')throw new ApiError(409,'PAYMENT_METHOD_MISMATCH','PayPal requires a matching approval');
 }
 const paging=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['ALL','PENDING','APPROVED','REJECTED','CANCELLED']).default('ALL')}).strict();
 export function approvalRouter(auth:AuthService){
@@ -56,6 +57,7 @@ export function approvalRouter(auth:AuthService){
     const pending=await tx.paidApproval.findFirst({where:{businessId,status:'PENDING'}});
     const requestedPlanId=req.body.planId??null;
     if(pending){
+     if(pending.paymentMethod!==req.body.method)throw new ApiError(409,'REVISION_CONFLICT','Review the pending payment method');
      if(requestedPlanId && requestedPlanId!==(pending.requestedPlanId??pending.planId))throw new ApiError(409,'REVISION_CONFLICT','Another plan request is pending');
      return pending;
     }
@@ -65,7 +67,9 @@ export function approvalRouter(auth:AuthService){
      const plan=await tx.billingPlan.findFirst({where:{id:requestedPlanId,published:true,priceMinor:{gt:0}}});
      if(!plan)throw new ApiError(409,'PLAN_UNAVAILABLE','Choose a published paid plan');
      upgrade=upgradeQuote(term,plan,new Date());
-     if((req.body.expectedAmountMinor!==undefined && req.body.expectedAmountMinor!==(upgrade?.amountMinor??plan.priceMinor)) ||
+     if(upgrade)requirePaymentAmount(upgrade.amountMinor);
+     await requirePlanCapacity(tx,businessId,plan);
+     if(((upgrade || req.body.expectedAmountMinor!==undefined) && req.body.expectedAmountMinor!==(upgrade?.amountMinor??plan.priceMinor)) ||
         req.body.expectedPaymentId!==upgrade?.paymentId)
       throw new ApiError(409,'REVISION_CONFLICT','The upgrade changed. Review the current amount.');
      if(req.body.planRevision!==undefined && req.body.planRevision!==plan.revision)throw new ApiError(409,'REVISION_CONFLICT','Plan terms changed; refresh before submitting');

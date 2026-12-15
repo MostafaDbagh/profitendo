@@ -43,6 +43,7 @@ const command = z.discriminatedUnion('action', [
     .object({
       ...confirmation,
       action: z.literal('match'),
+      day: z.iso.date().optional(),
       number: z.number().int().positive().max(2147483647),
       amount: decimal,
       fee: decimal,
@@ -66,6 +67,35 @@ async function access(auth: AuthService, tx: Tx, session: AuthContext, businessI
   const features = planFeatures(state.subscription?.plan.tier, state.active);
   if (!features.growth) fail('PLAN_FEATURE_REQUIRED', 403);
   return { ...a, features };
+}
+
+// Replay pre-existing close/reopen records once for legacy boundaries.
+// New closes also record the prior boundary directly.
+async function priorClose(tx: Tx, businessId: string, start: Date, current: string) {
+  const last = await tx.authAudit.findFirst({
+    where: { businessId, action: 'books.close', createdAt: { gte: start }, changes: { path: ['day'], equals: current } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { changes: true },
+  });
+  const stored = last?.changes as { previous?: string | null } | undefined;
+  if (stored?.previous !== undefined) return stored.previous;
+  const history = await tx.authAudit.findMany({
+    where: { businessId, action: { in: ['books.close', 'books.reopen'] }, createdAt: { gte: start } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { action: true, changes: true },
+  });
+  const stack: string[] = [];
+  for (const record of history) {
+    const change = record.changes as { day: string; previous?: string | null };
+    if (record.action === 'books.close') {
+      if (change.previous === null) stack.length = 0;
+      stack.push(change.day);
+    } else if (stack.at(-1) === change.day) {
+      stack.pop();
+    }
+  }
+  if (stack.pop() !== current) fail('REVISION_CONFLICT');
+  return stack.at(-1) ?? null;
 }
 
 export function booksRouter(auth: AuthService) {
@@ -203,10 +233,19 @@ export function booksRouter(auth: AuthService) {
               input.day <= (b.booksClosedThrough ?? '')
             )
               fail('INVALID_PERIOD', 422);
+            const start = businessDay(b.booksStartedAt, b.timezone);
+            const pending = await tx.$queryRaw<{ id: string }[]>`
+              SELECT c.id FROM cash_closes c WHERE c.business_id=${businessId}::uuid
+                AND c.day BETWEEN ${start} AND ${input.day} AND c.day > ${b.booksClosedThrough ?? ''}
+                AND c.variance <> 0 AND NOT EXISTS (
+                  SELECT 1 FROM journal_entries j WHERE j.business_id=c.business_id
+                    AND j.source='CASH_VARIANCE' AND j.source_id=c.id
+                ) LIMIT 1`;
+            if (pending.length) fail('CASH_VARIANCE_PENDING');
             await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: input.day } });
           } else if (input.action === 'reopen') {
             if (input.day !== b.booksClosedThrough) fail('REVISION_CONFLICT');
-            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: null } });
+            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: await priorClose(tx, businessId, b.booksStartedAt, input.day) } });
           } else {
             const entry = await tx.journalEntry.findFirst({
               where: { businessId, number: input.number, ...pendingMatch },
@@ -235,12 +274,18 @@ export function booksRouter(auth: AuthService) {
               exactMoney(input.amount, digits) !== (net < 0n ? -net : net)
             )
               fail('MATCH_AMOUNT', 422);
+            const day = input.day ?? today;
+            if (day < entry.day || day > today) fail('INVALID_PERIOD', 422);
+            if (b.booksClosedThrough && day <= b.booksClosedThrough) fail('PERIOD_CLOSED');
+            const postedAt = day === today ? now : (await tx.$queryRaw<{ at: Date }[]>`
+              SELECT (${day}::date + time '12:00') AT TIME ZONE ${b.timezone} AS at`)[0]!.at;
+            if (businessDay(postedAt, b.timezone) !== day) fail('INVALID_PERIOD', 422);
             const match = await tx.bankMatch.create({
               data: {
                 businessId,
                 entryNumber: entry.number,
                 reference: input.reference,
-                day: today,
+                day,
                 amount: input.amount,
                 actorId,
               },
@@ -255,7 +300,7 @@ export function booksRouter(auth: AuthService) {
                   sourceId: match.id,
                   reference: input.reference,
                   currency,
-                  postedAt: now,
+                  postedAt,
                   actorId,
                 },
                 { bank: net, card: -gross, fees: fee },
@@ -270,8 +315,8 @@ export function booksRouter(auth: AuthService) {
                 input.action === 'open'
                   ? { currency: input.currency }
                   : input.action === 'match'
-                    ? { entry: input.number }
-                    : input,
+                    ? { entry: input.number, day: input.day ?? today }
+                    : input.action === 'close' ? { ...input, previous: b.booksClosedThrough } : input,
             },
           });
           return { ok: true };

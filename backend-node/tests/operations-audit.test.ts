@@ -200,8 +200,10 @@ it('snapshots transit-loss cost, scopes it to the source, hides costs from staff
  const history=await request(app).get(`/api/businesses/${business}/transfers/${draft.id}/events`).set('Cookie',cookie(owner));expect(history.status,history.text).toBe(200);expect(history.text).not.toContain('unitCost');
  await db.membership.updateMany({where:{businessId:business,userId:cashier.user.id},data:{permissionOverrides:{'reports.view':true,'payments.view':true}}});
  const staff=await get(path,cashier);expect(staff.status,staff.text).toBe(200);expect(staff.body).not.toHaveProperty('transferLossCost');expect(staff.body).not.toHaveProperty('estimatedProfit');
+ const snapshot=await db.transferEventLine.findFirstOrThrow({where:{eventId:event.body.eventId}});
+ expect(snapshot.costAmount?.toFixed(2)).toBe('9.88');
  // Simulate a row created before the cost-snapshot migration. Never invent its value.
- await db.$transaction(async tx=>{await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines DISABLE TRIGGER transfer_event_lines_immutable');await tx.transferEventLine.updateMany({where:{eventId:event.body.eventId},data:{unitCost:null}});await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines ENABLE TRIGGER transfer_event_lines_immutable');});
+ await db.$transaction(async tx=>{await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines DISABLE TRIGGER transfer_event_lines_immutable');await tx.transferEventLine.updateMany({where:{eventId:event.body.eventId},data:{unitCost:null,costAmount:null}});await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines ENABLE TRIGGER transfer_event_lines_immutable');});
  const historical=await get(path);expect(historical.body.estimatedProfit).toBeNull();expect(historical.body.unvaluedTransferLosses).toBe(1);expect(historical.body.sales).toBe(after.body.sales);
  expect((await get(`${path}&locationId=${destination}`)).body.estimatedProfit).toBe(destinationBefore.body.estimatedProfit);
 });

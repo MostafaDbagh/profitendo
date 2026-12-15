@@ -171,6 +171,13 @@ it('requires Super Admin confirmation for each verified PayPal payment',async()=
  expect((await write(path,input,owner)).status).toBe(403);
  expect((await request(app).post('/api'+path).set('Cookie',cookie(admin)).set('Origin',settings.appOrigin).send(input)).status).toBe(403);
  expect((await write(path,{...input,revision:99})).status).toBe(409);
+ await db.paidApproval.updateMany({where:{businessId:b.id,planId},data:{paymentMethod:'BANK_TRANSFER'}});
+ expect((await write(path,input)).body.error.code).toBe('PAYMENT_METHOD_MISMATCH');
+ await db.paidApproval.updateMany({where:{businessId:b.id,planId},data:{paymentMethod:'PAYPAL'}});
+ await db.location.createMany({data:[1,2,3,4].map(n=>({businessId:b.id,kind:'SHOP',code:'S'+n,name:'Shop '+n}))});
+ expect((await write(path,input)).body.error.code).toBe('PLAN_CAPACITY_EXCEEDED');
+ expect(await auth.transaction(tx=>billingState(tx,b.id))).toMatchObject({active:false,status:'AWAITING_ACTIVATION'});
+ await db.location.updateMany({where:{businessId:b.id,code:'S4'},data:{archivedAt:new Date()}});
  expect((await write(path,input)).status).toBe(200);expect((await write(path,input)).status).toBe(200);
  expect(await db.billingAudit.count({where:{businessId:b.id,action:'subscription.payment_activated'}})).toBe(1);
  expect(await auth.transaction(tx=>billingState(tx,b.id))).toMatchObject({active:true,status:'ACTIVE'});
@@ -238,7 +245,12 @@ it('routes service and feature requests to platform support and scopes customer 
 it('limits malformed contact bursts even when forwarded IP headers change',async()=>{
  let last;
  for(let i=0;i<11;i++)last=await request(app).post('/api/support/public').set('Origin',settings.appOrigin).set('X-Forwarded-For',`198.51.100.${i}`).send({website:'bot-filled'});
- expect(last!.status).toBe(429);expect(last!.headers['retry-after']).toBe('60');
+ expect(last!.status).toBe(429);
+ // The per-process window starts on the first public request in the suite.
+ const remaining=Number(last!.headers['retry-after']);
+ expect(Number.isInteger(remaining)).toBe(true);
+ expect(remaining).toBeGreaterThan(0);
+ expect(remaining).toBeLessThanOrEqual(60);
 });
 
 it('handles offline requests, instructions, payment confirmation, renewal and access controls',async()=>{
@@ -264,6 +276,8 @@ it('handles offline requests, instructions, payment confirmation, renewal and ac
  expect((await get(path+'/approvals',other)).status).toBe(403);
  const payment={approvalId:first.body.id,requestKey:first.body.id,approvalRevision:1,planId,method:'PAYPAL',reference:randomUUID(),confirmed:true};
  expect((await write(payments,{...payment,approvalRevision:0})).status).toBe(409);
+ expect((await write(payments,{...payment,method:'CASH'})).status).toBe(409);
+ expect(await db.manualSubscriptionPayment.count({where:{businessId:business.id}})).toBe(0);
  expect((await write(payments,{...payment,planId:randomUUID()})).status).toBe(409);
  expect((await get(path+'/approvals',owner)).body[0].status).toBe('PENDING');
  const activated=await write(payments,payment);
@@ -549,4 +563,37 @@ it('rejects an expired upgrade request even if the administrator submits the ful
  expect(result.status).toBe(409);
  expect((await db.paidApproval.findUniqueOrThrow({where:{id:approval.body.id}})).status).toBe('PENDING');
  expect(await db.manualSubscriptionPayment.count({where:{businessId}})).toBe(1);
+});
+
+for(const interval of ['MONTH','YEAR']) it('charges each remaining prepaid '+interval+' period, including after another upgrade',async()=>{
+ const {id:businessId}=await db.business.create({data:{name:'Prepaid '+scope}});
+ bids.push(businessId);
+ const customer=await actor();
+ await db.membership.create({data:{businessId,userId:customer.user.id,role:'OWNER'}});
+ async function offer(priceMinor:number){
+  const plan=await db.billingPlan.create({data:{code:randomUUID(),name:'Prepaid',nameAr:'اشتراك',priceMinor,currency:'USD',interval,trialDays:0,maxMembers:5,maxWarehouses:2,maxShops:3,published:true}});
+  pids.push(plan.id);return plan.id;
+ }
+ const basic=await offer(2000),higher=await offer(10000),top=await offer(15000);
+ const path='/billing/businesses/'+businessId,payments='/platform/subscribers/'+businessId+'/payments';
+ const pay=(planId:string)=>({planId,method:'CASH',confirmed:true,reference:randomUUID(),requestKey:randomUUID()});
+ const first=await write(payments,pay(basic));
+ const last=await write(payments,pay(basic));
+ expect(last.body.startsAt).toEqual(first.body.endsAt);
+ const quote={paymentId:last.body.id,periods:2,creditMinor:4000,amountMinor:16000,endsAt:last.body.endsAt,validUntil:first.body.endsAt};
+ for(const plans of [(await get(path,customer)).body.plans,(await get('/platform/activation-plans?businessId='+businessId)).body]){
+  expect(plans).toContainEqual(expect.objectContaining({id:higher,upgrade:quote}));
+ }
+ const input={planId:higher,method:'CASH',expectedPaymentId:last.body.id};
+ expect((await write(path+'/approvals',input,customer)).status).toBe(409);
+ expect((await write(path+'/approvals',{...input,expectedAmountMinor:8000},customer)).status).toBe(409);
+ const approval=await write(path+'/approvals',{...input,expectedAmountMinor:16000},customer);
+ expect(approval.body.upgrade).toEqual(quote);
+ expect((await write(path+'/approvals',{...input,method:'PAYPAL',expectedAmountMinor:16000},customer)).status).toBe(409);
+ const confirm={...pay(higher),...input,approvalId:approval.body.id,requestKey:approval.body.id,approvalRevision:0,replaceActivePlan:true};
+ expect((await write(payments,{...confirm,expectedAmountMinor:8000})).status).toBe(409);
+ const upgraded=await write(payments,{...confirm,expectedAmountMinor:16000});
+ expect(upgraded.body).toMatchObject({amountMinor:16000,endsAt:last.body.endsAt});
+ const again=await write(payments,{...pay(top),expectedPaymentId:upgraded.body.id,replaceActivePlan:true,expectedAmountMinor:10000});
+ expect(again.body).toMatchObject({amountMinor:10000,endsAt:last.body.endsAt});
 });

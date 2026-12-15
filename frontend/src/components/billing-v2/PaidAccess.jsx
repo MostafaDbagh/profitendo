@@ -1,11 +1,11 @@
-import UpgradeSummary from './UpgradeSummary';
+import UpgradeSummary, { useExpiredUpgrade } from './UpgradeSummary';
 import { createPortal } from 'react-dom';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Banknote, Check, Gem, Globe, Landmark, Layers, Rocket, RefreshCw, Sprout, Store, Users, Wallet, Warehouse } from 'lucide-react';
 import { LoadingState } from '../page-layout/PageResults';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Pager, Table, buttonClass, primaryClass } from '../business-v2/UI';
-import {formatPlanPrice,PlanFeatures} from './PlanCatalogue';
+import {BillingCycle,formatPlanPrice,PlanFeatures} from './PlanCatalogue';
 import { billingCopy, planName } from './copy';
 import { translator } from '../support-v2/copy';
 
@@ -39,23 +39,31 @@ const planThemes = {
   PRO: {icon:Gem, color:'bg-violet-100 text-violet-800'},
 };
 
-function PlanDetails({plan,plans,lang,alternate,availability}) {
-  const current=plans.find(item=>item.id===plan.id || (plan.tier && item.tier===plan.tier));
-  const card=current?{...plan,cardFeatures:current.cardFeatures}:plan;
-  const {icon:PlanIcon, color} = planThemes[plan.tier] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
+// Only pair unambiguous monthly and annual versions of the same tier.
+function planCards(plans,cycles) {
+  return plans.flatMap(plan=>{
+    const pair=plan.tier && plans.filter(p=>p.tier===plan.tier && p.currency===plan.currency);
+    if(pair?.length!==2 || pair[0].interval===pair[1].interval) {
+      return [{key:plan.id,plan,offers:[plan]}];
+    }
+    if(plan!==pair[0])return [];
+    const key=plan.tier+'-'+plan.currency;
+    const interval=cycles[key] || pair.find(p=>p.upgrade)?.interval || 'MONTH';
+    return [{key,plan:pair.find(p=>p.interval===interval) || plan,offers:pair}];
+  });
+}
+
+function PlanDetails({plan,plans,lang,availability}) {
   const price = formatPlanPrice(plan);
   return <span className="block w-full min-w-0 text-start">
-    <span className="flex flex-wrap items-start justify-between gap-2">
-      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${color}`}>
-        <PlanIcon size={23} aria-hidden="true"/>
-      </span>
-    </span>
     <span className="mt-3 block break-words text-lg font-bold text-slate-900">{planName(plan,lang)}</span>
     <span className="mt-1 flex flex-wrap items-baseline gap-2">
       <bdi className="text-2xl font-bold tabular-nums text-emerald-800">{price}</bdi>
       <span className="text-sm text-slate-600">{billingCopy[lang][plan.interval]}</span>
     </span>
-    {alternate&&<span className="mt-1 flex flex-wrap gap-2 text-sm text-slate-600"><bdi dir="ltr">{formatPlanPrice(alternate)}</bdi>{billingCopy[lang][alternate.interval]}</span>}
+    {plan.upgrade && <span className="mt-3 inline-block rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-900">
+      {lang==='ar'?'الترقية مقابل':'Upgrade for'} <bdi dir="ltr">{formatPlanPrice({...plan,priceMinor:plan.upgrade.amountMinor})}</bdi>
+    </span>}
     <span className="mt-3 grid gap-2 border-t border-slate-200 pt-3">
       {planLimits.map(({key,icon:Icon,en,ar}) => <span key={key} className="flex items-center gap-2 text-sm text-slate-700">
         <Icon size={16} className="shrink-0 text-slate-500" aria-hidden="true"/>
@@ -63,7 +71,7 @@ function PlanDetails({plan,plans,lang,alternate,availability}) {
         <bdi className="ms-auto font-semibold tabular-nums text-slate-900">{plan[key]}</bdi>
       </span>)}
     </span>
-    {(plan.tier||card.cardFeatures?.length>0)&&<span className="mt-3 block"><PlanFeatures plan={card} {...{plans,lang,availability}} limits={false}/></span>}
+    {(plan.tier||plan.cardFeatures?.length>0)&&<span className="mt-3 block"><PlanFeatures plan={plan} {...{plans,lang,availability}} limits={false}/></span>}
   </span>;
 }
 
@@ -78,17 +86,19 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const saving = useRef(false);
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
   const [selection, setSelection] = useState(null);
-  const [term,setTerm] = useState('MONTH');
-  const terms = ['MONTH','YEAR'].filter(interval=>paidPlans.some(plan=>plan.interval===interval));
-  const interval = terms.includes(term)?term:terms[0];
-  const visiblePlans = paidPlans.filter(plan=>plan.interval===interval);
+  const [cycles,setCycles] = useState({});
+  const cards = planCards(paidPlans,cycles);
   const availability = state.data?.availability;
-  const alternate = plan => plan.tier && paidPlans.find(other=>other.tier===plan.tier&&other.interval!==plan.interval);
   const paymentOptionsId = useId();
   const [methodsExpanded, setMethodsExpanded] = useState(true);
   const [draftMethod, setDraftMethod] = useState('SHAM_CASH');
-  const selectedPlan = selection?.businessId === businessId && paidPlans.find(plan =>
-    plan.id === selection.id && plan.revision === selection.revision && plan.upgrade?.paymentId === selection.paymentId);
+  const selectedPlan = selection?.businessId===businessId && cards.find(({plan})=>
+    plan.id===selection.id && plan.revision===selection.revision &&
+    plan.upgrade?.paymentId===selection.paymentId && plan.upgrade?.amountMinor===selection.amountMinor)?.plan;
+  function selectPlan(plan) {
+    setFailure('');
+    setSelection({businessId,id:plan.id,revision:plan.revision,paymentId:plan.upgrade?.paymentId,amountMinor:plan.upgrade?.amountMinor});
+  }
   const [busy, setBusy] = useState(false);
   const [cancellation, setCancellation] = useState(null);
   const cancelTrigger = useRef(null);
@@ -96,10 +106,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const [failure, setFailure] = useState('');
   const pending = requests.data?.pending;
   const upgrade = pending ? pending.upgrade : selectedPlan?.upgrade;
-  const expiredUpgrade = upgrade && Date.parse(upgrade.endsAt)<=Date.now();
-  const pendingPlans = pending?.plan
-    ? [pending.plan,...paidPlans.filter(plan=>plan.interval===pending.plan.interval&&plan.id!==pending.plan.id)]
-    : visiblePlans;
+  const expiredUpgrade = useExpiredUpgrade(upgrade);
   const rows = requests.data?.items || [];
   const details = requests.data?.paymentDetails;
   const availableMethods = paymentMethods.filter(([key]) => details?.[key]);
@@ -127,7 +134,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       requests.reload();
     } catch (error) {
       setFailure(error.message);
-      if(error.message==='REVISION_CONFLICT' && plan?.upgrade) {
+      if(error.message==='REVISION_CONFLICT' && plan) {
         setSelection(null);
         refresh();
       } else requests.reload();
@@ -165,13 +172,11 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
     {(!state.data || !requests.data) && !state.error && !requests.error && <LoadingState>{c('loading')}</LoadingState>}
     {state.data && requests.data && <>
       {hold?.suspendedAt && <p className="font-semibold">{c(hold.subscriptionBlocked?'blocked':'paused')}</p>}
-      {pending && pendingPlans.length>0 && <section className="space-y-2 text-start">
-        <div className={planGridClass}>
-          {pendingPlans.map(plan=><article key={plan.id} className={`rounded-xl border p-4 ${pending.plan?.id===plan.id?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'}`}>
-            <PlanDetails plans={paidPlans} {...{plan,lang,availability}} alternate={alternate(plan)}/>
-          </article>)}
-        </div>
-      </section>}
+      {pending && <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+        <span>{lang==='ar'?'طلبك قيد المراجعة':'Your request is under review'}</span>
+        {pending.plan && <span>· {planName(pending.plan,lang)} · {billingCopy[lang][pending.plan.interval]}</span>}
+        {pending.plan && !upgrade && <bdi dir="ltr">{formatPlanPrice(pending.plan)}</bdi>}
+      </div>}
       {!pending && state.data.manualTermId && <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm ${state.data.status === 'CANCELLED_PAID' ? cancelledTone : 'bg-slate-50'}`}>
         <p>{c(state.data.status)} · {paidThrough} (UTC)</p>
         {state.data.status==='ACTIVE' && <button className={cancelClass} disabled={busy} onClick={e=>openCancellation(e,{kind:'subscription',id:state.data.manualTermId})}>{c('cancelManual')}</button>}
@@ -179,23 +184,33 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       {!pending && !hold?.subscriptionBlocked && <div className="space-y-3">
         <fieldset disabled={busy} className="min-w-0 w-full">
           <legend className="mb-2 font-semibold text-slate-900">{lang==='ar'?'اختر خطة الاشتراك':'Choose a subscription plan'}</legend>
-          {terms.length>1&&<div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={billingCopy[lang].interval}>
-            {terms.map(value=><button key={value} type="button" className={buttonClass} aria-pressed={interval===value}
-              onClick={()=>{setTerm(value);setSelection(null);}}>{billingCopy[lang][value]}</button>)}
-          </div>}
-          {visiblePlans.length ? <div className={planGridClass}>
-            {visiblePlans.map(plan=><button type="button" key={plan.id} aria-pressed={selectedPlan?.id === plan.id} onClick={()=>setSelection({businessId,id:plan.id,revision:plan.revision,paymentId:plan.upgrade?.paymentId})}
-              className="flex flex-col justify-start rounded-xl border border-slate-200 bg-white p-4 text-start aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 hover:border-emerald-600 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
-              {plan.upgrade && <span className="mb-3 rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-900">
-                {lang==='ar'?'الترقية مقابل':'Upgrade for'} <bdi dir="ltr">{formatPlanPrice({...plan,priceMinor:plan.upgrade.amountMinor})}</bdi>
-              </span>}
-              <PlanDetails plans={paidPlans} {...{plan,lang,availability}} alternate={alternate(plan)}/>
-            </button>)}
+          {cards.length ? <div className={planGridClass}>
+            {cards.map(({key,plan,offers})=>{
+              const {icon:PlanIcon, color} = planThemes[plan.tier] || {icon:Layers, color:'bg-teal-100 text-teal-800'};
+              const selected=selectedPlan?.id===plan.id;
+              return <article key={key} className={`relative flex min-w-0 flex-col rounded-xl border p-4 ${selected?'border-emerald-600 bg-emerald-50':'border-slate-200 bg-white'} hover:border-emerald-600`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${color}`}>
+                    <PlanIcon size={23} aria-hidden="true"/>
+                  </span>
+                  {offers.length>1 && <div className="relative z-10">
+                  <BillingCycle name={planName(plan,lang)} lang={lang} plan={plan} intervals={['MONTH','YEAR']} onChange={value=>{
+                    setCycles(prev=>({...prev,[key]:value}));
+                    if(selected)selectPlan(offers.find(p=>p.interval===value));
+                  }}/>
+                  </div>}
+                </div>
+                <button type="button" aria-pressed={selected} onClick={()=>selectPlan(plan)}
+                  className="flex flex-1 flex-col text-start after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-emerald-600">
+                  <PlanDetails plans={paidPlans} {...{plan,lang,availability}}/>
+                </button>
+              </article>;
+            })}
           </div> : <p className="text-sm text-slate-600">{lang==='ar'?'لا توجد خطط مدفوعة منشورة حالياً. يمكنك إرسال طلب لمعرفة الخطط المتاحة.':'No paid plans are published yet. You can send a request to ask about available plans.'}</p>}
         </fieldset>
         {!paidPlans.length && <button type="button" className={primaryClass} disabled={busy || !method} onClick={()=>saveRequest(null)}>{lang==='ar'?'طلب تفاصيل الخطط':'Ask about plans'}</button>}
       </div>}
-      {upgrade && <UpgradeSummary plan={pending?.plan || selectedPlan} {...{upgrade,lang}} expired={expiredUpgrade}/>}
+      {upgrade && <UpgradeSummary plan={pending?.plan || selectedPlan} {...{upgrade,lang}} pending={!!pending} expired={expiredUpgrade}/>}
       {!hold?.subscriptionBlocked && !availableMethods.length && !pending?.instructions &&
         <p role="status" className="text-sm text-slate-600">{c('PAYMENT_METHOD_UNAVAILABLE')}</p>}
       {!expiredUpgrade && (pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && (availableMethods.length>0 || pending?.instructions) && <div className="space-y-3">

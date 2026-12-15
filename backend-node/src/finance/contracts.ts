@@ -8,3 +8,11 @@ export type CloseInput=z.infer<typeof closeSchema>;
 
 export const reversalSchema=z.object({clientKey:z.uuid(),reason:z.string().trim().min(5).max(2000),confirm:z.literal(true)}).strict();
 export type ReversalInput=z.infer<typeof reversalSchema>;
+
+export const varianceSchema=z.object({
+  variance:z.string().regex(/^-?(0|[1-9]\d{0,13})(\.\d{1,4})?$/),
+  currency:z.string().regex(/^[A-Z]{3}$/),
+  reason:z.string().trim().min(5).max(500),
+  confirm:z.literal(true),
+}).strict();
+export type VarianceInput=z.infer<typeof varianceSchema>;

@@ -32,6 +32,10 @@ function SetupCard({context, api, lang, onSection, visibleTabs, onHide}) {
   if (completed === steps.length) return null;
 
   const ar = lang === 'ar';
+  const next = progressKnown && steps.find(step => !step.complete);
+  const actions = ar
+    ? {shop:'أضف متجرك', products:'أضف أول منتج', stock:'استلم البضاعة', sale:'سجّل أول عملية بيع'}
+    : {shop:'Add your shop', products:'Add your first product', stock:'Receive stock', sale:'Record your first sale'};
   const title = ar ? 'جهّز متجرك لأول عملية بيع' : 'Get ready for your first sale';
   const format = new Intl.NumberFormat(lang);
   const progressLabel = ar
@@ -62,8 +66,8 @@ function SetupCard({context, api, lang, onSection, visibleTabs, onHide}) {
         </div>
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-      <button type="button" className={primaryClass} onClick={() => onSection('guidance')}>
-        {ar ? 'استئناف الإعداد' : 'Continue setup'}
+      <button type="button" className={primaryClass} onClick={() => next ? onSection(next.tab, next.action) : onSection('guidance')}>
+        {next ? actions[next.id] : ar ? 'استئناف الإعداد' : 'Continue setup'}
         <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
       </button>
       <button type="button" className={buttonClass} onClick={onHide}>

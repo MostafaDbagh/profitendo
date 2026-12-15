@@ -90,3 +90,56 @@ it('hides payment details for an expired pending upgrade',async()=>{
   expect(host.querySelector('[role=alert]').textContent).toContain('expired');
   expect(host.textContent).not.toContain(paymentDetails.CASH);
 });
+
+it.each(['en','ar'])('keeps %s owner checkout cycles independent and submits the selected offer',async lang=>{
+  const pro={...plan,id:'pro',tier:'PRO',priceMinor:10000,name:'Pro',nameAr:'الاحترافية'};
+  const annual=p=>({...p,id:p.id+'-year',interval:'YEAR',priceMinor:p.priceMinor*10});
+  const api=jest.fn(async()=>({paymentDetails,items:[],total:0,pageSize:25}));
+  await act(async()=>root.render(<LanguageProvider><PaidAccess api={api} businessId="shop" lang={lang}
+    billing={{data:{plans:[annual(plan),plan,pro,annual(pro)]}}}/></LanguageProvider>));
+  const cards=host.querySelectorAll('article');
+  expect(cards).toHaveLength(2);
+  act(()=>cards[1].querySelector('button').click());
+  act(()=>host.querySelector('input[value=PAYPAL]').click());
+  act(()=>cards[0].querySelector('input[value=YEAR]').click());
+  expect(cards[0].textContent).toContain('$99.90');
+  expect(cards[0].textContent).not.toContain('$9.99');
+  expect(cards[1].textContent).toContain('$100.00');
+  expect(cards[1].querySelector('button').getAttribute('aria-pressed')).toBe('true');
+  act(()=>cards[1].querySelector('input[value=YEAR]').click());
+  expect(cards[1].textContent).toContain('$1,000.00');
+  expect(host.querySelector('input[value=PAYPAL]').checked).toBe(true);
+  const submit=Array.from(host.querySelectorAll('button')).find(b=>b.textContent===(lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'));
+  await act(async()=>submit.click());
+  expect(api).toHaveBeenCalledWith('/billing/businesses/shop/approvals',{method:'POST',
+    body:{planId:'pro-year',planRevision:2,method:'PAYPAL',detailsRevision:3}});
+});
+
+it('reloads stale non-upgrade prices and requires selection again',async()=>{
+  const api=jest.fn(async(_,opts)=>{
+    if(opts.method==='POST')throw new Error('REVISION_CONFLICT');
+    return {paymentDetails,items:[],total:0,pageSize:25};
+  });
+  const reload=jest.fn();
+  await act(async()=>root.render(<LanguageProvider><PaidAccess api={api} lang="en" businessId="shop"
+    billing={{data:{plans:[plan]},reload}}/></LanguageProvider>));
+  act(()=>host.querySelector('button[aria-pressed]').click());
+  await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Confirm subscription').click());
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(host.textContent).not.toContain('Confirm subscription');
+});
+
+it('shows prepaid totals and stops displaying payment instructions when the quote expires',async()=>{
+  jest.useFakeTimers();
+  try {
+    const upgrade={amountMinor:16000,creditMinor:4000,periods:2,endsAt:'2099-01-01T00:00:00Z',
+      validUntil:new Date(Date.now()+1000).toISOString()};
+    await render('en',paymentDetails,{kind:'RENEW',plan:{...plan,priceMinor:10000},paymentMethod:'CASH',upgrade});
+    expect(host.textContent).toContain('Your request is under review');
+    expect(Array.from(host.querySelectorAll('dl dd'),el=>el.textContent)).toEqual(['$200.00','−$40.00','$160.00']);
+    expect(host.textContent).toContain(paymentDetails.CASH);
+    act(()=>jest.advanceTimersByTime(1000));
+    expect(host.textContent).not.toContain(paymentDetails.CASH);
+    expect(host.textContent).toContain('cancel the request');
+  } finally {jest.useRealTimers();}
+});

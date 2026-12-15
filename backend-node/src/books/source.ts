@@ -62,6 +62,10 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
         items: loss.lines.map((l) => ({ ...l.line, quantity: l.quantity })),
       };
     }
+    case 'CASH_VARIANCE': {
+      const close = await tx.cashClose.findFirstOrThrow({where,select:{actorName:true,reason:true,day:true}});
+      return {actor:close.actorName,detail:[close.day,close.reason,entry.reference].join(' · ')};
+    }
     case 'LOYALTY_GIFT':
     case 'INITIAL':
     case 'SETTLEMENT':

@@ -79,8 +79,23 @@ export function PlanFeatures({plan,plans=[],lang,dark=false,limits=true,availabi
   </span>;
 }
 
-function PlanCard({tier,plans,lang,dark,availability,heading:Heading,action}) {
+export function BillingCycle({name,lang,intervals,plan,onChange}) {
   const group=useId();
+  const labels=copy[lang];
+  if(intervals.length<2)return null;
+  return <fieldset className="grid grid-cols-2 rounded-full bg-neutral-200 p-1 text-sm font-medium text-neutral-900">
+        <legend className="sr-only">{name} · {labels.cycle}</legend>
+        {intervals.map(value=><label key={value} className="cursor-pointer">
+          <input className="peer sr-only" type="radio" name={group} value={value}
+            checked={plan.interval===value} onChange={()=>onChange(value)}/>
+          <span className="flex h-7 items-center justify-center rounded-full px-3 transition-colors hover:bg-white/40 peer-checked:bg-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600">
+            {labels.options[value]}
+          </span>
+        </label>)}
+      </fieldset>;
+}
+
+function PlanCard({tier,plans,lang,dark,availability,heading:Heading,action}) {
   const [selected,setSelected]=useState('MONTH');
   const offers=plans.filter(plan=>plan.tier===tier);
   const plan=offers.find(offer=>offer.interval===selected)??offers[0];
@@ -92,16 +107,7 @@ function PlanCard({tier,plans,lang,dark,availability,heading:Heading,action}) {
   return <article data-testid={`subscription-tier-${tier.toLowerCase()}`} className={`flex min-w-0 flex-col gap-4 border ${dark?'rounded-3xl bg-slate-950/60 border-slate-800 p-6 text-slate-100':'rounded-xl bg-white border-slate-200 p-5 text-slate-900'}`}>
     <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
       <Heading className="text-xl font-bold [overflow-wrap:anywhere]">{name}</Heading>
-      {intervals.length>1&&<fieldset className="grid grid-cols-2 rounded-full bg-neutral-200 p-1 text-sm font-medium text-neutral-900">
-        <legend className="sr-only">{name} · {labels.cycle}</legend>
-        {intervals.map(value=><label key={value} className="cursor-pointer">
-          <input className="peer sr-only" type="radio" name={group} value={value}
-            checked={plan.interval===value} onChange={()=>setSelected(value)}/>
-          <span className="flex h-7 items-center justify-center rounded-full px-3 transition-colors hover:bg-white/40 peer-checked:bg-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600">
-            {labels.options[value]}
-          </span>
-        </label>)}
-      </fieldset>}
+      <BillingCycle {...{name,lang,intervals,plan}} onChange={setSelected}/>
     </div>
     <p className="flex flex-wrap items-baseline gap-2">
       <bdi dir="ltr" className="text-3xl font-bold tabular-nums">{formatPlanPrice(plan)}</bdi>

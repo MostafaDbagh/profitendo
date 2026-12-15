@@ -179,6 +179,22 @@ it('rejects overflow at destination and preserves the full in-transit quantity',
  expect((await record(doc,event(doc,'2'))).body.error.code).toBe('QUANTITY_OVERFLOW');
  expect(await db.transferEvent.count({where:{transferId:doc.id}})).toBe(0);expect((await get(`/${doc.id}`)).body.lines[0].inTransit).toBe('2.0000');
 });
+it('two fractional losses cost the same as a single whole loss',async()=>{
+ await db.product.update({where:{id:product},data:{purchasePrice:'0.01'}});
+ const doc=await moving({lines:[{productId:product,quantity:'1'}]});
+ const first=await record(doc,event(doc,'0.5','LOSS'));
+ expect(first.status,first.text).toBe(200);
+ const partial=first.body.transfer;
+ const second=await record(partial,event(partial,'0.5','LOSS'));
+ expect(second.status,second.text).toBe(200);
+ const whole=await moving({lines:[{productId:product,quantity:'1'}]});
+ const last=await record(whole,event(whole,'1','LOSS'));
+ expect(last.status,last.text).toBe(200);
+ const total=async(reference:string)=> (await db.journalEntry.findMany({where:{businessId:business,reference},include:{lines:true}})).flatMap(r=>r.lines).filter(l=>l.purpose==='loss').reduce((sum,l)=>sum+Number(l.amount),0);
+ expect(await total(whole.reference)).toBe(0.01);
+ expect(await total(doc.reference)).toBe(await total(whole.reference));
+});
+
 it('blocks archiving transfer endpoints, rechecks assignments and allows finishing after trial expiry',async()=>{
  const doc=await moving();
  const archive=await request(app).patch(`/api/businesses/${business}/locations/${destination}`).set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token)).send({revision:0,active:false});

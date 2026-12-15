@@ -34,7 +34,7 @@ const labels = {
   reference: ['Bank transaction ID', 'رقم العملية البنكية'],
   match: ['Confirm match', 'تأكيد المطابقة'],
   reason: ['Reason for reopening', 'سبب إعادة الفتح'],
-  reopen: ['Reopen closed periods', 'إعادة فتح الفترات المغلقة'],
+  reopen: ['Reopen last period', 'إعادة فتح آخر فترة'],
   lock: ['Close through this date', 'إقفال حتى هذا التاريخ'],
   closed: ['Closed through', 'مغلق حتى'],
   start: ['Books start on', 'بداية السجلات'],
@@ -59,6 +59,8 @@ const labels = {
   RECEIPT: ['Goods received', 'استلام بضاعة'],
   LOSS: ['Transfer loss', 'فاقد تحويل'],
   OPENING: ['Opening stock', 'مخزون افتتاحي'],
+  CASH_VARIANCE: ['Cash over and short', 'فروقات الصندوق'],
+  CASH_VARIANCE_PENDING: ['Review and approve outstanding cash differences in Treasury before closing.', 'راجع فروقات الصندوق واعتمدها في الخزينة قبل الإقفال.'],
   SETTLEMENT: ['Card settlement', 'تسوية بطاقة'],
   COUNT: ['Stock count', 'جرد'],
   DAMAGE: ['Damage', 'تلف'],
@@ -393,8 +395,8 @@ export default function Books({ context, api, c, lang, accounts, view, title }) 
               {view === 'match' && (
                 <p className="text-sm text-slate-600">
                   {ar
-                    ? 'طابق كل حركة مع كشف البنك. تُسجّل تسوية البطاقة ورسومها بتاريخ اليوم.'
-                    : 'Match each outstanding item with your bank statement. Card settlements and fees post today.'}
+                    ? 'اختر تاريخ التسوية كما ورد في كشف البنك. تُسجّل الرسوم في التاريخ نفسه.'
+                    : 'Use the settlement date on your bank statement. Fees post on the same date.'}
                 </p>
               )}
               {!data.entries.length && <p className={panelClass}>{c('empty')}</p>}
@@ -438,11 +440,17 @@ export default function Books({ context, api, c, lang, accounts, view, title }) 
                       <Source {...{ api, ar, t }} path={root + '/' + e.number + '/source'} />
                     )}
                     <Lines items={e.lines.map((l) => ({ ...l, name: names[l.purpose] }))} t={t} />
-                    {view === 'match' && settlement && (
+                    {view === 'match' && settlement && e.resolvedLater && (
+                      <p className="text-sm text-slate-600">{ar ? 'كانت معلّقة في هذا التاريخ وتمت تسويتها أو عكسها لاحقاً.' : 'Outstanding on this date. Matched or reversed later.'}</p>
+                    )}
+                    {view === 'match' && settlement && !e.resolvedLater && (
                       <form
                         className="grid gap-3 sm:grid-cols-2"
                         onSubmit={(event) => submit(event, { action: 'match', number: e.number, fee: '0' })}
                       >
+                        <Field id={'settlement-day-' + e.number} name="day" type="date"
+                          label={ar ? 'تاريخ التسوية' : 'Settlement date'}
+                          min={e.day} max={data.today} defaultValue={data.today} required />
                         <Field
                           id={'bank-' + e.number}
                           name="reference"

@@ -36,6 +36,9 @@ export default function AuthV2() {
   const [form, setForm] = useState({ phone: '', email: '', pin: '', password: '', confirmPassword:'', name: '', businessName: '', code: '', currentPassword: '', businessId: '', role: 'CASHIER', inviteEmail: '' });
   const [qrCode,setQrCode]=useState('');
   const [secret, setSecret] = useState(''), [recovery, setRecovery] = useState([]);
+  useEffect(() => {
+    if (workspaceLogin) document.getElementById('v2-email')?.focus();
+  }, [workspaceLogin]);
   const statusRef = useRef(null);
   const call = useCallback(async (path, body, signal = AbortSignal.timeout(30000)) => {
     let response;

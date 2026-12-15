@@ -1,3 +1,4 @@
+import {withVarianceEntries} from './variance.js';
 import {postPayment} from '../books/post.js';
 import {queueClosingReports} from '../reports/delivery.js';
 import {randomUUID} from 'node:crypto';
@@ -76,7 +77,8 @@ export class FinanceService{
   const inflow = rows.reduce((sum,row)=>sum+scaled(row.inflow),0n),outflow = rows.reduce((sum,row)=>sum+scaled(row.outflow),0n);
   const sales = amounts.get('SALE') ?? 0n, refunds = amounts.get('CUSTOMER_REFUND') ?? 0n;
   const expenses = amounts.get('EXPENSE') ?? 0n, withdrawals = amounts.get('CASH_OUT') ?? 0n;
-  return {inflow,outflow,sales,refunds,expenses,withdrawals,currency:rows[0]?.currency};
+  const deposits=amounts.get('CASH_IN')??0n,supplierPayments=amounts.get('SUPPLIER_PAYMENT')??0n,supplierRefunds=amounts.get('SUPPLIER_REFUND')??0n;
+  return {inflow,outflow,sales,refunds,expenses,withdrawals,deposits,supplierPayments,supplierRefunds,currency:rows[0]?.currency};
  }
  async cash(ctx:AuthContext,bid:string,locationId:string,day:string){return this.auth.transaction(async tx=>{
   const a=await requireLocation(this.auth,tx,ctx,bid,locationId,'cash.close',false);
@@ -84,14 +86,25 @@ export class FinanceService{
   const {inflow,outflow,sales,refunds,expenses,withdrawals} = totals;
   const currency=closed?.currency??totals.currency??a.business.baseCurrency;
   if(totals.currency&&totals.currency!==currency)fail('CASH_MIXED_CURRENCY',422);
-  return {day,today:businessDay(new Date(),a.business.timezone),currency,currencyDigits:currencyDigits(currency),inflow:checked(inflow),outflow:checked(outflow),closed,
-    breakdown:{sales:fixed(sales),refunds:fixed(refunds),expenses:fixed(expenses),withdrawals:fixed(withdrawals),other:fixed(inflow-outflow-sales+refunds+expenses+withdrawals)}};
+  const previous=closed?null:await tx.cashClose.findFirst({where:{businessId:bid,locationId,day:{lt:day}},orderBy:{day:'desc'},select:{day:true,counted:true,currency:true}});
+  const start=businessDay(a.business.booksStartedAt,a.business.timezone);
+  const through=a.business.booksClosedThrough??'';
+  const [pending]=await tx.$queryRaw<{day:string}[]>`
+    SELECT c.day FROM cash_closes c WHERE c.business_id=${bid}::uuid AND c.location_id=${locationId}::uuid AND c.variance<>0
+    AND c.day>=${start} AND c.day>${through}
+    AND NOT EXISTS (SELECT 1 FROM journal_entries j WHERE j.business_id=c.business_id AND j.source='CASH_VARIANCE' AND j.source_id=c.id)
+    ORDER BY c.day LIMIT 1`;
+  const canSeeSupplier=a.permissions['catalogue.cost']&&a.permissions['purchasing.view'];
+  return {varianceLocked:day<start||day<=through,previous,pendingDay:pending?.day??null,canApproveVariance:a.membership.role==='OWNER'&&a.permissions['payments.manage'],day,today:businessDay(new Date(),a.business.timezone),currency,currencyDigits:currencyDigits(currency),inflow:checked(inflow),outflow:checked(outflow),closed:closed?(await withVarianceEntries(tx,bid,[closed]))[0]:null,
+    breakdown:{sales:fixed(sales),refunds:fixed(refunds),expenses:fixed(expenses),withdrawals:fixed(withdrawals),deposits:fixed(totals.deposits),
+      other:fixed(totals.deposits+totals.supplierRefunds-totals.supplierPayments),
+      ...(canSeeSupplier?{supplierPayments:fixed(totals.supplierPayments),supplierRefunds:fixed(totals.supplierRefunds)}:{restrictedNet:fixed(totals.supplierRefunds-totals.supplierPayments)})}};
  });}
  async cashHistory(ctx:AuthContext,bid:string,locationId:string,page:number){return this.auth.transaction(async tx=>{
   await requireLocation(this.auth,tx,ctx,bid,locationId,'cash.close',false);
   const where={businessId:bid,locationId};
   return {page,pageSize:25,total:await tx.cashClose.count({where}),
-    items:await tx.cashClose.findMany({where,skip:(page-1)*25,take:25,orderBy:{day:'desc'}})};
+    items:await withVarianceEntries(tx,bid,await tx.cashClose.findMany({where,skip:(page-1)*25,take:25,orderBy:{day:'desc'}}))};
  });}
  async close(ctx:AuthContext,bid:string,input:CloseInput){return this.auth.transaction(async tx=>{
   const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,'cash.close',false);
@@ -102,6 +115,7 @@ export class FinanceService{
   const totals=await this.cashTotals(tx,bid,input.locationId,input.day);
   const currency=totals.currency??a.business.baseCurrency;
   const digits=currencyDigits(currency),opening=exactMoney(input.opening,digits),counted=exactMoney(input.counted,digits),expected=opening+totals.inflow-totals.outflow,variance=counted-expected;
+  if(variance!==0n&&input.day<businessDay(a.business.booksStartedAt,a.business.timezone))fail('PERIOD_CLOSED');
   if(scaled(input.expected)!==expected)fail('CASH_TOTAL_CHANGED');if(variance!==0n&&input.reason.length<5)fail('VARIANCE_REASON_REQUIRED',422);if(expected>999999999999999999n||expected< -999999999999999999n||variance>999999999999999999n||variance< -999999999999999999n)fail('MONEY_OVERFLOW',422);
   await tx.business.update({where:{id:bid},data:{currencyLockedAt:a.business.currencyLockedAt??new Date()}});
   const entry=await tx.cashClose.create({data:{businessId:bid,locationId:input.locationId,day:input.day,opening:input.opening,counted:input.counted,inflow:checked(totals.inflow),outflow:checked(totals.outflow),expected:fixed(expected),variance:fixed(variance),reason:input.reason,currency,actorId:ctx.user.id,actorName:ctx.user.name}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'cash.closed',targetId:entry.id,changes:{day:input.day}}});await queueClosingReports(tx,entry);return entry;

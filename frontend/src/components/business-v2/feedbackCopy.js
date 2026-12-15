@@ -1,5 +1,8 @@
 export const feedbackCopy={
  en:{
+ PLAN_CAPACITY_EXCEEDED:'This plan cannot cover your current shops, warehouses, team or pending invitations. Review usage or choose a larger plan.',
+ PAYMENT_METHOD_MISMATCH:'The approved payment method does not match. Review the subscription request.',
+ PAYMENT_LIMIT_EXCEEDED:'This upgrade exceeds the payment limit. Contact support before sending payment.',
  CASH_MIXED_CURRENCY:'This drawer has more than one currency. Closing is blocked to avoid combining currencies. Review the day’s payments.',
  PERIOD_CLOSED:'The accounting period is closed. Ask the owner to reopen it before recording this transaction.',
  CASHIER_PRICES_LOCKED:'The owner has locked cashier prices. Review the basket at catalogue prices before collecting payment.',
@@ -34,6 +37,9 @@ export const feedbackCopy={
  reopen:'Reopen screen',support:'Contact support',
  },
  ar:{
+ PLAN_CAPACITY_EXCEEDED:'تتجاوز المتاجر أو المستودعات أو أعضاء الفريق أو الدعوات المعلّقة حدود الخطة. راجع الاستخدام أو اختر خطة أكبر.',
+ PAYMENT_METHOD_MISMATCH:'طريقة الدفع لا تطابق الطريقة المعتمدة. راجع طلب الاشتراك.',
+ PAYMENT_LIMIT_EXCEEDED:'تجاوزت قيمة الترقية حد الدفع. تواصل مع الدعم قبل إرسال المبلغ.',
  CASH_MIXED_CURRENCY:'توجد أكثر من عملة في الصندوق. تعذّر الإقفال لمنع جمع عملات مختلفة. راجع مدفوعات اليوم.',
  PERIOD_CLOSED:'الفترة المحاسبية مغلقة. اطلب من المالك إعادة فتحها قبل تسجيل العملية.',
  CASHIER_PRICES_LOCKED:'ثبّت المالك أسعار البيع للكاشير. راجع السلة بأسعار المنتجات المسجّلة قبل تحصيل الدفع.',

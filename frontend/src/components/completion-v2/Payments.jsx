@@ -33,7 +33,7 @@ const treasuryCopy = {
  en: { withdraw:'Record withdrawal', sales:'Cash sales', refunds:'Cash refunds', expenses:'Cash expenses', withdrawals:'Cash withdrawals', current:'Current balance', other:'Other net cash activity', history:'Closing history', noClosings:'No closings yet', withdrawalList:'Withdrawals', noWithdrawals:'No withdrawals yet', locationHint:'Choose a location to see its balance, closings, and withdrawals.' },
 };
 
-function CashHistory({api,c,text,location,root,money}) {
+function CashHistory({api,c,text,location,root,money,selectDay,busy}) {
  const [page,setPage] = useState(1);
  const {data,error,reload} = useResource(api,`${root}/cash/history?locationId=${location.id}&page=${page}`);
  return <section className={`${panelClass} min-w-0 space-y-4`}>
@@ -42,10 +42,11 @@ function CashHistory({api,c,text,location,root,money}) {
   {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
   {data?.total === 0 && <p className="text-sm text-slate-500">{text.noClosings}</p>}
   {data?.items.length > 0 && <>
-   <Table tools={false} headers={['cashDay','expected','counted','variance']} c={c}>
+   <Table tools={false} headers={['cashDay','expected','counted','variance','status']} c={c}>
     {data.items.map(row => <tr key={row.id}>
      <td className="whitespace-nowrap p-3"><bdi>{row.day}</bdi></td>
      {['expected','counted','variance'].map(key => <td key={key} className="whitespace-nowrap p-3"><bdi>{money(row[key],row.currency)}</bdi></td>)}
+     <td className="p-3">{row.varianceEntry ? c('posted')+' #'+row.varianceEntry : scale(row.variance)===0n ? c('match') : <button className={buttonClass} type="button" disabled={busy} onClick={()=>selectDay(row.day)}>{c('reviewVariance')}</button>}</td>
     </tr>)}
    </Table>
    {data.total > data.pageSize && <Pager {...{data,setPage,c}} />}
@@ -107,20 +108,39 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
   } catch(failure) { setError(failure.message); }
   finally {posting.current=false;setReview(null);reload();setBusy(false);}
  }
+ const [approval,setApproval]=useState(null),[approvalReason,setApprovalReason]=useState('');
+ const closed=data?.closed, previous=data?.previous;
+ function selectDay(next) {
+  if(!next||next===day||busy)return;
+  setDay(next);setOpening('0');setCounted('');setReason('');setError('');setApproval(null);
+ }
+ async function approve(){
+  if(posting.current||approvalReason.trim().length<5)return;
+  posting.current=true;setBusy(true);setError('');
+  try{
+   await api(root+'/cash/'+closed.id+'/variance',{method:'POST',body:{currency:closed.currency,variance:closed.variance,reason:approvalReason.trim(),confirm:true}});
+   setHistoryVersion(v=>v+1);
+  }catch(e){setError(e.message);}
+  finally{posting.current=false;setBusy(false);setApproval(null);reload();}
+ }
  const breakdown=data?.breakdown;
+ const other=breakdown?.deposits==null?breakdown?.other:breakdown?.restrictedNet;
  const expenseValue = value => value == null ? null : format(-scale(value));
  const cards=data ? [
   [c('opening'),data.closed?.opening??(openingValue===null?null:opening)],
   [text.sales,breakdown?.sales],[text.refunds,expenseValue(breakdown?.refunds)],
   [text.expenses,expenseValue(breakdown?.expenses)],[text.withdrawals,expenseValue(breakdown?.withdrawals)],
+  ...(breakdown?.deposits!=null ? [[words.deposits,breakdown.deposits]] : []),
+  ...(breakdown?.supplierPayments!=null ? [[words.supplierPayments,expenseValue(breakdown.supplierPayments)],[words.supplierRefunds,breakdown.supplierRefunds]] : []),
   [text.current,data.closed?.counted??expected],
  ] : [];
  return <>
   <div className="min-w-0 sm:w-64"><Field id="cash-day" type="date" label={c('cashDay')} disabled={busy} value={day} max={today} required onChange={event=>{
-   if(event.target.value){setDay(event.target.value);setOpening('0');setCounted('');setReason('');setError('');}
+   selectDay(event.target.value);
   }}/></div>
   <div className="col-span-full min-w-0 space-y-4">
   <Feedback c={c} error={error||loadError} retry={reload} />
+  {data?.pendingDay && data.pendingDay!==day && <button type="button" className={buttonClass} disabled={busy} onClick={()=>selectDay(data.pendingDay)}>{words.older} <bdi>{data.pendingDay}</bdi></button>}
   {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
   <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
   {data && <aside className={`${panelClass} min-w-0 space-y-4 lg:col-start-2 lg:row-start-1`}>
@@ -128,12 +148,12 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
    <p className="break-words text-3xl font-bold tabular-nums"><bdi>{data.closed ? money(data.closed.expected,data.closed.currency) : expected===null?'—':money(expected,data.currency)}</bdi></p>
    <Disclosure title={words.breakdown} className="!rounded-none !border-x-0 !border-b-0 [&>summary]:px-0">
    <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-    {cards.map(([label,value],index)=><div key={label} className={`min-w-0 rounded-xl border p-3 shadow-sm sm:p-4 ${index===5?'border-emerald-700 bg-emerald-700 text-white':'border-slate-200 bg-white text-slate-900'}`}>
-     <dt className={`text-sm ${index===5?'text-emerald-50':'text-slate-600'}`}>{label}</dt>
+    {cards.map(([label,value],index)=><div key={label} className={`min-w-0 rounded-xl border p-3 shadow-sm sm:p-4 ${index===cards.length-1?'border-emerald-700 bg-emerald-700 text-white':'border-slate-200 bg-white text-slate-900'}`}>
+     <dt className={`text-sm ${index===cards.length-1?'text-emerald-50':'text-slate-600'}`}>{label}</dt>
      <dd className="mt-2 break-words text-base font-bold sm:text-lg"><bdi>{value==null?'—':money(value,data.currency)}</bdi></dd>
     </div>)}
    </dl>
-   {breakdown?.other && scale(breakdown.other)!==0n && <p className="text-sm text-slate-600">{text.other} <bdi>{money(breakdown.other,data.currency)}</bdi></p>}
+   {other && scale(other)!==0n && <p className="text-sm text-slate-600">{text.other} <bdi>{money(other,data.currency)}</bdi></p>}
   </Disclosure></aside>}
   <div className="min-w-0 lg:col-start-1 lg:row-start-1">
    <section className={`${panelClass} min-w-0 space-y-4`}>
@@ -142,9 +162,29 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
     {data?.closed ? <div className="space-y-2 text-sm">
      <p className="font-semibold text-emerald-800">{c('cashClosed')}</p>
      {['expected','counted','variance'].map(key=><p key={key}>{c(key)} <bdi>{money(data.closed[key],data.closed.currency)}</bdi></p>)}
-     {data.closed.reason && <p>{data.closed.reason}</p>}
+     {closed.reason && <p className="break-words">{closed.reason}</p>}
+     {scale(closed.variance)!==0n && (closed.varianceEntry ?
+      <p role="status" className="font-medium text-emerald-800">{words.posted} <bdi>#{closed.varianceEntry}</bdi></p> :
+      <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-amber-900">
+       <p role="status">{words.pending}</p>
+       {data.varianceLocked ? <p>{words.locked}</p> : data.canApproveVariance ? <button type="button" id="variance-review" className={buttonClass} disabled={busy} onClick={e=>{setApprovalReason('');setApproval(e.currentTarget);}}>{words.reviewVariance}</button> : <p>{words.ownerOnly}</p>}
+      </div>)}
+     {approval && <Modal {...{c,lang,busy}} title={words.reviewVariance} description={words.approvalHint} returnFocus={approval} close={()=>setApproval(null)}>
+      <div className="space-y-4">
+       <p>{location.name} · <bdi>{closed.day}</bdi></p>
+       <p className="font-bold">{words.variance} <bdi>{money(closed.variance,closed.currency)}</bdi></p>
+       <p className="break-words">{closed.reason}</p>
+       <Field id="variance-approval-reason" label={words.approveReason} value={approvalReason} onChange={e=>setApprovalReason(e.target.value)} minLength={5} maxLength={500} required disabled={busy}/>
+       <button type="button" id="variance-post" className={primaryClass} disabled={busy||approvalReason.trim().length<5} onClick={approve}>{words.approve}</button>
+      </div>
+     </Modal>}
     </div> : data && <form className="space-y-4" onSubmit={event=>{event.preventDefault();if(!busy&&openingValue!==null&&openingValue>=0n&&countedValue!==null&&countedValue>=0n&&(!needsReason||reason.trim().length>=5))setReview(event.nativeEvent.submitter||event.currentTarget.querySelector('button[type=submit]'));}}>
      <fieldset disabled={busy} className="min-w-0 space-y-4">
+      {previous && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+       <p>{words.previous} <bdi>{previous.day}</bdi> · <bdi>{money(previous.counted,previous.currency)}</bdi></p>
+       {previous.currency===data.currency && <button type="button" className={buttonClass} onClick={()=>setOpening(String(previous.counted))}>{words.usePrevious}</button>}
+       {previous.currency===data.currency && openingValue!==null && openingValue!==scale(previous.counted) && <p className="text-amber-800">{words.openingMismatch}</p>}
+      </div>}
       <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
        <Field id="cash-opening" label={c('opening')} value={opening} onChange={event=>setOpening(event.target.value)} pattern={decimalPattern} inputMode="decimal" hint={words.openingHint} required />
        <Field id="cash-counted" placeholder="0.00" label={c('counted')} value={counted} onChange={event=>setCounted(event.target.value)} pattern={decimalPattern} inputMode="decimal" required />
@@ -157,7 +197,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
    </section>
   </div>
   </div>
-  <Disclosure title={words.history}><CashHistory key={historyVersion} {...{api,c,text,location,root,money}} /><WithdrawalHistory {...{api,c,text,location,root,money,timezone,lang,onDetails}} /></Disclosure>
+  <Disclosure title={words.history}><CashHistory key={historyVersion} {...{api,c,text,location,root,money,selectDay,busy}} /><WithdrawalHistory {...{api,c,text,location,root,money,timezone,lang,onDetails}} /></Disclosure>
   {review && <Modal {...{c,lang,busy}} title={c('closeCashDay')} description={c('cashCloseConfirm')} returnFocus={review} close={()=>setReview(null)}>
    <p><bdi>{day}</bdi> · {location.name}</p>
    <dl className="my-4 space-y-3">{[['expected',expected],['counted',counted],['variance',variance===null?null:format(variance)]].map(([label,value])=><div key={label} className="flex flex-wrap justify-between gap-2"><dt>{c(label)}</dt><dd className="font-semibold"><bdi>{value===null?'—':money(value,data.currency)}</bdi></dd></div>)}</dl>{reason&&<p className="mb-4 text-sm text-slate-600">{reason}</p>}

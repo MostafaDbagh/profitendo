@@ -622,3 +622,31 @@ it('rejects linked settlements in a different currency without consuming the bal
   expect(report.body.csv.split('\r\n').find((row:string)=>row.includes(sale.reference))).toContain(Number(sale.total).toFixed(2));
  }finally{await db.business.update({where:{id:business},data:{baseCurrency:'USD'}});}
 });
+
+it.each([['90','-10','10'],['110','10','-10']])('treasury: owner approves a counted %s difference exactly once',async(counted,variance,offset)=>{
+ const locationId=await treasuryLocation(),day=await treasuryDay();
+ expect((await pay('CASH_IN','100',{locationId,method:'CASH'})).status).toBe(201);
+ const close=await write('/cash',{locationId,day,opening:'0',counted,expected:'100',reason:'Drawer recount completed',confirm:true});
+ expect(close.status,close.text).toBe(200);
+ const cash=()=>get('/cash?locationId='+locationId+'&day='+day);
+ expect((await cash()).body).toMatchObject({pendingDay:day,closed:{varianceEntry:null},breakdown:{deposits:'100.0000',supplierPayments:'0.0000',supplierRefunds:'0.0000'}});
+ const path='/cash/'+close.body.id+'/variance',body={reason:'Reviewed cash records',currency:'USD',variance,confirm:true};
+ expect((await write(path,{...body,confirm:false})).status).toBe(422);
+ expect((await write(path,{...body,reason:'   '})).status).toBe(422);
+ expect((await write(path,{...body,variance:'1'})).status).toBe(409);
+ expect((await write(path,body,foreign,'post',other)).status).toBe(404);
+ expect((await write(path,body,cashier)).status).toBe(403);
+ const rows=await Promise.all([write(path,body),write(path,body)]);
+ expect(rows.map(r=>r.status).sort(),rows.map(r=>r.text).join()).toEqual([200,409]);
+ const journal=await db.journalEntry.findMany({where:{businessId:business,sourceId:close.body.id},include:{lines:true}});
+ expect(journal).toHaveLength(1);
+ expect(Object.fromEntries(journal[0]!.lines.map(line=>[line.purpose,line.amount.toString()]))).toEqual({cash:variance,cashvariance:offset});
+ expect((await cash()).body).toMatchObject({pendingDay:null,closed:{varianceEntry:journal[0]!.number}});
+ expect(await db.authAudit.count({where:{businessId:business,targetId:close.body.id,action:'cash.variance.approved'}})).toBe(1);
+ const profit=await get('/reports?view=profit&from='+day+'&to='+day+'&locationId='+locationId);
+ expect(profit.status,profit.text).toBe(200);
+ expect(profit.body.estimatedProfit).toBe(variance+'.0000');
+ const history=await get('/cash/history?locationId='+locationId);
+ expect(history.body.items[0].varianceEntry).toBe(journal[0]!.number);
+ expect((await get('/cash?locationId='+locationId+'&day=2099-01-01')).body.previous).toMatchObject({day,counted,currency:'USD'});
+});

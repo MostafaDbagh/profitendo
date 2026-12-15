@@ -1,7 +1,7 @@
 import { countryCurrencies } from './countries.js';
 import { customRole, customRoleCatalog, roleGrants } from './custom-roles.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { AuthService, AuthContext } from '../auth/service.js';
+import type { AuthService, AuthContext, Tx } from '../auth/service.js';
 import { billingState, planFeatures, requireMemberCapacity } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { ownerPinStatus, requireBusiness } from './access.js';
@@ -11,6 +11,19 @@ export type BusinessPatch = { actionLabels?: Partial<Record<'ar' | 'en', Record<
 export type MemberPatch = { revision: number; customRoleId?: string | null; role?: 'OPERATIONS_MANAGER' | 'WAREHOUSE_STAFF' | 'SHOP_MANAGER' | 'CASHIER' | 'VIEWER'; permissionOverrides?: Partial<Record<Permission, boolean>>; active?: boolean };
 const conflict = () => new ApiError(409, 'REVISION_CONFLICT', 'This record changed. Reload it before saving.');
 const missing = () => new ApiError(404, 'NOT_FOUND', 'Record not found');
+// Older accounts may have opening balances or drawer activity without a lock timestamp.
+async function currencyLocked(tx: Tx, business: {id:string;currencyLockedAt:Date|null;booksClosedThrough:string|null;fifoStartedAt:Date|null}) {
+  if (business.currencyLockedAt || business.booksClosedThrough || business.fifoStartedAt) return true;
+  const id = business.id;
+  const [row] = await tx.$queryRaw<{locked:boolean}[]>`
+    SELECT EXISTS (SELECT 1 FROM journal_entries WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT 1 FROM products WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT 1 FROM money_entries WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT 1 FROM sale_payments WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT 1 FROM cash_closes WHERE business_id=${id}::uuid) AS locked`;
+  return row!.locked;
+}
+
 export class BusinessService {
   constructor(readonly auth: AuthService) {}
   async list(ctx: AuthContext) {
@@ -30,7 +43,7 @@ export class BusinessService {
       const subscriptionAccess = { active: state.active, status: state.status, endsAt: state.subscription?.trialEndsAt ?? null, paid: !!state.paidUntil,
         features:planFeatures(plan?.tier,state.active),
         ...(access.membership.role==='OWNER'&&plan ? {plan:{name:plan.name,nameAr:plan.nameAr,tier:plan.tier,maxShops:plan.maxShops,maxMembers:plan.maxMembers,interval:plan.interval}}:{}) };
-      return { subscriptionAccess, ownerPin: ownerPinStatus(access), business: access.business, ownerAsCashier: access.membership.role === 'OWNER' && access.membership.ownerAsCashier, hiddenTabs: access.membership.hiddenTabs, tabOrder: access.membership.tabOrder, membershipId: access.membership.id, role: access.membership.role, permissions: access.permissions };
+      return { subscriptionAccess, ownerPin: ownerPinStatus(access), business: { ...access.business, ...(access.permissions['business.edit'] && {currencyLocked:await currencyLocked(tx,access.business)}) }, ownerAsCashier: access.membership.role === 'OWNER' && access.membership.ownerAsCashier, hiddenTabs: access.membership.hiddenTabs, tabOrder: access.membership.tabOrder, membershipId: access.membership.id, role: access.membership.role, permissions: access.permissions };
     });
   }
   async preferences(ctx: AuthContext, businessId: string, hiddenTabs: string[], tabOrder?: string[], ownerAsCashier?: boolean) {
@@ -55,6 +68,12 @@ export class BusinessService {
       if (countryCode === 'SY') data.salesTaxRate = '0';
       if (countryCode && ![countryCurrencies[countryCode], 'USD'].includes(patch.baseCurrency ?? business.baseCurrency)) {
         throw new ApiError(422, 'COUNTRY_CURRENCY_REQUIRED', 'Choose the local currency or USD');
+      }
+      if (patch.baseCurrency && patch.baseCurrency !== business.baseCurrency) {
+        await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
+        if (await currencyLocked(tx, business)) {
+          throw new ApiError(409,'CURRENCY_LOCKED','Currency is fixed after inventory or financial activity');
+        }
       }
       const updated = await tx.business.updateMany({ where: { id: businessId, revision }, data: { ...data, ...(business.initialSetupPending && patch.countryCode && { initialSetupPending: false }), revision: { increment: 1 } } });
       if (!updated.count) throw conflict();

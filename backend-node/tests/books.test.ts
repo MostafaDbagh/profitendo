@@ -203,6 +203,8 @@ it('limits reports to authorized businesses and plans and locks closed periods',
   expect(growth.body.metrics).toHaveProperty('profit');
   for (const key of ['expenses', 'cost', 'adjustments']) expect(growth.body.metrics).not.toHaveProperty(key);
   await db.billingPlan.update({ where: { id: planId }, data: { tier: 'PRO' } });
+  const earlier = new Date(Date.now() - 172800000).toISOString().slice(0,10);
+  await save('/books', { action: 'close', day: earlier, confirm: true });
   await save('/books', { action: 'close', day: yesterday, confirm: true });
   await expect(
     auth.transaction((tx) =>
@@ -222,6 +224,9 @@ it('limits reports to authorized businesses and plans and locks closed periods',
     ),
   ).rejects.toThrow('PERIOD_CLOSED');
   await save('/books', { action: 'reopen', day: yesterday, confirm: true, reason: 'Approved correction' });
+  expect((await read()).body.closedThrough).toBe(earlier);
+  await save('/books', { action: 'reopen', day: earlier, confirm: true, reason: 'Approved correction' });
+  expect((await read()).body.closedThrough).toBeNull();
 });
 
 it('matches a terminal deposit once and separates fees from cash and sales', async () => {
@@ -263,6 +268,7 @@ it('matches a terminal deposit once and separates fees from cash and sales', asy
     confirm: true,
   };
   expect((await write('/books', { ...match, amount: '21' })).status).toBe(422);
+  expect((await write('/books', {...match, day:yesterday})).status).toBe(422);
   await save('/books', match);
   expect((await write('/books', match)).status).toBe(409);
   const result = await read();
@@ -493,6 +499,9 @@ it('settles only the opening card line, preserves as-of history and rejects dupl
     expect((await postToShop(match)).status).toBe(409);
     const historical = (await read('?to=' + yesterday, shop.id)).body;
     expect(historical.entries[0].matches).toHaveLength(0);
+    const prior = (await read('?pending=1&to=' + yesterday, shop.id)).body;
+    expect(prior.total).toBe(1);
+    expect(prior.entries[0].resolvedLater).toBe(true);
     expect(historical.metrics.assets).toBe('1350.0000');
     expect((await read('', shop.id)).body.metrics.assets).toBe('1348.0000');
     expect((await read('?pending=1', shop.id)).body.total).toBe(0);
@@ -561,4 +570,37 @@ it('keeps unrelated supplier credits and payables on opposite sides of the balan
   const end = (await read()).body.metrics;
   expect(end.assets).toEqual(start.assets);
   expect(end.liabilities).toEqual(start.liabilities);
+});
+
+
+it('uses the effective bank day for the match and the fee journal', async () => {
+  const sourceId = randomUUID();
+  const postedAt = new Date(Date.now() - 86400000);
+  const card = await auth.transaction(tx => post(tx, {
+    businessId, sourceId, source: 'TEST', actorId: userId, currency: 'USD', postedAt, reference: 'Terminal',
+  }, { card: 150000n, cash: -150000n }));
+  const match = { action:'match', number:card!.number, fee:'1', amount:'14', reference:'Bank', confirm:true, day:yesterday };
+  await save('/books', match);
+  const stored = await db.bankMatch.findFirstOrThrow({where:{businessId,entryNumber:card!.number}});
+  expect(stored.day).toBe(yesterday);
+  const entry = await db.journalEntry.findFirstOrThrow({where:{businessId,source:'SETTLEMENT',sourceId:stored.id}});
+  expect(entry.day).toBe(yesterday);
+});
+
+it('blocks period close until the owner posts the pending drawer shortage', async () => {
+  const close = await save('/workflows/cash', {
+    locationId, day: yesterday, opening: '100', expected: '100', counted: '90',
+    reason: 'Ten missing after recount', confirm: true,
+  });
+  const command = { action: 'close', day: yesterday, confirm: true };
+  expect((await write('/books', command)).body.error.code).toBe('CASH_VARIANCE_PENDING');
+  const before = (await read('?to=' + yesterday)).body.metrics;
+  await save('/workflows/cash/' + close.id + '/variance', {
+    currency: 'USD', variance: '-10', reason: 'Reviewed shortage after recount', confirm: true,
+  });
+  await save('/books', command);
+  const after = (await read('?to=' + yesterday)).body.metrics;
+  expect(Number(after.profit)).toBe(Number(before.profit) - 10);
+  expect(Number(after.assets)).toBe(Number(before.assets) - 10);
+  expect(after.debit).toBe(after.credit);
 });

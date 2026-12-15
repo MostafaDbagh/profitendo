@@ -64,3 +64,8 @@ test('only a business administrator can save the cashier price setting',async()=
  await render('ar',{}, {'business.edit':false,'migration.manage':false});
  expect(host.querySelector('#cashier-price-changes')).toBeNull();
 });
+test('settings preserve prices by locking currency after financial activity',async()=>{
+ await render('en',{context:{business:{...business,currencyLockedAt:'2026-12-15'},permissions:{'business.edit':true}}});
+ expect(host.querySelector('#business-currency').disabled).toBe(true);
+ expect(host.textContent).toContain('CURRENCY_LOCKED');
+});

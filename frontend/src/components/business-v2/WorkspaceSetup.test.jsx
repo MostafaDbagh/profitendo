@@ -1,3 +1,4 @@
+import SetupProgressCard from './SetupProgressCard';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import GettingStarted from './GettingStarted';
@@ -18,3 +19,10 @@ test('only completed sales finish the last step and stock guidance remains befor
 test('failed progress checks show retry without pretending setup is complete',async()=>{api.mockRejectedValueOnce(Error('NETWORK_ERROR'));await render();expect(host.querySelector('[role="alert"]')).not.toBeNull();expect(host.textContent).not.toContain('You’ve made your first sale');await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Try again').click());expect(host.querySelector('[role="alert"]')).toBeNull();});
 function Harness({ctx,tabs}){const steps=useWorkspaceSetup(ctx,api,tabs);return <p>{steps.length}</p>;}
 test('staff and hidden sections do not trigger unauthorized progress requests',async()=>{await act(async()=>root.render(<Harness ctx={{...context,role:'CASHIER'}} tabs={visibleTabs}/>));expect(api).not.toHaveBeenCalled();expect(host.textContent).toBe('0');await act(async()=>root.render(<Harness ctx={context} tabs={[]}/>));expect(api).not.toHaveBeenCalled();});
+test('dashboard opens the next incomplete setup action directly', async()=>{
+ api.mockImplementation(async path=>({total:path.includes('/locations?')?1:0,items:[]}));
+ await act(async()=>root.render(<LanguageProvider><SetupProgressCard {...{api,context,visibleTabs}} lang="en" onSection={navigate}/></LanguageProvider>));
+ expect(host.querySelector('[role=progressbar]').getAttribute('aria-valuenow')).toBe('1');
+ act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent.includes('Add your first product')).click());
+ expect(navigate).toHaveBeenCalledWith('catalogue','setup');
+});

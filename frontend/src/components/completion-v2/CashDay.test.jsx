@@ -19,3 +19,33 @@ test('review is read-only, includes currency and blocks repeated confirmation wr
 test('failed or stale close preserves counted cash and requires a fresh review',async()=>{await render();fill('cash-opening','10');fill('cash-counted','90');await review();api.mockImplementation(async(path,options)=>{if(options?.method==='POST')throw Error('CASH_TOTAL_CHANGED');return path.includes('/cash?')?{...totals,inflow:'105.0000'}:{items:[],total:0,page:1,pageSize:25};});await act(async()=>host.querySelector('[role=dialog] button').click());expect(host.querySelector('[role=dialog]')).toBeNull();expect(host.querySelector('#cash-counted').value).toBe('90');expect(host.querySelector('#cash-opening').value).toBe('10');expect(host.textContent).toContain(cashClosingCopy.en.short);expect(host.querySelector('#cash-reason').required).toBe(true);});
 test('closed day displays saved amounts without another closing form',async()=>{totals.closed={opening:'10',counted:'90',expected:'90',variance:'0',currency:'USD'};await render();expect(host.querySelector('#cash-counted')).toBeNull();expect(host.textContent).toContain(cashClosingCopy.en.cashClosed);expect(writes()).toHaveLength(0);});
 test('negative and malformed counts cannot open review; changing day clears count',async()=>{await render();for(const value of ['-1','bad','']){fill('cash-counted',value);await review();expect(host.querySelector('[role=dialog]')).toBeNull();}fill('cash-counted','80');await act(async()=>fill('cash-day','2026-01-01'));expect(host.querySelector('#cash-counted')?.value||'').toBe('');});
+test('previous count is opt-in and reconciles the expected total, with separate cash activity rows',async()=>{
+ totals.previous={day:'2026-01-01',currency:'USD',counted:'40'};
+ totals.breakdown={sales:'0',refunds:'0',expenses:'0',withdrawals:'0',deposits:'100',supplierRefunds:'0',supplierPayments:'20',other:'80'};
+ await render();
+ expect(host.querySelector('#cash-opening').value).toBe('0');
+ expect(host.textContent).toContain(cashClosingCopy.en.supplierPayments);
+ expect(host.textContent).toContain(cashClosingCopy.en.deposits);
+ expect(host.textContent).not.toContain('Other net cash activity');
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===cashClosingCopy.en.usePrevious).click());
+ expect(host.querySelector('#cash-opening').value).toBe('40');
+ expect(host.querySelector('aside').textContent).toContain('$120.00');
+});
+test('only authorized reviewers may confirm and post an outstanding variance once',async()=>{
+ totals.closed={id:'close1',day:'2026-01-01',opening:'0',counted:'70',expected:'80',variance:'-10',currency:'USD'};
+ totals.canApproveVariance=true;
+ await render();
+ await act(async()=>host.querySelector('#variance-review').click());
+ expect(host.querySelector('#variance-post').disabled).toBe(true);
+ fill('variance-approval-reason','Verified shortage');
+ expect(writes()).toHaveLength(0);
+ await act(async()=>{const button=host.querySelector('#variance-post');button.click();button.click();});
+ expect(writes()).toEqual([['/businesses/b/workflows/cash/close1/variance',{method:'POST',body:{variance:'-10',currency:'USD',reason:'Verified shortage',confirm:true}}]]);
+});
+test('unresolved cash is visible to closers without approval privileges',async()=>{
+ totals.closed={opening:'0',counted:'70',expected:'80',variance:'-10',currency:'USD'};
+ totals.canApproveVariance=false;
+ await render('ar');
+ expect(host.textContent).toContain(cashClosingCopy.ar.ownerOnly);
+ expect(host.querySelector('#variance-review')).toBeNull();
+});

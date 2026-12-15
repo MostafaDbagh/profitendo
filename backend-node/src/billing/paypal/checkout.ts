@@ -1,3 +1,4 @@
+import {lockCapacity,requirePlanCapacity} from '../entitlements.js';
 import { requirePaidApproval } from '../approvals.js';
 import { randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService } from '../../auth/service.js';
@@ -17,6 +18,8 @@ export class CheckoutService {
       if(await tx.manualSubscriptionPayment.findFirst({where:{businessId,supersededAt:null,endsAt:{gt:new Date()}}}))throw new ApiError(409,'CHECKOUT_EXISTS','A manually activated paid period is already running');
       const plan = await tx.billingPlan.findUnique({where:{id:planId}});
       if (!plan?.priceMinor) throw new ApiError(409,'PLAN_UNAVAILABLE','A priced plan is required');
+      await lockCapacity(tx,businessId);
+      await requirePlanCapacity(tx,businessId,plan);
       return plan;
     });
     assertPlanTerms(await this.provider.getPlan(providerPlanId),local);
@@ -43,6 +46,8 @@ export class CheckoutService {
     const claimed = await this.auth.transaction(async tx => {
       await requireBusiness(this.auth,tx,ctx,businessId,'billing.manage');
       await requirePaidApproval(tx,businessId,planId);
+      await lockCapacity(tx,businessId);
+      await requirePlanCapacity(tx,businessId,local);
       const row = await tx.billingCheckout.findUniqueOrThrow({where:{id:intent.id}});
       if (row.providerSubscriptionId) throw new ApiError(409,'CHECKOUT_BUSY','Retry checkout status');
       // PayPal retains subscription creation request IDs for 72h. Leave margin;

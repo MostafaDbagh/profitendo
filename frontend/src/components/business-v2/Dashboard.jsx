@@ -107,7 +107,7 @@ function Summary({context, api, c, lang, pinLocked}) {
 export default function Dashboard({context,api,c,lang,onSection,visibleTabs,pinLocked}){
  return <PageLayout title={c('dashboard')} data-testid="business-dashboard"
   accessory={<bdi className="break-words rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800">{context.business.name}</bdi>}>
-  <DashboardActions permissions={context.permissions} {...{lang,onSection,visibleTabs}}/><SetupProgressCard {...{context,api,lang,onSection,visibleTabs}}/>{context.permissions['reports.view']?<><Summary key={String(pinLocked)} {...{context,api,c,lang,pinLocked}}/><MoneyNext {...{context,lang,onSection,visibleTabs}}/></>:context.permissions['sales.view']&&<MySalesDay {...{context,api,c,lang,onSection,visibleTabs}}/>}
+  <SetupProgressCard {...{context,api,lang,onSection,visibleTabs}}/><DashboardActions permissions={context.permissions} {...{lang,onSection,visibleTabs}}/>{context.permissions['reports.view']?<><Summary key={String(pinLocked)} {...{context,api,c,lang,pinLocked}}/><MoneyNext {...{context,lang,onSection,visibleTabs}}/></>:context.permissions['sales.view']&&<MySalesDay {...{context,api,c,lang,onSection,visibleTabs}}/>}
  {context.role==='OWNER'&&context.permissions['billing.manage']&&<OwnerPlans {...{context,api,lang,onSection}}/>}</PageLayout>;
 }
 

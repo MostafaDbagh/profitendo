@@ -143,9 +143,20 @@ export class TransferService{
     const sourceCosts=await originalLayers(tx,businessId,'TRANSFER_OUT',line.id);
     const offset=scaled(line.received.toFixed(4))+scaled(line.returned.toFixed(4))+scaled(line.lost.toFixed(4));
     const layers=sourceCosts?sliceCosts(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
-    const costAmount=sourceCosts?sliceCostAmount(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
+    let costAmount=sourceCosts?sliceCostAmount(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
     const unitCost=input.kind==='LOSS'?(await tx.product.findFirstOrThrow({where:{businessId,id:line.productId}})).purchasePrice:null;
-    if(input.kind==='LOSS')loss+=scaled(costAmount??lineGross(entry.quantity,unitCost!.toFixed(4),currencyDigits(access.business.baseCurrency)));
+    if(unitCost && costAmount===undefined){
+     // Each catalogue price has its own rounding remainder. Receipts and
+     // returned units never consume the loss allocation.
+     const prior=await tx.transferEventLine.aggregate({
+      where:{businessId,transferId:id,transferLineId:line.id,unitCost,event:{kind:'LOSS'}},
+      _sum:{quantity:true},
+     });
+     const before=scaled(prior._sum.quantity?.toFixed(4)??'0');
+     const value=(qty:bigint)=>scaled(lineGross(fixed(qty),unitCost.toFixed(4),currencyDigits(access.business.baseCurrency)));
+     costAmount=fixed(value(before+scaled(entry.quantity))-value(before));
+    }
+    if(input.kind==='LOSS')loss+=scaled(costAmount!);
     await tx.transferEventLine.create({data:{id:eventLineId,businessId,transferId:id,eventId,transferLineId:line.id,quantity:entry.quantity,unitCost,costAmount}});
     if(input.kind!=='LOSS')await postStock(tx,{businessId,locationId:affected,productId:line.productId,delta:entry.quantity,layers,type:input.kind==='RECEIVE'?'TRANSFER_IN':'TRANSFER_RETURN',sourceId:id,sourceLineId:eventLineId,reference:doc.reference,actorId:ctx.user.id,notes:input.reason});
     await tx.transferLine.update({where:{id:line.id},data:{[input.kind==='RECEIVE'?'received':input.kind==='RETURN'?'returned':'lost']:{increment:entry.quantity}}});

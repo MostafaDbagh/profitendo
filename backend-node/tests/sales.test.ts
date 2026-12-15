@@ -1,3 +1,4 @@
+import { summaryTotals } from '../src/reports/service.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, it, expect, vi } from 'vitest';
 import request from 'supertest';
@@ -156,12 +157,18 @@ it('keeps the negotiated base-unit price through repricing, pack checkout and re
  expect(edited.status,edited.text).toBe(200);
  expect(edited.body).toMatchObject({subtotal:'61.5',discount:'6.15',total:'55.35'});
  expect(edited.body.lines[0]).toMatchObject({catalogueUnitPrice:'13',unitPrice:'10.25',baseQuantity:'6'});
+ const report=()=>auth.transaction(tx=>summaryTotals(tx,business,{gte:new Date(0),lt:new Date(Date.now()+60000)},{locationId:source},2));
+ const before=await report();
  const payment=checkoutBody(edited.body);
  for(let attempt=0;attempt<2;attempt++) {
   const paid=await checkout(edited.body,payment);
   expect(paid.status,paid.text).toBe(200);
   expect(paid.body.payment.amount).toBe('55.35');
  }
+ const after=await report();
+ expect(Number(after.saleSubtotal)-Number(before.saleSubtotal)).toBeCloseTo(78);
+ expect(Number(after.salesDiscounts)-Number(before.salesDiscounts)).toBeCloseTo(22.65);
+ expect(Number(after.negotiatedDiscounts)-Number(before.negotiatedDiscounts)).toBeCloseTo(16.50);
  expect(await stock(source,productId)).toBe('14.0000');
  expect((await db.product.findUniqueOrThrow({where:{id:productId}})).sellingPrice.toString()).toBe('13');
  expect((await get('/'+sale.id)).body.lines[0].unitPrice).toBe('10.25');
@@ -450,11 +457,11 @@ it('enforces country currencies and Syria zero tax on the server',async()=>{
   expect(Number((await draft()).tax)).toBe(0);
   expect((await configure({salesTaxRate:'20'})).body.salesTaxRate).toBe('0');
   expect((await configure({countryCode:'ZZ'})).status).toBe(422);
-  expect((await configure({baseCurrency:'SYP'})).status).toBe(200);
+  expect((await configure({baseCurrency:'SYP'})).body.error.code).toBe('CURRENCY_LOCKED');
   expect((await configure({baseCurrency:'AED'})).body.error.code).toBe('COUNTRY_CURRENCY_REQUIRED');
   await configure({baseCurrency:'USD'});
   await db.business.update({where:{id:business},data:{currencyLockedAt:new Date()}});
-  expect((await configure({baseCurrency:'SYP'})).status).toBe(200);
+  expect((await configure({baseCurrency:'SYP'})).body.error.code).toBe('CURRENCY_LOCKED');
   for(const countryCode of ['AE','SA','QA','OM','JO','LB'])expect((await configure({countryCode,baseCurrency:'USD'})).status).toBe(200);
  } finally {await configure({countryCode:null,salesTaxRate:'0'});}
 });
