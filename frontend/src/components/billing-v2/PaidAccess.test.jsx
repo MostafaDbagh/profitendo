@@ -51,18 +51,27 @@ it('hides unconfigured methods and selects the first available one',async()=>{
   expect(host.textContent).toContain('Bank 02');
 });
 
-it.each(['ar','en'])('previews all four methods before setup without accepting payment in %s',async lang=>{
+it.each(['ar','en'])('shows confirmation for every method and only submits configured PayPal before setup in %s',async lang=>{
   const labels={SHAM_CASH:'API wallet',BANK_TRANSFER:'API bank',CASH:'API office',PAYPAL:'owner@example.test'};
   const api=await render(lang,{revision:0,SHAM_CASH:'',BANK_TRANSFER:'',CASH:'',PAYPAL:labels.PAYPAL},null,{[lang]:labels});
-  expect(host.textContent).toContain(lang==='ar'?'بيانات تجريبية':'Sample details');
+  const confirm=Array.from(host.querySelectorAll('button')).find(button=>button.textContent===(lang==='ar'?'تأكيد الاشتراك':'Confirm subscription'));
+  expect(host.querySelector('input:checked').value).toBe('PAYPAL');
+  expect(confirm.disabled).toBe(false);
   const radios=host.querySelectorAll('input[type=radio]');
   expect(radios).toHaveLength(4);
   for(const radio of radios){
     act(()=>radio.click());
     expect(host.querySelector('[aria-live=polite]').textContent).toContain(labels[radio.value]);
+    expect(confirm.disabled).toBe(radio.value!=='PAYPAL');
+    if(confirm.disabled){
+      expect(host.textContent).toContain(lang==='ar'?'بيانات تجريبية':'Sample details');
+      act(()=>confirm.click());
+    }
   }
-  expect(host.textContent).not.toContain(lang==='ar'?'تأكيد الاشتراك':'Confirm subscription');
   expect(api.mock.calls.some(([,opts])=>['POST','PATCH'].includes(opts?.method))).toBe(false);
+  await act(async()=>confirm.click());
+  expect(api).toHaveBeenCalledWith('/billing/businesses/shop/approvals',{method:'POST',
+    body:{planId:'plan',planRevision:2,method:'PAYPAL',detailsRevision:0}});
 });
 
 it('respects an explicit decision to disable all methods',async()=>{

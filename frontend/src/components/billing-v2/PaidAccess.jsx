@@ -91,7 +91,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const availability = state.data?.availability;
   const paymentOptionsId = useId();
   const [methodsExpanded, setMethodsExpanded] = useState(true);
-  const [draftMethod, setDraftMethod] = useState('SHAM_CASH');
+  const [draftMethod, setDraftMethod] = useState(null);
   const selectedPlan = selection?.businessId===businessId && cards.find(({plan})=>
     plan.id===selection.id && plan.revision===selection.revision &&
     plan.upgrade?.paymentId===selection.paymentId && plan.upgrade?.amountMinor===selection.amountMinor)?.plan;
@@ -112,13 +112,15 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const preview = !pending && paidPlans.length > 0 && requests.data?.paymentPreview?.[lang];
   const details = preview || configured;
   const availableMethods = paymentMethods.filter(([key]) => details?.[key]);
-  const method = pending ? pending.paymentMethod : details?.[draftMethod] ? draftMethod : availableMethods[0]?.[0];
+  const defaultMethod = availableMethods.find(([key]) => configured?.[key])?.[0] || availableMethods[0]?.[0];
+  const method = pending ? pending.paymentMethod : details?.[draftMethod] ? draftMethod : defaultMethod;
+  const sampleOnly = preview && !configured?.[method];
   const instructions = pending?.instructions || details?.[method];
   const detailsRevision = configured?.revision;
   const hold = state.data?.accessStatus;
   function refresh() { if (!billing) requests.reload(); state.reload(); }
   async function saveRequest(plan, chosenMethod=method) {
-    if (preview || saving.current || busy || !chosenMethod) return;
+    if (saving.current || busy || !configured?.[chosenMethod]) return;
     saving.current = true;
     setBusy(true);
     setFailure('');
@@ -130,7 +132,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
           ...(plan?.upgrade && {expectedPaymentId:plan.upgrade.paymentId,expectedAmountMinor:plan.upgrade.amountMinor})}});
         setPage(1);
         setSelection(null);
-        setDraftMethod('SHAM_CASH');
+        setDraftMethod(null);
         setMethodsExpanded(true);
       }
       requests.reload();
@@ -216,10 +218,11 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
       {!hold?.subscriptionBlocked && !availableMethods.length && !pending?.instructions &&
         <p role="status" className="text-sm text-slate-600">{c('PAYMENT_METHOD_UNAVAILABLE')}</p>}
       {!expiredUpgrade && (pending?.kind || selectedPlan) && !hold?.subscriptionBlocked && (availableMethods.length>0 || pending?.instructions) && <div className="space-y-3">
+        {sampleOnly && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900">
+            {lang==='ar' ? 'بيانات تجريبية فقط. لا ترسل أي مبلغ. اختر PayPal لتأكيد الاشتراك.' : 'Sample details only. Do not send money. Select PayPal to confirm your subscription.'}
+        </p>}
         <div id={paymentOptionsId} hidden={!pending && !methodsExpanded} className="space-y-3">
-          {preview ? <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900">
-            {lang==='ar' ? 'بيانات تجريبية فقط. اختر طريقة لمعاينتها ولا ترسل أي مبلغ.' : 'Sample details only. Select a method to preview it. Do not send money.'}
-          </p> : <p className="text-sm text-slate-600">{c('manualHint')}</p>}
+          {!sampleOnly && <p className="text-sm text-slate-600">{c('manualHint')}</p>}
           <fieldset disabled={busy} className="min-w-0 max-w-4xl">
             <legend className="sr-only">{c('paymentMethod')}</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -239,12 +242,12 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
           <div aria-live="polite" className="max-w-4xl rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
             {instructions ? <>
               <p className="font-semibold text-slate-900">{c('paymentInstructions')} · {c(method)}</p>
-              <p dir="auto" className="mt-2 select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700">{instructions}</p>
+              <p className="mt-2 select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700"><bdi>{instructions}</bdi></p>
             </> : <p>{c('PAYMENT_METHOD_UNAVAILABLE')}</p>}
           </div>
         </div>
-        {!preview && !pending && selectedPlan && <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={primaryClass} disabled={busy} onClick={()=>saveRequest(selectedPlan)}>
+        {!pending && selectedPlan && <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={primaryClass} disabled={busy || !!sampleOnly} onClick={()=>saveRequest(selectedPlan)}>
             <Check size={16} aria-hidden="true"/>{upgrade ? (lang==='ar'?'طلب الترقية':'Request upgrade') : (lang==='ar'?'تأكيد الاشتراك':'Confirm subscription')}
           </button>
           <button type="button" className={`${buttonClass} !bg-white !text-slate-700 hover:!bg-slate-50`}

@@ -17,7 +17,7 @@ export const manualMethod = z.enum(['SHAM_CASH', 'BANK_TRANSFER', 'CASH', 'PAYPA
 export async function readPaymentDetails(tx: Tx): Promise<Details> {
   const row = await tx.systemMetadata.findUnique({where:{key:paymentDetailsKey}});
   return row ? paymentDetailsSchema.parse(JSON.parse(row.value))
-    // First-run preview for authenticated owners and the Super Admin editor.
+    // Only PayPal accepts manual requests before the first Super Admin save.
     : {revision:0, SHAM_CASH:'', BANK_TRANSFER:'', CASH:'', PAYPAL:'mostafadbagh52@gmail.com'};
 }
 
@@ -42,7 +42,7 @@ export async function readPaymentSetup(tx: Tx) {
 
 export async function requirePaymentMethod(tx: Tx, method: z.infer<typeof manualMethod>, revision?: number) {
   const details = await readPaymentDetails(tx);
-  if (details.revision === 0 || !details[method]) throw new ApiError(409, 'PAYMENT_METHOD_UNAVAILABLE', 'Choose an available payment method');
+  if (!details[method]) throw new ApiError(409, 'PAYMENT_METHOD_UNAVAILABLE', 'Choose an available payment method');
   if (revision !== undefined && details.revision !== revision)
     throw new ApiError(409, 'REVISION_CONFLICT', 'Payment details changed. Review them again.');
 }

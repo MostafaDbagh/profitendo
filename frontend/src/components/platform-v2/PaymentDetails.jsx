@@ -50,7 +50,7 @@ export default function PaymentDetails({ details, preview, api, c, lang, reload 
         : 'Business owners see these details when they select a method. Instructions for a specific request take priority. Leave a field blank to disable that method. Never enter passwords or secret codes.'}>
       <form onSubmit={save} className="space-y-4">
         {preview && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-          {ar ? 'تظهر أمثلة تجريبية حتى أول حفظ. أدخل بيانات الدفع الحقيقية للطرق التي تريد تفعيلها. لن تُحفظ الأمثلة.' : 'Customers see examples until your first save. Enter real details for each method you want to enable. Examples will not be saved.'}
+          {ar ? 'طلبات PayPal متاحة الآن. بقية الطرق تجريبية حتى أول حفظ. اترك الحقل فارغًا لتعطيل الطريقة.' : 'PayPal requests are enabled. Other methods show examples until your first save. Leave a field blank to disable that method.'}
         </p>}
         <fieldset disabled={busy || error==='REVISION_CONFLICT'} className="min-w-0 space-y-3">
           {Object.entries(examples).map(([key, example]) => <div key={key}>
