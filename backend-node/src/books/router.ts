@@ -155,7 +155,8 @@ export function booksRouter(auth: AuthService) {
             inventory.balance !== '0.0000' &&
             result.to === today &&
             !q.locationId &&
-            !(await tx.stockBalance.findFirst({ where: { businessId, onHand: { gt: 0 } }, select: { id: true } })));
+            !(await tx.stockBalance.findFirst({ where: { businessId, onHand: { gt: 0 } }, select: { id: true } })) &&
+            !(await tx.stockTransfer.findFirst({ where: { businessId, status: { in: ['IN_TRANSIT','PARTIAL'] } }, select: { id: true } })));
         return {
           ...result,
           stockReview: !!stockReview,

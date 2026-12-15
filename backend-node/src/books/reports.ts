@@ -85,7 +85,7 @@ export function summarize(rows: Row[], supplierDebits?: bigint) {
   // Negative inventory indicates a valuation discrepancy, never a creditor.
   let assets = advances + (totals.inventory ?? 0n),
     liabilities = advances - supplier;
-  for (const key of ['cash', 'bank', 'card', 'customers', 'refund', 'tax']) {
+  for (const key of ['cash', 'bank', 'card', 'customers', 'refund', 'tax', 'interbranch']) {
     const balance = totals[key] ?? 0n;
     if (balance > 0n) assets += balance;
     else liabilities -= balance;

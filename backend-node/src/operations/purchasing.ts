@@ -8,7 +8,7 @@ import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { convertPack } from '../catalogue/packs.js';
 import type { DocumentInput, DocumentPatch, InventoryDocumentInput } from './contracts.js';
-import {lineGross,currencyDigits} from '../sales/money.js';
+import {checked,currencyDigits,roundedLineValue} from '../sales/money.js';
 import { fixed, scaled } from './decimal.js';
 import { postReceiptStock } from './inventory.js';
 const details={lines:true,plannedItems:{orderBy:{position:'asc' as const}}} as const;
@@ -18,10 +18,20 @@ type PlanPatch=Extract<DocumentPatch,{plannedItems:unknown}>;
 type BusinessAccess=Awaited<ReturnType<typeof requireBusiness>>;
 const conflict=()=>new ApiError(409,'REVISION_CONFLICT','Reload before saving');
 const stateError=()=>new ApiError(409,'DOCUMENT_STATE','This action is not available for the current document status');
+// Keep the exact extensions for export. Amounts payable are rounded once
+// per line, with the same precision as receipt posting and settlement.
+function invoiceTotal(doc:Doc, posting=false){
+ const digits=currencyDigits(doc.currency);
+ return doc.lines.reduce((sum,l)=>{
+   const value=roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits);
+   if(posting)checked(value);
+   return sum+value;
+ },0n);
+}
 const present=(doc:Doc,cost:boolean)=>({
  ...doc,requestHash:undefined,clientKey:undefined,
  documentDate:doc.documentDate.toISOString().slice(0,10),
- ...(cost&&doc.locationId?{totalValue:fixed(doc.lines.reduce((sum,l)=>sum+scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4)),0n),8)}:{}),
+ ...(cost&&doc.locationId?{invoiceTotal:fixed(invoiceTotal(doc)),totalValue:fixed(doc.lines.reduce((sum,l)=>sum+scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4)),0n),8)}:{}),
  plannedItems:doc.plannedItems.map(item=>({...item,quantity:item.quantity.toFixed(4),receivedQuantity:item.receivedQuantity.toFixed(4)})),
  lines:doc.lines.map(({unitCost,...l})=>({...l,factor:l.factor.toFixed(4),quantity:l.quantity.toFixed(4),baseQuantity:l.baseQuantity.toFixed(4),receivedQuantity:l.receivedQuantity.toFixed(4),...(cost?{unitCost:unitCost.toFixed(4),lineTotal:fixed(scaled(l.baseQuantity.toFixed(4))*scaled(unitCost.toFixed(4)),8)}:{})}))
 });
@@ -52,18 +62,23 @@ export class PurchasingService{
    const result={page:query.page,pageSize:25,total:await tx.purchaseDocument.count({where}),items};
    if(!query.includeValues||!access.permissions['catalogue.cost'])return result;
 
-   const lineValue=Prisma.sql`SUM(line.base_quantity * line.unit_cost)::text`;
+   const currencies=await tx.purchaseDocument.groupBy({by:['currency'],where});
+   const digits=currencies.length?Prisma.sql`CASE doc.currency ${Prisma.join(currencies.map(row=>
+     Prisma.sql`WHEN ${row.currency} THEN ${currencyDigits(row.currency)}::int`),' ')} END`:Prisma.sql`2`;
+   const sums=Prisma.sql`SUM(line.base_quantity * line.unit_cost)::text AS value,
+     SUM(ROUND(line.base_quantity * line.unit_cost,${digits}))::numeric(38,4)::text AS invoice`;
    const ids=items.filter(row=>row.locationId).map(row=>row.id);
-   const values=ids.length?await tx.$queryRaw<{id:string;value:string}[]>`
-     SELECT line.document_id AS id, ${lineValue} AS value
+   const values=ids.length?await tx.$queryRaw<{id:string;value:string;invoice:string}[]>`
+     SELECT line.document_id AS id, ${sums}
      FROM purchase_lines line
+     JOIN purchase_documents doc ON doc.business_id=line.business_id AND doc.id=line.document_id
      WHERE line.business_id=${businessId}::uuid AND line.document_id=ANY(${ids}::uuid[])
      GROUP BY line.document_id`:[];
-   const valueById=new Map(values.map(row=>[row.id,row.value]));
+   const valueById=new Map(values.map(row=>[row.id,row]));
 
    const includesCompletedReceipts=query.kind!=='ORDER'&&(!query.status||query.status==='COMPLETED');
-   const purchaseTotals=includesCompletedReceipts?await tx.$queryRaw<{currency:string;value:string}[]>`
-     SELECT doc.currency, ${lineValue} AS value
+   const purchaseTotals=includesCompletedReceipts?await tx.$queryRaw<{currency:string;value:string;invoice:string}[]>`
+     SELECT doc.currency, ${sums}
      FROM purchase_documents doc
      JOIN purchase_lines line ON line.business_id=doc.business_id AND line.document_id=doc.id
      WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
@@ -74,8 +89,9 @@ export class PurchasingService{
            AND a.location_id=doc.location_id AND a.membership_id=${access.membership.id}::uuid)`}
      GROUP BY doc.currency ORDER BY doc.currency`:[];
    return {...result,
-     items:items.map(row=>row.locationId?{...row,totalValue:valueById.get(row.id)??'0.00000000'}:row),
-     purchaseTotals:purchaseTotals.length?purchaseTotals:[{currency:access.business.baseCurrency,value:'0.00000000'}],
+     items:items.map(row=>row.locationId?{...row,totalValue:valueById.get(row.id)?.value??'0.00000000',invoiceTotal:valueById.get(row.id)?.invoice??'0.0000'}:row),
+     invoiceTotals:purchaseTotals.length?purchaseTotals.map(({currency,invoice})=>({currency,value:invoice})):[{currency:access.business.baseCurrency,value:'0.0000'}],
+     purchaseTotals:purchaseTotals.length?purchaseTotals.map(({currency,value})=>({currency,value})):[{currency:access.business.baseCurrency,value:'0.00000000'}],
    };
   });
  }
@@ -238,7 +254,7 @@ export class PurchasingService{
    // Durable confirm replay is authorized but independent of current trial/status revision.
    if(['confirm','receive'].includes(input.action)&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED')return present(doc,access.permissions['catalogue.cost']);
    if(doc.revision!==input.revision)throw conflict();
-   let status:string;
+   let status:string,inventory=0n;
    if(input.action==='cancel'){
     if(!access.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete'])throw new ApiError(403,'FORBIDDEN','Cancellation permission required');
     if(!['DRAFT','PENDING','OPEN','PARTIAL'].includes(doc.status))throw stateError();
@@ -255,7 +271,7 @@ export class PurchasingService{
     else{
      if(doc.kind!=='RECEIPT'||doc.status!==(input.action==='receive'?'DRAFT':'PENDING')||!locationId)throw stateError();
      const order=await this.order(tx,businessId,doc.orderId,supplierId,locationId,doc.lines.map(l=>({productId:l.productId,plannedItemId:l.plannedItemId,baseQuantity:l.baseQuantity.toFixed(4)})),access);
-     await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes},
+     inventory=await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes},
       doc.lines.map(line=>({productId:line.productId,sourceLineId:line.id,quantity:line.baseQuantity.toFixed(4),unitCost:line.unitCost.toFixed(4)})));
      if(order)for(const line of doc.lines){
       if(line.plannedItemId)await tx.purchasePlanItem.update({where:{id:line.plannedItemId},data:{receivedQuantity:{increment:line.baseQuantity}}});
@@ -274,16 +290,7 @@ export class PurchasingService{
    if(status==='COMPLETED'&&doc.kind==='RECEIPT'){
     // Without FIFO the inventory screen and sales both use catalogue cost.
     // Keep the supplier obligation at invoice cost and book the difference separately.
-    const digits=currencyDigits(doc.currency);
-    const standards=access.business.fifoStartedAt?[]:await tx.product.findMany({
-      where:{businessId,id:{in:doc.lines.map(l=>l.productId)}},select:{id:true,purchasePrice:true}});
-    const costs=new Map(standards.map(p=>[p.id,p.purchasePrice.toFixed(4)]));
-    let amount=0n,inventory=0n;
-    for(const l of doc.lines){
-      const qty=l.baseQuantity.toFixed(4),price=l.unitCost.toFixed(4);
-      amount+=scaled(lineGross(qty,price,digits));
-      inventory+=scaled(lineGross(qty,costs.get(l.productId)??price,digits));
-    }
+    const amount=invoiceTotal(doc,true);
     await post(tx,{businessId,locationId:doc.locationId!,source:'RECEIPT',sourceId:id,reference:doc.reference,
       currency:doc.currency,actorId:ctx.user.id,postedAt:completedAt},{inventory,variance:amount-inventory,supplier:-amount});
    }

@@ -161,6 +161,18 @@ it('reconciles cash, inventory, taxes and profit through actual shop operations'
     reason: 'Returned in good condition',
     lines: [{ productId, sourceLineId: paid.lines[0].id, quantity: '10' }],
   });
+  await db.authUser.update({ where: { id: userId }, data: { ownerPinHash: await passwordHash('654321') } });
+  try {
+    const denied = await write('/workflows/adjustments/' + ret.id + '/status', {
+      revision: ret.revision, action: 'confirm', confirm: true,
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('OWNER_PIN_REQUIRED');
+    expect(await db.moneyEntry.count({ where: { businessId, sourceId: ret.id } })).toBe(0);
+    expect(await db.adjustment.findUniqueOrThrow({ where: { id: ret.id } })).toMatchObject({ status: 'DRAFT' });
+  } finally {
+    await db.authUser.update({ where: { id: userId }, data: { ownerPinHash: null } });
+  }
   await save('/workflows/adjustments/' + ret.id + '/status', {
     revision: ret.revision,
     action: 'confirm',
@@ -417,6 +429,8 @@ it('posts discounts and catalogue cost variances without inventory left after a 
     data: { businessId, sku: 'VAR', name: 'Cost variance', unit: 'PIECE', purchasePrice: '10', sellingPrice: '17' },
   });
   const vendor = await db.supplier.create({ data: { businessId, code: 'VAR', name: 'Variance supplier' } });
+  const day = new Date().toISOString().slice(0, 10);
+  const prior = await reportMetrics('profit', day, locationId);
   const before = (await read()).body;
   const receipt = await save('/operations/purchases', {
     kind: 'RECEIPT',
@@ -447,6 +461,10 @@ it('posts discounts and catalogue cost variances without inventory left after a 
   expect(amount(after, 'inventory')).toBe(amount(before, 'inventory'));
   expect(amount(after, 'returns') - amount(before, 'returns')).toBe(10);
   expect(Number(after.metrics.profit) - Number(before.metrics.profit)).toBe(40);
+  const profit = await reportMetrics('profit', day, locationId);
+  expect(Number(profit.estimatedProfit) - Number(prior.estimatedProfit)).toBe(40);
+  expect(Number(profit.inventoryAdjustment) - Number(prior.inventoryAdjustment)).toBe(-20);
+  expect(Number(profit.grossProfit) - Number(prior.grossProfit)).toBe(60);
 });
 
 it('prevents combining different currencies on a drawer close', async () => {
@@ -629,4 +647,25 @@ it('blocks period close until the owner posts the pending drawer shortage', asyn
   expect(Number(after.profit)).toBe(Number(before.profit) - 10);
   expect(Number(after.assets)).toBe(Number(before.assets) - 10);
   expect(after.debit).toBe(after.credit);
+});
+
+it('reverses a pre-journal expense against capital without inflating current profit', async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const legacy = await db.moneyEntry.create({ data: {
+    businessId, locationId, actorId: userId, actorName: 'Book tester', kind: 'EXPENSE',
+    expenseCategory: 'rent', amount: '100', currency: 'USD', method: 'TRANSFER',
+    clientKey: randomUUID(), requestHash: randomBytes(32).toString('hex'),
+    reason: 'Pre-opening rent', reference: 'Legacy rent', createdAt: new Date(Date.now() - 5 * 86400000),
+  } });
+  const before = await reportMetrics('summary', day, locationId);
+  const ledger = (await read()).body.metrics;
+  await save('/workflows/payments/' + legacy.id + '/reverse', {
+    clientKey: randomUUID(), confirm: true, reason: 'Correct pre-opening rent',
+  });
+  const after = await reportMetrics('summary', day, locationId);
+  expect(after.expenses).toBe(before.expenses);
+  expect(after.estimatedProfit).toBe(before.estimatedProfit);
+  const current = (await read()).body.metrics;
+  expect(current.profit).toBe(ledger.profit);
+  expect(Number(current.capital) - Number(ledger.capital)).toBe(100);
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatQuantity } from '../../lib/quantity';
 import { Field } from '../auth-v2/Fields';
 import { decimalPattern } from '../completion-v2/Shared';
 import { Feedback, LoadingState, Pager, Select, Table, primaryClass, panelClass } from './UI';
@@ -53,6 +54,12 @@ const labels = {
     'Accounting reports are available with Growth and Pro.',
     'التقارير المحاسبية متاحة في خطتي النمو والاحترافية.',
   ],
+  FIFO_ACTIVATION: ['Started using the oldest purchase cost first', 'بدء اعتماد تكلفة الدفعة الأقدم أولاً'],
+  CATALOGUE_COST: ['Purchase cost updated', 'تعديل تكلفة الشراء'],
+  TRANSFER_OUT: ['Stock sent to another location', 'بضاعة محوّلة إلى موقع آخر'],
+  TRANSFER_IN: ['Stock received from another location', 'بضاعة مستلمة من موقع آخر'],
+  TRANSFER_RETURN: ['Stock returned to source', 'بضاعة معادة إلى موقع الإرسال'],
+  TRANSFER_DISPATCH: ['Stock in transit', 'بضاعة في الطريق'],
   LOYALTY_GIFT: ['Loyalty gift', 'هدية ولاء'],
   INITIAL: ['Opening balances', 'الأرصدة الافتتاحية'],
   SALE: ['Sale', 'بيع'],
@@ -92,9 +99,13 @@ function Source({ api, path, ar, t }) {
                 {data.items?.map((l, i) => (
                   <li key={i}>
                     {l.name} · <bdi>{l.sku}</bdi> ·{' '}
-                    <bdi>
-                      {l.quantity} {l.unit}
-                    </bdi>
+                    <bdi>{formatQuantity(l.quantity)} {l.unit}</bdi>
+                    {l.previousCost !== undefined && (
+                      <p className="text-slate-600">
+                        {ar ? 'تكلفة القطعة قبل التعديل وبعده' : 'Unit cost before and after'}{' '}
+                        <bdi dir="ltr" className="tabular-nums">{formatQuantity(l.previousCost)} → {formatQuantity(l.unitCost)} {data.currency}</bdi>
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -412,7 +423,7 @@ export default function Books({ context, api, c, lang, accounts, view, title }) 
                       <bdi>
                         #{e.number} · {e.day}
                       </bdi>{' '}
-                      · <strong>{t(e.source)}</strong> {e.reference} {location && ' · ' + location}
+                      · <strong>{t(e.source)}</strong> {e.source !== 'FIFO_ACTIVATION' && e.reference} {location && ' · ' + location}
                       {change && (
                         <>
                           {' '}

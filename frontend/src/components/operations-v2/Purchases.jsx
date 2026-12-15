@@ -70,7 +70,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
               <td className="px-5 py-3"><bdi dir="ltr">{doc.documentDate}</bdi></td>
               {showValues && <td className="px-5 py-3 text-end tabular-nums">
                 {doc.totalValue != null ? <bdi dir="ltr" className="font-semibold">
-                  {formatPurchaseAmount(doc.totalValue)} {doc.currency}
+                  {formatPurchaseAmount(doc.invoiceTotal??doc.totalValue,doc.currency)} {doc.currency}
                 </bdi> : '—'}
               </td>}
               <td className="px-5 py-3"><TableStatus status={doc.status}>{c(doc.status)}</TableStatus></td>
@@ -80,7 +80,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
           </Table>
           <Pager {...{data, setPage, c}} summary={showValues && data.purchaseTotals ? <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span>{c('totalPurchaseValue')}</span>
-            {data.purchaseTotals.map(({currency, value}) => <bdi key={currency} dir="ltr" className="font-semibold tabular-nums text-slate-900">{formatPurchaseAmount(value)} {currency}</bdi>)}
+            {(data.invoiceTotals??data.purchaseTotals).map(({currency, value}) => <bdi key={currency} dir="ltr" className="font-semibold tabular-nums text-slate-900">{formatPurchaseAmount(value,currency)} {currency}</bdi>)}
           </span> : undefined}/>
         </>}
       </details>}

@@ -159,8 +159,12 @@ it('values posted count gains and losses at saved cost and excludes drafts',asyn
  expect((await get(path)).body.countAdjustmentValue).toBe(before.countAdjustmentValue);
  expect((await approve(loss)).status).toBe(200);
  const afterLoss=(await get(path)).body;
- expect(Number(afterLoss.countAdjustmentValue)-Number(before.countAdjustmentValue)).toBeCloseTo(-19.75,4);
- expect(Number(afterLoss.estimatedProfit)-Number(before.estimatedProfit)).toBeCloseTo(-19.75,4);
+ // At 9.8765 per unit, stock falls from 98.77 to 79.01. Rounding
+ // 2 × 9.8765 in isolation used to leave a phantom cent.
+ const change=await db.journalLine.findFirstOrThrow({where:{businessId:business,purpose:'inventory',entry:{sourceId:loss.id}}});
+ expect(change.amount.toFixed(4)).toBe('-19.7600');
+ expect(Number(afterLoss.countAdjustmentValue)-Number(before.countAdjustmentValue)).toBeCloseTo(-19.76,4);
+ expect(Number(afterLoss.estimatedProfit)-Number(before.estimatedProfit)).toBeCloseTo(-19.76,4);
  const gain=await adjustment('COUNT',[{productId:p,quantity:'9'}]);
  expect((await approve(gain)).status).toBe(200);
  await db.product.update({where:{id:p},data:{purchasePrice:'999'}});

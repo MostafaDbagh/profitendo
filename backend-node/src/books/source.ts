@@ -1,5 +1,6 @@
 import type { Tx } from '../auth/service.js';
 import { fail } from '../workflows/shared.js';
+import { approvedOpening } from '../operations/fifo-review.js';
 
 // Select only the information needed to identify the source, including the
 // original item names even when the catalogue has subsequently changed.
@@ -47,6 +48,9 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
         detail: [doc.sourceReference, doc.reason].filter(Boolean).join(' · '),
       };
     }
+    case 'TRANSFER_IN':
+    case 'TRANSFER_OUT':
+    case 'TRANSFER_RETURN':
     case 'LOSS': {
       const loss = await tx.transferEvent.findFirstOrThrow({
         where,
@@ -66,7 +70,18 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
       const close = await tx.cashClose.findFirstOrThrow({where,select:{actorName:true,reason:true,day:true}});
       return {actor:close.actorName,detail:[close.day,close.reason,entry.reference].join(' · ')};
     }
+    case 'FIFO_ACTIVATION': {
+      const opening = await approvedOpening(tx, businessId, entry.postedAt);
+      return {
+        detail: entry.day,
+        currency: entry.currency,
+        items: opening?.openingLayers.filter(l => l.locationId === entry.locationId)
+          .map(({name, sku, quantity, suggestedCost, unitCost}) => ({ name, sku, quantity, previousCost: suggestedCost, unitCost })),
+      };
+    }
     case 'LOYALTY_GIFT':
+    case 'CATALOGUE_COST':
+    case 'TRANSFER_DISPATCH':
     case 'INITIAL':
     case 'SETTLEMENT':
       return { detail: entry.reference };

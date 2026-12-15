@@ -194,7 +194,12 @@ it('snapshots transit-loss cost, scopes it to the source, hides costs from staff
  const p=await funded('2'),draft=(await api('/transfers',{clientKey:randomUUID(),sourceId:source,destinationId:destination,lines:[{productId:p,quantity:'2'}]})).body;
  const dispatched=await api(`/transfers/${draft.id}/status`,{revision:0,action:'dispatch',confirm:true});expect(dispatched.status).toBe(200);
  const event=await api(`/transfers/${draft.id}/events`,{clientKey:randomUUID(),revision:dispatched.body.revision,kind:'LOSS',reason:'Damaged while in transit',confirm:true,lines:[{lineId:draft.lines[0].id,quantity:'1'}]});expect(event.status,event.text).toBe(200);
- const after=await get(path);expect(Number(before.body.estimatedProfit)-Number(after.body.estimatedProfit)).toBeCloseTo(9.88,4);
+ const after=await get(path);
+ // Two units worth 19.75 leave one worth 9.88. The recognized loss
+ // remains 9.88 and a one-cent rounding adjustment preserves inventory.
+ expect(Number(after.body.transferLossCost)-Number(before.body.transferLossCost)).toBeCloseTo(9.88,4);
+ expect(Number(after.body.inventoryAdjustment)-Number(before.body.inventoryAdjustment)).toBeCloseTo(0.01,4);
+ expect(Number(before.body.estimatedProfit)-Number(after.body.estimatedProfit)).toBeCloseTo(9.87,4);
  const destinationAfter=await get(`${path}&locationId=${destination}`);expect(destinationAfter.body.estimatedProfit).toBe(destinationBefore.body.estimatedProfit);
  await db.product.update({where:{id:p},data:{purchasePrice:'99'}});expect((await get(path)).body.estimatedProfit).toBe(after.body.estimatedProfit);
  const history=await request(app).get(`/api/businesses/${business}/transfers/${draft.id}/events`).set('Cookie',cookie(owner));expect(history.status,history.text).toBe(200);expect(history.text).not.toContain('unitCost');

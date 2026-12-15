@@ -1,3 +1,5 @@
+import { settleTransit } from './valuation.js';
+import { catalogueValue, catalogueChange } from '../operations/valuation.js';
 import {post} from '../books/post.js';
 import {originalLayers,sliceCosts,sliceCostAmount} from '../operations/fifo.js';
 import {lineGross,currencyDigits} from '../sales/money.js';
@@ -110,8 +112,20 @@ export class TransferService{
     const destination=await tx.location.findFirstOrThrow({where:{businessId,id:doc.destinationId}});
     if(source.location.archivedAt||destination.archivedAt)throw new ApiError(409,'LOCATION_ARCHIVED','Location archived');
     await entitled(tx,businessId);
-    if(await tx.product.count({where:{businessId,id:{in:doc.lines.map(l=>l.productId)},active:true}})!==doc.lines.length)throw new ApiError(409,'PRODUCT_INACTIVE','Product inactive');
-    for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId)))await postStock(tx,{businessId,locationId:doc.sourceId,productId:line.productId,delta:fixed(-scaled(line.quantity.toFixed(4))),type:'TRANSFER_OUT',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes});
+    const products=await tx.product.findMany({where:{businessId,id:{in:doc.lines.map(l=>l.productId)},active:true},select:{id:true,purchasePrice:true}});
+    if(products.length!==doc.lines.length)throw new ApiError(409,'PRODUCT_INACTIVE','Product inactive');
+    const prices=new Map(products.map(p=>[p.id,scaled(p.purchasePrice.toFixed(4))]));
+    const currency=access.business.baseCurrency;
+    let change=0n;
+    for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId))){
+     const movement=await postStock(tx,{businessId,locationId:doc.sourceId,productId:line.productId,delta:fixed(-scaled(line.quantity.toFixed(4))),type:'TRANSFER_OUT',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes});
+     if(!access.business.fifoStartedAt){
+      const inTransit=catalogueValue(scaled(line.quantity.toFixed(4)),prices.get(line.productId)!,currencyDigits(currency));
+      change+=inTransit-scaled(movement.costAmount!.toFixed(4));
+     }
+    }
+    if(change)await post(tx,{businessId,locationId:doc.sourceId,source:'TRANSFER_DISPATCH',sourceId:id,
+      reference:doc.reference,currency,actorId:ctx.user.id,postedAt:new Date()},{inventory:change,variance:-change});
    }
    await tx.stockTransfer.update({where:{id},data:{status:input.action==='dispatch'?'IN_TRANSIT':'CANCELLED',revision:{increment:1},...(input.action==='dispatch'?{dispatchedBy:ctx.user.id,dispatchedName:ctx.user.name,dispatchedAt:new Date()}:{})}});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:input.action==='dispatch'?'transfer.dispatched':'transfer.cancelled',targetId:id,changes:{}}});
@@ -134,7 +148,7 @@ export class TransferService{
    if(input.kind!=='LOSS'&&(await tx.location.findFirstOrThrow({where:{businessId,id:affected}})).archivedAt)throw new ApiError(409,'LOCATION_ARCHIVED','Location archived');
    for(const entry of input.lines){const line=doc.lines.find(l=>l.id===entry.lineId);if(!line||scaled(entry.quantity)>remaining(line))throw new ApiError(409,'TRANSFER_QUANTITY_EXCEEDED','Quantity exceeds what remains in transit');}
    const eventId=randomUUID();
-   let loss=0n;
+   let loss=0n,removed=0n,received=0n;
    const event=await tx.transferEvent.create({data:{id:eventId,businessId,transferId:id,clientKey:input.clientKey,requestHash,kind:input.kind,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name}});
    for(const entry of [...input.lines].sort((a,b)=>doc.lines.find(l=>l.id===a.lineId)!.productId.localeCompare(doc.lines.find(l=>l.id===b.lineId)!.productId))){
     const line=doc.lines.find(l=>l.id===entry.lineId)!,eventLineId=randomUUID();
@@ -144,7 +158,15 @@ export class TransferService{
     const offset=scaled(line.received.toFixed(4))+scaled(line.returned.toFixed(4))+scaled(line.lost.toFixed(4));
     const layers=sourceCosts?sliceCosts(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
     let costAmount=sourceCosts?sliceCostAmount(sourceCosts,offset,scaled(entry.quantity),currencyDigits(access.business.baseCurrency)):undefined;
-    const unitCost=input.kind==='LOSS'?(await tx.product.findFirstOrThrow({where:{businessId,id:line.productId}})).purchasePrice:null;
+    const price=!sourceCosts||input.kind==='LOSS'
+      ? (await tx.product.findFirstOrThrow({where:{businessId,id:line.productId},select:{purchasePrice:true}})).purchasePrice
+      : null;
+    const unitCost=input.kind==='LOSS'?price:null;
+    if(sourceCosts)removed+=scaled(costAmount!);
+    else{
+     const before=remaining(line);
+     removed-=catalogueChange(before,before-scaled(entry.quantity),scaled(price!.toFixed(4)),currencyDigits(access.business.baseCurrency));
+    }
     if(unitCost && costAmount===undefined){
      // Each catalogue price has its own rounding remainder. Receipts and
      // returned units never consume the loss allocation.
@@ -158,11 +180,13 @@ export class TransferService{
     }
     if(input.kind==='LOSS')loss+=scaled(costAmount!);
     await tx.transferEventLine.create({data:{id:eventLineId,businessId,transferId:id,eventId,transferLineId:line.id,quantity:entry.quantity,unitCost,costAmount}});
-    if(input.kind!=='LOSS')await postStock(tx,{businessId,locationId:affected,productId:line.productId,delta:entry.quantity,layers,type:input.kind==='RECEIVE'?'TRANSFER_IN':'TRANSFER_RETURN',sourceId:id,sourceLineId:eventLineId,reference:doc.reference,actorId:ctx.user.id,notes:input.reason});
+    if(input.kind!=='LOSS'){
+     const movement=await postStock(tx,{businessId,locationId:affected,productId:line.productId,delta:entry.quantity,layers,type:input.kind==='RECEIVE'?'TRANSFER_IN':'TRANSFER_RETURN',sourceId:id,sourceLineId:eventLineId,reference:doc.reference,actorId:ctx.user.id,notes:input.reason});
+     received+=scaled(movement.costAmount!.toFixed(4));
+    }
     await tx.transferLine.update({where:{id:line.id},data:{[input.kind==='RECEIVE'?'received':input.kind==='RETURN'?'returned':'lost']:{increment:entry.quantity}}});
    }
-   if(loss)await post(tx,{businessId,locationId:doc.sourceId,source:'LOSS',sourceId:eventId,reference:doc.reference,
-     currency:access.business.baseCurrency,actorId:ctx.user.id,postedAt:event.createdAt},{loss,inventory:-loss});
+   await settleTransit(tx,doc,event,access.business.baseCurrency,removed,received,loss);
    const lines=await tx.transferLine.findMany({where:{businessId,transferId:id}}),completed=lines.every(l=>remaining(l)===0n);
    await tx.stockTransfer.update({where:{id},data:{status:completed?'COMPLETED':'PARTIAL',revision:{increment:1},...(completed?{completedAt:new Date()}:{})}});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'transfer.event_recorded',targetId:id,changes:{eventId,kind:input.kind}}});

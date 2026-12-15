@@ -1,5 +1,6 @@
 import {addLayers,takeLayers,costOf,fifoLayerData,type CostSlice} from './fifo.js';
-import {currencyDigits} from '../sales/money.js';
+import { catalogueChange } from './valuation.js';
+import {checked,currencyDigits} from '../sales/money.js';
 import {Prisma} from '../generated/prisma/client.js';
 import { randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -22,11 +23,11 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
  // cover concurrent inserts as well as concurrent changes to an existing balance.
  await tx.$executeRaw`INSERT INTO stock_balances(id,business_id,location_id,product_id) VALUES(${randomUUID()}::uuid,${key.businessId}::uuid,${key.locationId}::uuid,${key.productId}::uuid) ON CONFLICT(business_id,location_id,product_id) DO NOTHING`;
  await tx.$queryRaw`SELECT id FROM stock_balances WHERE business_id=${key.businessId}::uuid AND location_id=${key.locationId}::uuid AND product_id=${key.productId}::uuid FOR UPDATE`;
- const balance=await tx.stockBalance.findUniqueOrThrow({where:{businessId_locationId_productId:key}});
+ const balance=await tx.stockBalance.findUniqueOrThrow({where:{businessId_locationId_productId:key},select:{id:true,onHand:true,reserved:true,product:{select:{purchasePrice:true}}}});
  const next=scaled(balance.onHand.toFixed(4))+scaled(delta);
  if(next<scaled(balance.reserved.toFixed(4)))throw new ApiError(409,'INSUFFICIENT_STOCK','Insufficient available stock');
  const business=await tx.business.findUniqueOrThrow({where:{id:input.businessId}});
- let costLayers:CostSlice[]|undefined,costAmount:string|undefined;
+ let costLayers:CostSlice[]|undefined,costAmount:string;
  if(business.fifoStartedAt){
   if(scaled(delta)<0n)costLayers=await takeLayers(tx,key,-scaled(delta),currencyDigits(business.baseCurrency));
   else{
@@ -36,9 +37,13 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
    await addLayers(tx,key,costLayers,currencyDigits(business.baseCurrency));
   }
   costAmount=costOf(costLayers,currencyDigits(business.baseCurrency));
+ }else{
+  const change=catalogueChange(scaled(balance.onHand.toFixed(4)),next,
+    scaled(balance.product.purchasePrice.toFixed(4)),currencyDigits(business.baseCurrency));
+  costAmount=checked(change<0n?-change:change);
  }
  await tx.stockBalance.update({where:{id:balance.id},data:{onHand:quantity(next)}});
- return tx.stockMovement.create({data:{...data,quantity:delta,...(costLayers?{costLayers,costAmount}:{})}});
+ return tx.stockMovement.create({data:{...data,quantity:delta,costAmount,...(costLayers?{costLayers}:{})}});
 }
 // Receipts have one positive line per product. Balances, movement history and
 // FIFO layers share the caller's serializable document-status transaction.
@@ -47,7 +52,7 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  const {businessId,locationId}=doc,type='PURCHASE_RECEIPT';
  await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
  const prior=await tx.stockMovement.findMany({where:{businessId,type,sourceLineId:{in:lines.map(l=>l.sourceLineId)}},
-  select:{sourceLineId:true,sourceId:true,locationId:true,productId:true,quantity:true}});
+  select:{sourceLineId:true,sourceId:true,locationId:true,productId:true,quantity:true,costAmount:true}});
  const posted=new Map(prior.map(m=>[m.sourceLineId,m]));
  const pending=lines.filter(l=>{
   if(scaled(l.quantity)<=0n)throw new ApiError(422,'INVALID_QUANTITY','Invalid receipt quantity');
@@ -56,7 +61,11 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
    throw new ApiError(409,'IDEMPOTENCY_CONFLICT','Posting key was used for different stock');
   return !previous;
  });
- if(!pending.length)return;
+ const priorValue=prior.reduce((sum,m)=>{
+  if(m.costAmount===null)throw new ApiError(409,'IDEMPOTENCY_CONFLICT','Existing receipt movement lacks a recorded cost');
+  return sum+scaled(m.costAmount.toFixed(4));
+ },0n);
+ if(!pending.length)return priorValue;
  const balances=pending.map(l=>({id:randomUUID(),product:l.productId,qty:l.quantity}));
  const updated=await tx.$executeRaw`
   INSERT INTO stock_balances (id,business_id,location_id,product_id,on_hand)
@@ -69,10 +78,18 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  if(updated!==balances.length)throw new ApiError(422,'QUANTITY_OVERFLOW','Quantity exceeds supported limit');
  const business=await tx.business.findUniqueOrThrow({where:{id:businessId},select:{fifoStartedAt:true,baseCurrency:true}});
  const acquiredAt=new Date().toISOString(),layers:ReturnType<typeof fifoLayerData>[]=[];
- const digits=business.fifoStartedAt?currencyDigits(business.baseCurrency):undefined;
+ const digits=currencyDigits(business.baseCurrency);
+ const valued=business.fifoStartedAt?[]:await tx.stockBalance.findMany({
+  where:{businessId,locationId,productId:{in:pending.map(l=>l.productId)}},
+  select:{productId:true,onHand:true,product:{select:{purchasePrice:true}}},
+ });
+ const byProduct=new Map(valued.map(b=>[b.productId,b]));
  const moves=pending.map(({sourceLineId,productId,quantity,unitCost})=>{
   const movement={...doc,type,sourceLineId,productId,quantity};
-  if(digits===undefined)return movement;
+  if(!business.fifoStartedAt){
+   const b=byProduct.get(productId)!,after=scaled(b.onHand.toFixed(4));
+   return {...movement,costAmount:checked(catalogueChange(after-scaled(quantity),after,scaled(b.product.purchasePrice.toFixed(4)),digits))};
+  }
   const slice={quantity,unitCost,originId:sourceLineId,acquiredAt};
   const layer=fifoLayerData({businessId,locationId,productId},slice,digits);
   layers.push(layer);
@@ -80,6 +97,7 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  });
  if(layers.length)await tx.fifoLayer.createMany({data:layers});
  await tx.stockMovement.createMany({data:moves});
+ return moves.reduce((sum,m)=>sum+scaled(m.costAmount),priorValue);
 }
 async function stockValues(tx:Tx,businessId:string,locationId:string,currency:string,fifo:boolean,balanceIds:string[]){
  const source=fifo?Prisma.sql`

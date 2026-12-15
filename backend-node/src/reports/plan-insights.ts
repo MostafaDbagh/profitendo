@@ -2,6 +2,7 @@ import type {AuthService, AuthContext} from '../auth/service.js';
 import {requireOwnerPin} from '../businesses/access.js';
 import {billingState, planFeatures} from '../billing/entitlements.js';
 import {businessDay} from '../finance/cash.js';
+import {fixed} from '../operations/decimal.js';
 import {currencyDigits} from '../sales/money.js';
 import {fail,locationScope} from '../workflows/shared.js';
 import {summaryTotals} from './service.js';
@@ -27,8 +28,8 @@ export async function planInsights(auth:AuthService, ctx:AuthContext, businessId
     if (locations.length>50) fail('REPORT_TOO_LARGE',422);
     const currency = access.business.baseCurrency;
     const digits = currencyDigits(currency);
-    async function summarize(scope:Parameters<typeof summaryTotals>[3]) {
-      const totals = await summaryTotals(tx,businessId,range!,scope,digits);
+    async function summarize(scope:Parameters<typeof summaryTotals>[3],recordMargin?:Parameters<typeof summaryTotals>[5]) {
+      const totals = await summaryTotals(tx,businessId,range!,scope,digits,recordMargin);
       const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
         ...(totals.hasTransferLosses?[currency]:[])]);
       if (currencies.size>1) return {mixedCurrencies:true};
@@ -44,25 +45,29 @@ export async function planInsights(auth:AuthService, ctx:AuthContext, businessId
     const branches = [];
     for (const location of locations) branches.push({id:location.id,name:location.name,...await summarize({locationId:location.id})});
     if (!features.pro) return {from,to,branches};
-    const consolidated = await summarize(where.location?{location:where.location}:{});
-    const products = await tx.$queryRaw<{id:string;name:string;currency:string;grossProfit:string;rankHigh:bigint;rankLow:bigint}[]>`
-      WITH margin AS (
-        SELECT p.id, p.name, s.currency, SUM(l.total-l.tax-COALESCE(l.cost_amount,ROUND(l.base_quantity*l.unit_cost,s.currency_digits))) AS profit
-        FROM sale_lines l
-        JOIN sales s ON s.id=l.sale_id AND s.business_id=l.business_id
-        JOIN products p ON p.id=l.product_id AND p.business_id=l.business_id
-        JOIN locations loc ON loc.id=s.location_id AND loc.business_id=s.business_id
-        WHERE s.business_id=${businessId}::uuid AND s.status='COMPLETED' AND s.completed_at>=${range.gte} AND s.completed_at<${range.lt}
-          AND (${access.permissions['locations.all']} OR EXISTS (SELECT 1 FROM location_assignments a
-            WHERE a.business_id=s.business_id AND a.location_id=loc.id AND a.membership_id=${access.membership.id}::uuid))
-        GROUP BY p.id,p.name,s.currency
-      ), ranked AS (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY currency ORDER BY profit DESC,id) AS high,
-          ROW_NUMBER() OVER (PARTITION BY currency ORDER BY profit,id) AS low FROM margin
-      )
-      SELECT id,name,currency,profit::text AS "grossProfit",high AS "rankHigh",low AS "rankLow"
-      FROM ranked WHERE high<=5 OR low<=5 ORDER BY currency,high`;
-    return {from,to,branches,consolidated,
-      products:products.map(({rankHigh,rankLow,...product})=>({...product,rankHigh:Number(rankHigh),rankLow:Number(rankLow)}))};
+    const margins=new Map<string,Map<string,bigint>>();
+    const consolidated = await summarize(where.location?{location:where.location}:{},(id,currency,profit)=>{
+      const group=margins.get(currency)??new Map<string,bigint>();
+      group.set(id,(group.get(id)??0n)+profit);
+      margins.set(currency,group);
+    });
+    const ranked=[];
+    for(const currency of [...margins.keys()].sort()){
+      const entries=[...margins.get(currency)!].sort(([a,x],[b,y])=>x===y?a.localeCompare(b):x>y?-1:1);
+      // Within a tie, both rankings use the same stable product ID order.
+      let start=0,end=0;
+      for(const [i,[id,value]] of entries.entries()){
+        if(i===end){
+          start=i;
+          while(end<entries.length&&entries[end]![1]===value)end++;
+        }
+        const rankHigh=i+1,rankLow=entries.length-end+1+i-start;
+        if(rankHigh<=5||rankLow<=5)ranked.push({id,currency,grossProfit:fixed(value),rankHigh,rankLow});
+      }
+    }
+    const names=new Map((await tx.product.findMany({
+      where:{businessId,id:{in:ranked.map(row=>row.id)}},select:{id:true,name:true},
+    })).map(p=>[p.id,p.name]));
+    return {from,to,branches,consolidated,products:ranked.map(row=>({...row,name:names.get(row.id)}))};
   });
 }

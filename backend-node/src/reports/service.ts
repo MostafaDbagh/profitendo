@@ -43,9 +43,9 @@ export class ReportService{
    if (!profitAllowed) fail('PLAN_FEATURE_REQUIRED',403);
    const totals = await summaryTotals(tx,bid,range,scoped,digits);
    const { saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
-     damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue, unvaluedTransferLosses } = totals;
+     damageCost, transferLossCost, supplierReturnAdjustment, inventoryAdjustment, countAdjustmentValue, unvaluedTransferLosses } = totals;
    const metrics = {saleSubtotal, salesDiscounts, negotiatedDiscounts:totals.negotiatedDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, grossProfit, estimatedProfit,
-     ...(costAnalysis && {expenses, cashVarianceExpense:totals.cashVarianceExpense, estimatedCost, damageCost, transferLossCost, supplierReturnAdjustment, countAdjustmentValue})};
+     ...(costAnalysis && {expenses, cashVarianceExpense:totals.cashVarianceExpense, estimatedCost, damageCost, transferLossCost, supplierReturnAdjustment, inventoryAdjustment, countAdjustmentValue})};
    const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
     ...(totals.hasTransferLosses?[currency]:[])]);
    if(currencies.size>1)fail('REPORT_MIXED_CURRENCY',422);
@@ -59,7 +59,7 @@ export class ReportService{
   }
   if(q.view==='summary'){
    const totals=await summaryTotals(tx,bid,range,{...(q.locationId?{locationId:q.locationId}:{}),...(where.location?{location:where.location}:{})},digits);
-   const {expenses,cashVarianceExpense,estimatedProfit,grossProfit,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
+   const {expenses,cashVarianceExpense,estimatedProfit,grossProfit,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
    const received=purchase?await tx.purchaseDocument.findMany({where:{...scoped,kind:'RECEIPT',status:'COMPLETED',completedAt:range},include:{lines:true},take:limit+1}):null;
    if(received&&received.length>limit)fail('REPORT_TOO_LARGE',422);
    const canSeeExpenses=financeVisible&&access.permissions['payments.view'];
@@ -73,7 +73,7 @@ export class ReportService{
    const reportCurrency=[...currencies][0]??currency;
    const metadata={...base,currency:reportCurrency,currencyDigits:currencyDigits(reportCurrency)};
    const metrics={...publicTotals,...(received?{purchases:fixed(received.reduce((sum,r)=>sum+r.lines.reduce((a,l)=>a+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n),0n))}:{}),
-    ...(canSeeExpenses?{expenses,cashVarianceExpense}:{}),...(canSeeProfit?{estimatedProfit,grossProfit}:{}),...(canSeeProfit&&costAnalysis?{transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,countAdjustmentValue}:{})};
+    ...(canSeeExpenses?{expenses,cashVarianceExpense}:{}),...(canSeeProfit?{estimatedProfit,grossProfit}:{}),...(canSeeProfit&&costAnalysis?{transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,countAdjustmentValue}:{})};
    if(q.export){
     const result=await exportReport(tx,bid,ctx.user.id,q,metadata,['metric','amount','currency'],metricRows(metrics,reportCurrency));
     return {...result,...(canSeeProfit?{unvaluedTransferLosses}:{})};
@@ -162,26 +162,44 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
       OR:[
         {purpose:'cashvariance', entry:{source:'CASH_VARIANCE'}},
         {purpose:'fees', entry:{source:'SETTLEMENT'}},
+        {purpose:'capital', entry:{source:'EXPENSE'}},
+        {purpose:'other', entry:{source:'LOYALTY_GIFT'}},
+        // Counts already use the amounts on adjustment lines.
+        {purpose:'variance', entry:{source:{not:'COUNT'}}},
       ],
     },
-    select:{purpose:true, amount:true, entry:{select:{currency:true}}}, take:10001,
+    select:{purpose:true, amount:true, entry:{select:{currency:true,source:true,sourceId:true}}}, take:10001,
   });
   if(lines.length>10000) fail('REPORT_TOO_LARGE',422);
   // Use the expense side of the approved posting. A shortage is a debit
   // and a surplus is a credit. Both enter profit only through expenses.
-  let cashVarianceExpense=0n, fees=0n;
+  let cashVarianceExpense=0n, additionalExpenses=0n, inventoryAdjustment=0n;
+  const supplierReturns=new Map<string,bigint>();
+  const capitalReversals=new Set<string>();
+  const costCurrencies=new Set<string>();
   const currencies=new Set<string>();
   for(const line of lines){
     const amount=scaled(line.amount.toFixed(4));
-    if(line.purpose==='fees') fees+=amount;
-    else cashVarianceExpense+=amount;
+    if(line.purpose==='capital'){
+      capitalReversals.add(line.entry.sourceId);
+      continue;
+    }
+    if(line.purpose==='variance'){
+      costCurrencies.add(line.entry.currency);
+      if(line.entry.source==='SUPPLIER_RETURN') supplierReturns.set(line.entry.sourceId,-amount);
+      else inventoryAdjustment-=amount;
+      continue;
+    }
+    if(line.purpose==='cashvariance') cashVarianceExpense+=amount;
+    else additionalExpenses+=amount;
     currencies.add(line.entry.currency);
   }
-  return {cashVarianceExpense,fees,currencies};
+  return {cashVarianceExpense,additionalExpenses,currencies,inventoryAdjustment,supplierReturns,capitalReversals,costCurrencies};
 }
 
-/** Pure tenant-scoped totals shared by interactive reports and durable delivery jobs. */
-export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number){
+// Product rankings consume exactly the same scoped sale and return lines as the statement.
+type Margin = (productId:string, currency:string, profit:bigint) => void;
+export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number,recordMargin?:Margin){
  const scoped={businessId:bid,...scope},limit=10000;
    // A transaction uses one connection; finish each query before starting the next.
    const sales=await tx.sale.findMany({where:{...scoped,status:'COMPLETED',completedAt:range},include:{lines:true},take:limit+1});
@@ -191,7 +209,9 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
    if([sales,returns,entries,losses].some(r=>r.length>limit))fail('REPORT_TOO_LARGE',422);
    const sold=sales.reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n),customerReturns=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+scaled(d.total.toFixed(4)),0n);
    const adjustments=await journalAdjustments(tx,bid,range,scope);
-   const expenses=adjustments.cashVarianceExpense+adjustments.fees+entries.filter(e=>e.kind==='EXPENSE').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n);
+   // Reversing an expense from before the books opened offsets opening capital.
+   const expenseEntries=entries.filter(e=>e.kind==='EXPENSE'&&!adjustments.capitalReversals.has(e.id));
+   const expenses=adjustments.cashVarianceExpense+adjustments.additionalExpenses+expenseEntries.reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n);
    const collectedTax=sales.reduce((s,d)=>s+scaled(d.tax.toFixed(4)),0n),returnedTax=returns.filter(d=>d.kind==='CUSTOMER_RETURN').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.tax.toFixed(4)),0n),0n);
    // Show reductions against list price even on older lines where a manual
    // discount was calculated on the negotiated subtotal. Never change receipts.
@@ -205,10 +225,27 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
    }
    const saleSubtotal=excluded+sales.reduce((sum,sale)=>sum+scaled(sale.subtotal.toFixed(4)),0n);
    const salesDiscounts=excluded+sales.reduce((sum,sale)=>sum+scaled(sale.discount.toFixed(4)),0n);
-   const saleCost=sales.reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled((l.costAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits))),0n),0n),recoveredCost=await recoveredReturnCost(tx,bid,returns.filter(d=>d.kind==='CUSTOMER_RETURN').flatMap(d=>d.lines)),damageCost=returns.filter(d=>d.kind==='DAMAGE').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.costAmount?.toFixed(4)??lineGross(l.quantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits)),0n),0n);
-   // FIFO returns credit the source receipt but remove the oldest carrying cost.
-   // Historical returns have no stored FIFO cost; preserve their existing treatment.
-   const supplierReturnAdjustment=returns.filter(d=>d.kind==='SUPPLIER_RETURN').reduce((sum,d)=>sum+d.lines.reduce((value,l)=>value+(l.costAmount===null?0n:scaled(l.amount.toFixed(4))-scaled(l.costAmount.toFixed(4))),0n),0n);
+   let saleCost=0n, recoveredCost=0n;
+   for(const sale of sales)for(const line of sale.lines){
+    const cost=scaled(line.costAmount?.toFixed(4)??lineGross(line.baseQuantity.toFixed(4),line.unitCost.toFixed(4),sale.currencyDigits));
+    saleCost+=cost;
+    recordMargin?.(line.productId,sale.currency,scaled(line.total.toFixed(4))-scaled(line.tax.toFixed(4))-cost);
+   }
+   const refunds=returns.filter(d=>d.kind==='CUSTOMER_RETURN');
+   const recovered=await recoveredReturnCost(tx,bid,refunds.flatMap(d=>d.lines));
+   for(const refund of refunds)for(const line of refund.lines){
+    const cost=recovered.get(line.id)??0n;
+    recoveredCost+=cost;
+    recordMargin?.(line.productId,refund.currency,cost+scaled(line.tax.toFixed(4))-scaled(line.amount.toFixed(4)));
+   }
+   const damageCost=returns.filter(d=>d.kind==='DAMAGE').reduce((s,d)=>s+d.lines.reduce((a,l)=>a+scaled(l.costAmount?.toFixed(4)??lineGross(l.quantity.toFixed(4),l.unitCost.toFixed(4),d.currencyDigits)),0n),0n);
+   // Prefer the posted variance, falling back to recorded FIFO costs for pre-journal returns.
+   const supplierReturnAdjustment=returns.filter(d=>d.kind==='SUPPLIER_RETURN').reduce((sum,d)=>{
+    const posted=adjustments.supplierReturns.get(d.id);
+    if(posted!==undefined)return sum+posted;
+    return sum+d.lines.reduce((value,l)=>l.costAmount===null?value:
+      value+scaled(l.amount.toFixed(4))-scaled(l.costAmount.toFixed(4)),0n);
+   },0n);
    const countAdjustmentValue=returns.filter(d=>d.kind==='COUNT').reduce((sum,d)=>sum+d.lines.reduce((value,l)=>{
     const delta=scaled(l.delta.toFixed(4));
     const amount=scaled(l.costAmount?.toFixed(4)??lineGross(fixed(delta<0n?-delta:delta),l.unitCost.toFixed(4),d.currencyDigits));
@@ -222,12 +259,12 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
  return {saleCount:sales.length,saleSubtotal:fixed(saleSubtotal),salesDiscounts:fixed(salesDiscounts),negotiatedDiscounts:fixed(negotiated),salesTax:fixed(collectedTax),
   sales:fixed(sold),customerReturns:fixed(customerReturns),netSales:fixed(sold-customerReturns),netTax:fixed(collectedTax-returnedTax),netSalesExTax:fixed(netSalesExTax),
   expenses:fixed(expenses),cashVarianceExpense:fixed(adjustments.cashVarianceExpense),zeroStockProducts:low,grossProfit:fixed(grossProfit),
-  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment),
+  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment+adjustments.inventoryAdjustment),
   transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(saleCost-recoveredCost),damageCost:fixed(damageCost),
-  supplierReturnAdjustment:fixed(supplierReturnAdjustment),countAdjustmentValue:fixed(countAdjustmentValue),
+  supplierReturnAdjustment:fixed(supplierReturnAdjustment),inventoryAdjustment:fixed(adjustments.inventoryAdjustment),countAdjustmentValue:fixed(countAdjustmentValue),
   salesCurrencies:new Set([...sales.map(row=>row.currency),...returns.filter(row=>row.kind==='CUSTOMER_RETURN').map(row=>row.currency)]),
-  expenseCurrencies:new Set([...adjustments.currencies,...entries.filter(row=>row.kind==='EXPENSE').map(row=>row.currency)]),
-  costCurrencies:new Set(returns.filter(row=>row.kind!=='CUSTOMER_RETURN').map(row=>row.currency)),hasTransferLosses:lossLines.length>0};
+  expenseCurrencies:new Set([...adjustments.currencies,...expenseEntries.map(row=>row.currency)]),
+  costCurrencies:new Set([...adjustments.costCurrencies,...returns.filter(row=>row.kind!=='CUSTOMER_RETURN').map(row=>row.currency)]),hasTransferLosses:lossLines.length>0};
 }
 
 
@@ -236,14 +273,18 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
 // Include earlier returns and damaged quantities so date-filtered reports remain
 // additive and never recover more than the original cost.
 async function recoveredReturnCost(tx:Tx,bid:string,current:Prisma.AdjustmentLineGetPayload<{}>[]){
- const sourceIds=[...new Set(current.flatMap(l=>l.sourceLineId?[l.sourceLineId]:[]))];
- if(!sourceIds.length)return 0n;
+ const recovered=new Map<string,bigint>();
+ // Only reconstruct the cumulative allocation for historical returns without a saved value.
+ const missing=current.filter(l=>l.condition==='RESTOCK'&&l.costAmount===null);
+ for(const l of current)if(l.condition==='RESTOCK'&&l.costAmount!==null)recovered.set(l.id,scaled(l.costAmount.toFixed(4)));
+ const sourceIds=[...new Set(missing.flatMap(l=>l.sourceLineId?[l.sourceLineId]:[]))];
+ if(!sourceIds.length)return recovered;
  const sources=await tx.saleLine.findMany({where:{businessId:bid,id:{in:sourceIds}},include:{sale:{select:{currencyDigits:true}}}});
  const sourceById=new Map(sources.map(l=>[l.id,l]));
  const history=await tx.adjustmentLine.findMany({where:{businessId:bid,sourceLineId:{in:sourceIds},document:{kind:'CUSTOMER_RETURN',status:'COMPLETED'}},orderBy:[{document:{completedAt:'asc'}},{id:'asc'}],take:10001});
  if(history.length>10000)fail('REPORT_TOO_LARGE',422);
- const selected=new Set(current.filter(l=>l.condition==='RESTOCK').map(l=>l.id));
- const cumulative=new Map<string,{quantity:bigint;cost:bigint}>();let recovered=0n;
+ const selected=new Set(missing.map(l=>l.id));
+ const cumulative=new Map<string,{quantity:bigint;cost:bigint}>();
  for(const line of history){
   const source=sourceById.get(line.sourceLineId!);if(!source)fail('NOT_FOUND',404);
   const before=cumulative.get(source.id)??{quantity:0n,cost:0n},quantity=scaled(line.quantity.toFixed(4));
@@ -251,7 +292,7 @@ async function recoveredReturnCost(tx:Tx,bid:string,current:Prisma.AdjustmentLin
   const total=source.costAmount?.toFixed(4)??lineGross(source.baseQuantity.toFixed(4),source.unitCost.toFixed(4),digits);
   const amount=scaled(credit(total,source.baseQuantity.toFixed(4),before.quantity,before.cost,quantity,digits));
   cumulative.set(source.id,{quantity:before.quantity+quantity,cost:before.cost+amount});
-  if(selected.has(line.id))recovered+=line.costAmount!==null?scaled(line.costAmount.toFixed(4)):amount;
+  if(selected.has(line.id))recovered.set(line.id,amount);
  }
  return recovered;
 }

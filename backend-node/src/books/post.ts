@@ -28,6 +28,7 @@ export async function post(tx: Tx, event: Event, amounts: Record<string, bigint>
   if (business.booksClosedThrough && day <= business.booksClosedThrough) fail('PERIOD_CLOSED');
   const lines = Object.entries(amounts).filter(([, value]) => value !== 0n);
   if (!lines.length) return; // e.g. a count without a stock difference
+  if (lines.some(([, value]) => value <= -(10n ** 26n) || value >= 10n ** 26n)) fail('MONEY_OVERFLOW', 422);
   if (lines.length < 2 || lines.reduce((s, [, value]) => s + value, 0n) !== 0n) fail('UNBALANCED_ENTRY');
   const entry = await tx.journalEntry.create({ data: { ...event, day } });
   await tx.journalLine.createMany({

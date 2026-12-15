@@ -8,6 +8,7 @@ export function currencyFormatter(locale, options) {
   const currency = options?.currency;
   const symbolOverride = currency === 'USD' ? '$' : currency === 'SYP' ? 'SYP' : undefined;
   const result = {
+    fractionDigits: formatter.resolvedOptions().maximumFractionDigits,
     symbol: symbolOverride ?? (options?.style === 'currency'
       ? formatter.formatToParts(0).find(part => part.type === 'currency')?.value : undefined),
     decimalSeparator: options?.style === undefined
@@ -24,14 +25,27 @@ export function currencyFormatter(locale, options) {
   return result;
 }
 
-export function formatMoneyAmount(value, currency, locale = 'en-US') {
+export function currencyPrecision(currency) {
+  return currency ? currencyFormatter('en-US', {style:'currency',currency}).fractionDigits : 2;
+}
+
+// Both inputs and the returned amount are in ten-thousandths. Round each
+// positive line once before adding it to a receipt or a stock valuation.
+export function roundedLineValue(quantity, price, digits) {
+  const step = 10n ** BigInt(8 - digits);
+  return ((quantity * price + step / 2n) / step) * 10n ** BigInt(4 - digits);
+}
+
+export function formatMoneyAmount(value, currency, locale = 'en-US', digits = currencyPrecision(currency)) {
   const [whole, fraction = ''] = String(value).replace(/^-/, '').split('.');
-  const [tenths = '0', hundredths = '0', roundingDigit = '0'] = fraction;
-  // Keep the original decimal string exact through rounding.
-  const cents = BigInt(whole) * 100n + BigInt(tenths + hundredths) + (roundingDigit >= '5' ? 1n : 0n);
-  const sign = cents !== 0n && String(value).startsWith('-') ? '-' : '';
+  // Work in whole minor units through rounding, including zero- and three-decimal currencies.
+  const divisor = 10n ** BigInt(digits);
+  const minor = BigInt(whole) * divisor + BigInt(fraction.slice(0,digits).padEnd(digits,'0')) +
+    ((fraction[digits] ?? '0') >= '5' ? 1n : 0n);
+  const sign = minor !== 0n && String(value).startsWith('-') ? '-' : '';
   const wholeFormat = currencyFormatter(locale);
-  const integer = wholeFormat.format(cents / 100n);
-  const decimal = currencyFormatter(locale, {minimumIntegerDigits:2, useGrouping:false}).format(cents % 100n);
-  return `${sign}${integer}${wholeFormat.decimalSeparator}${decimal}${currency ? ` ${currency}` : ''}`;
+  const integer = wholeFormat.format(minor / divisor);
+  const decimal = digits ? wholeFormat.decimalSeparator +
+    currencyFormatter(locale, {minimumIntegerDigits:digits, useGrouping:false}).format(minor % divisor) : '';
+  return `${sign}${integer}${decimal}${currency ? ` ${currency}` : ''}`;
 }

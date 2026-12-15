@@ -20,7 +20,7 @@ import { LocationChoice, downloadCsv } from './Shared';
 
 const presets = ['today', 'week', 'recent', 'month', 'previousMonth', 'year', 'custom'];
 const quantities = ['quantity', 'onHand', 'reserved', 'available', 'minimumStock', 'minimum', 'received', 'returned', 'lost', 'inTransit'];
-const totals = ['saleCount','saleSubtotal','salesDiscounts','negotiatedDiscounts','salesTax','sales','customerReturns','netSales','netTax','netSalesExTax','purchases','estimatedCost','grossProfit','expenses','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue','estimatedProfit','zeroStockProducts'];
+const totals = ['saleCount','saleSubtotal','salesDiscounts','negotiatedDiscounts','salesTax','sales','customerReturns','netSales','netTax','netSalesExTax','purchases','estimatedCost','grossProfit','expenses','damageCost','transferLossCost','supplierReturnAdjustment','inventoryAdjustment','countAdjustmentValue','estimatedProfit','zeroStockProducts'];
 const countMetrics = ['saleCount','zeroStockProducts'];
 const amounts = new Set(['estimatedValue','subtotal','discount','tax','total','credit','amount','paid','refundReceived','outstanding','refundDue','opening','inflow','outflow','expected','counted','variance']);
 
@@ -74,7 +74,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const restricted = pinLocked && ['profit','payments','expenses','cash','balances','refunds'].includes(view);
   const {data, error: loadError, reload} = useResource(api, restricted ? null : path, {refreshKey:pinLocked});
   const safeData = pinLocked && view === 'summary' && data
-    ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','cashVarianceExpense','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue'].includes(key)))
+    ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','cashVarianceExpense','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','inventoryAdjustment','countAdjustmentValue'].includes(key)))
     : data;
   const isTotals = view === 'summary' || view === 'profit';
   const mixedCurrencies=data?.mixedCurrencies||loadError==='REPORT_MIXED_CURRENCY';

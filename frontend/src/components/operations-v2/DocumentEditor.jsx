@@ -111,7 +111,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const lineTotal=line=>{
   if(!amountPattern.test(line.quantity)||!amountPattern.test(line.unitCost))return '—';
   const value=scaled(line.quantity)*scaled(line.unitCost);
-  return formatPurchaseAmount(`${value/100000000n}.${String(value%100000000n).padStart(8,'0')}`);
+  return formatPurchaseAmount(`${value/100000000n}.${String(value%100000000n).padStart(8,'0')}`,context.business.baseCurrency);
  };
  const validNumber='(0|[1-9][0-9]{0,13})([.][0-9]{1,4})?';
  const addingPurchase=kind==='RECEIPT'&&!doc&&!seed;

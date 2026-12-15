@@ -195,7 +195,7 @@ it('conserves supplier-return cents across partial returns and scopes the varian
  await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'reports.view':true,'payments.view':true}}});
  try{const hidden=await summaryToday('',cashier);expect(hidden.status,hidden.text).toBe(200);expect(hidden.body).not.toHaveProperty('supplierReturnAdjustment');expect(hidden.body).not.toHaveProperty('estimatedProfit');}finally{await db.membership.update({where:{id:member.id},data:{permissionOverrides:{}}});}
 });
-it('preserves historical non-FIFO supplier returns without inventing a valuation adjustment',async()=>{
+it('includes posted non-FIFO purchase and return variances even without layer costs',async()=>{
  const b=(await db.business.create({data:{name:'Legacy supplier return audit'}})).id;bids.push(b);await db.businessSubscription.create({data:{businessId:b,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const loc=(await db.location.create({data:{businessId:b,code:'LEGACY',name:'Legacy shop',kind:'SHOP'}})).id,who=await actor('OWNER',b),p=await db.product.create({data:{businessId:b,sku:'LEGACY',name:'Legacy item',unit:'PIECE',purchasePrice:'2',sellingPrice:'12'}});
  const req=(path:string,input?:object)=>input===undefined?request(app).get(`/api/businesses/${b}${path}`).set('Cookie',cookie(who)):request(app).post(`/api/businesses/${b}${path}`).set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token)).send(input);
@@ -204,7 +204,19 @@ it('preserves historical non-FIFO supplier returns without inventing a valuation
  for(const action of ['submit','confirm']){receipt=await req(`/operations/purchases/${receipt.body.id}/status`,{revision:receipt.body.revision,action,confirm:true});expect(receipt.status).toBe(200);}
  const made=await req('/workflows/adjustments',{clientKey:randomUUID(),kind:'SUPPLIER_RETURN',locationId:loc,sourceId:receipt.body.id,reason:'Historical supplier return',lines:[{productId:p.id,sourceLineId:receipt.body.lines[0].id,quantity:'1'}]});expect(made.status).toBe(201);
  const done=await req(`/workflows/adjustments/${made.body.id}/status`,{revision:0,action:'confirm',confirm:true});expect(done.status).toBe(200);expect(done.body.lines[0].costAmount).toBeNull();
- const day=new Date().toISOString().slice(0,10),report=await req(`/workflows/reports?view=summary&from=${day}&to=${day}`);expect(report.status).toBe(200);expect(report.body.supplierReturnAdjustment).toBe('0.0000');expect(report.body.estimatedProfit).toBe('0.0000');
+ const day=new Date().toISOString().slice(0,10),report=await req(`/workflows/reports?view=summary&from=${day}&to=${day}`);expect(report.status).toBe(200);expect(report.body.supplierReturnAdjustment).toBe('8.0000');expect(report.body.estimatedProfit).toBe('-16.0000');
+ // Two units carried at 2 each become FIFO layers at 5 each.
+ const review=await req('/operations/fifo-review');
+ const activation={snapshot:review.body.snapshot,confirmed:true,lines:[{balanceId:review.body.lines[0].balanceId,unitCost:'5'}]};
+ for(let i=0;i<2;i++)expect((await req('/operations/fifo-activate',activation)).status).toBe(200);
+ const inventory=async()=> (await db.journalLine.aggregate({where:{businessId:b,purpose:'inventory',entry:{locationId:loc}},_sum:{amount:true}}))._sum.amount?.toFixed(4);
+ expect(await inventory()).toBe('10.0000');
+ const sale=await req('/sales',{clientKey:randomUUID(),locationId:loc,lines:[{productId:p.id,quantity:'2'}]});
+ const checkout=await req('/sales/'+sale.body.id+'/checkout',{clientKey:randomUUID(),revision:0,expectedTotal:'24',payment:{method:'CASH',received:'24'},confirm:true});
+ expect(checkout.status,checkout.text).toBe(200);
+ expect(await inventory()).toBe('0.0000');
+ const final=await req(`/workflows/reports?view=summary&from=${day}&to=${day}`);
+ expect(final.body.estimatedProfit).toBe('4.0000');
 });
 
 it('fully depletes the actual remaining FIFO value after precision changes between withdrawals',async()=>{

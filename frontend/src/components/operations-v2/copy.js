@@ -1,6 +1,6 @@
 export const operationsCopy={
  en:{exportDocumentCsv:'Export document CSV',documentCurrency:'Document currency',packName:'Pack',unitsPerPack:'Base units per pack',
- recordSearchPlaceholder:'Search by name or code',editDocument:'Edit draft',
+ recordSearchPlaceholder:'Search by name or code',invoiceTotal:'Invoice total after rounding each line',editDocument:'Edit draft',
  inventory:'Inventory',inventoryHint:'Stock is tracked separately at every warehouse and shop. Only confirmed receiving adds quantities.',
  suppliers:'Suppliers',suppliersHint:'Keep supplier contacts and purchase history together.',purchases:'Purchasing & receiving',purchasesHint:'Order goods for later, or receive goods that have arrived.',
  'inventory.view':'View stock and movements','suppliers.view':'View suppliers','suppliers.manage':'Manage suppliers','purchasing.view':'View purchase documents','purchasing.manage':'Manage purchase orders','receiving.create':'Prepare receiving documents','receiving.confirm':'Confirm receiving and add stock',
@@ -22,7 +22,7 @@ export const operationsCopy={
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
  ar:{exportDocumentCsv:'تصدير المستند CSV',documentCurrency:'عملة المستند',packName:'العبوة',unitsPerPack:'عدد الوحدات الأساسية في العبوة',
- recordSearchPlaceholder:'ابحث بالاسم أو الرمز',editDocument:'تعديل المسودة',
+ recordSearchPlaceholder:'ابحث بالاسم أو الرمز',invoiceTotal:'إجمالي الفاتورة بعد تقريب كل بند',editDocument:'تعديل المسودة',
  inventory:'المخزون',inventoryHint:'يُتابع المخزون بشكل مستقل لكل مستودع ومتجر. تُضاف الكميات فقط بعد تأكيد الاستلام.',
  suppliers:'الموردون',suppliersHint:'بيانات الموردين وسجل مشترياتك منهم.',purchases:'الشراء والاستلام',purchasesHint:'اطلب بضاعة لاحقاً، أو سجّل بضاعة وصلت بالفعل.',
  'inventory.view':'عرض المخزون والحركات','suppliers.view':'عرض الموردين','suppliers.manage':'إدارة الموردين','purchasing.view':'عرض مستندات الشراء','purchasing.manage':'إدارة أوامر الشراء','receiving.create':'إعداد مستندات الاستلام','receiving.confirm':'تأكيد الاستلام وإضافة المخزون',

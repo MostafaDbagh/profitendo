@@ -22,6 +22,10 @@ export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
   if (doc.notes) rows.push([c('notes'), doc.notes]);
   if (showCost) rows.push([c('documentCurrency'), doc.currency], [c('totalValue'), csvAmount(doc.totalValue)]);
 
+  if (showCost && doc.invoiceTotal != null) {
+    rows.push([c('invoiceTotal'), csvAmount(doc.invoiceTotal)]);
+  }
+
   const hasPacks = !planned && doc.lines.some(line => line.packName);
   const headers = planned ? ['productName', 'quantity', 'receivedQuantity'] : [
     'productName', 'sku', 'barcodes', 'unit',

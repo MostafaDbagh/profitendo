@@ -1,3 +1,4 @@
+import { revalueProduct } from '../operations/valuation.js';
 import {exactProductCode} from './contracts.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ReceiptMatchIndex, importCandidates } from './receipt-matches.js';
@@ -110,6 +111,11 @@ export class CatalogueService {
       await validateReferences(tx,businessId,{category:input.category},current.category);
       const {revision,barcodes,...data}=input;
       const changed=await tx.product.updateMany({where:{id,businessId,revision},data:{...data,revision:{increment:1}}});if(!changed.count)throw conflict();
+      if(input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice) && !access.business.fifoStartedAt){
+        if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
+        await revalueProduct(tx,{businessId,actorId:ctx.user.id,productId:id,sku:current.sku,currency:access.business.baseCurrency,
+          oldPrice:current.purchasePrice.toFixed(4),newPrice:input.purchasePrice});
+      }
       if(barcodes!==undefined){await tx.productBarcode.deleteMany({where:{businessId,productId:id}});await tx.productBarcode.createMany({data:barcodes.map(value=>({businessId,productId:id,value}))});}
       // The general business audit must not leak confidential price values.
       await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'product.updated',targetId:id,changes:{fields:Object.keys(input).filter(key=>key!=='revision')}}});

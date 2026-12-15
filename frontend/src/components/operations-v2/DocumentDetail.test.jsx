@@ -52,9 +52,21 @@ test('rounds amounts on the invoice while exporting exact costs and totals', asy
  expect(csv).toContain('"5892.5983","5892.5983"');
  expect(csv).not.toContain('5,892.60');
 });
+test.each(['en','ar'])('displays the amount payable and exports both exact and invoice totals (%s)', async lang=>{
+ doc={...doc,status:'COMPLETED',totalValue:'2.01000000',invoiceTotal:'2.0200',
+  lines:['first','second'].map(id=>({...doc.lines[0],id,quantity:'1',baseQuantity:'1',unitCost:'1.005',lineTotal:'1.00500000'}))};
+ await render({},lang);
+ expect(host.textContent).toContain('2.02 USD');
+ expect(host.textContent).not.toContain('2.01 USD');
+ button(operationsCopy[lang].exportDocumentCsv).click();
+ const {csv}=downloadCsv.mock.calls[0][0];
+ expect(csv).toContain('"2.01"');
+ expect(csv).toContain('"'+operationsCopy[lang].invoiceTotal+'","2.02"');
+});
 test('exports a cancelled receipt without cost columns, amounts or currency for restricted staff',async()=>{
- doc={...doc,status:'CANCELLED',totalValue:'987.65430000'};
+ doc={...doc,status:'CANCELLED',totalValue:'987.65430000',invoiceTotal:'987.6500'};
  await render({'catalogue.cost':false});
+ expect(host.textContent).not.toMatch(/987\.65|USD/);
  button(operationsCopy.en.exportDocumentCsv).click();
  const {csv}=downloadCsv.mock.calls[0][0];
  expect(csv).toContain('"Cancelled"');

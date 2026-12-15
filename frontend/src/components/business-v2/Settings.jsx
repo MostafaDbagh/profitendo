@@ -21,7 +21,13 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
   const { setLang } = useLanguage();
   const [form, setForm] = useState(business), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
  const draft=useLocalDraft(`business-settings:${business.revision}`,{form},saved=>{setForm(saved.form);});
-  const locked = Boolean(business.currencyLocked || business.currencyLockedAt || business.booksClosedThrough || business.fifoStartedAt);
+  const locked = Boolean(business.currencyLocked || business.currencyLockedAt || business.booksClosedThrough || business.fifoStartedAt || form.fifoStartedAt);
+  // Only advance the form for our own change. An intervening settings edit
+  // must still be detected when the owner saves the rest of the form.
+  const onActivated = ({activeSince, revision}, currency) => setForm(current => ({
+    ...current, fifoStartedAt:activeSince, baseCurrency:currency,
+    revision:revision === current.revision + 1 ? revision : current.revision,
+  }));
   const editable = permissions['business.edit'];
   const syria = form.countryCode === 'SY';
   const countryNames = new Intl.DisplayNames([lang === 'ar' ? 'ar' : 'en'], {type:'region'});
@@ -81,7 +87,13 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
       </Disclosure>}
     </fieldset>
     {editable && <button className={primaryClass} disabled={busy || error === 'REVISION_CONFLICT' || (initialSetup && !form.countryCode)}>{busy ? c('saving') : initialSetup ? (lang === 'ar' ? 'بدء العمل' : 'Get started') : c('save')}</button>}
-  </form>{!initialSetup&&editable&&!pinLocked&&<Program {...{context,api,c,lang,reload}}/>}{!initialSetup && permissions['migration.manage'] && <Disclosure title={lang==='ar'?'إعدادات المحاسبة':'Accounting settings'} className="max-w-3xl"><FifoSettings {...{context,api,c,lang}}/></Disclosure>}{!initialSetup && editable && context.role === 'OWNER' && <>
+  </form>
+  {!initialSetup&&editable&&!pinLocked&&<Program {...{context,api,c,lang,reload}}/>}
+  {!initialSetup && !pinLocked && permissions['migration.manage'] &&
+    <Disclosure title={lang==='ar'?'إعدادات المحاسبة':'Accounting settings'} className="max-w-3xl">
+      <FifoSettings {...{context,api,c,lang,onActivated}} activeSince={form.fifoStartedAt}/>
+    </Disclosure>}
+  {!initialSetup && editable && context.role === 'OWNER' && <>
       {pinLocked ? <OwnerPinUnlock {...{context,api,c,lang,onPinStatus}} /> :
         <><BusinessBackup {...{context,api,c,lang}}/><DangerZone {...{context,api,c,lang,reload}}/></>}
     </>}</PageLayout>;
