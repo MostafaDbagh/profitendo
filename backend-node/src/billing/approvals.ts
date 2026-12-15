@@ -1,5 +1,5 @@
 import {latestTerm,requirePaymentAmount,upgradeQuote} from './upgrade.js';
-import {manualMethod, paymentDetailsSchema, readPaymentDetails, requirePaymentMethod, savePaymentDetails} from './payment-details.js';
+import {manualMethod, paymentDetailsSchema, readPaymentSetup, requirePaymentMethod, savePaymentDetails} from './payment-details.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AuthService, Tx } from '../auth/service.js';
@@ -44,7 +44,7 @@ export function approvalRouter(auth:AuthService){
     const row=await tx.paidApproval.findFirst({where:{businessId,status:'PENDING'},include,orderBy:[{createdAt:'desc'},{id:'desc'}]});
     if(row) pending={...row,plan:row.requestedPlan??row.plan};
   }
-  return {page,pageSize,total,items,pending,paymentDetails:await readPaymentDetails(tx)};
+  return {page,pageSize,total,items,pending,...await readPaymentSetup(tx)};
  })));
  router.post('/businesses/:businessId/approvals',validateBody(z.union([z.object({planId:z.uuid()}).strict(),z.object({planId:z.uuid().optional(),planRevision:z.number().int().nonnegative().optional(),expectedAmountMinor:z.number().int().positive().optional(),expectedPaymentId:z.uuid().optional(),method:manualMethod,detailsRevision:z.number().int().nonnegative().optional()}).strict()])),async(req,res)=>{
   const businessId=String(req.params.businessId);await auth.limit('paid-requests',ctx(res).user.id,10,3600);
@@ -140,7 +140,7 @@ export function approvalRouter(auth:AuthService){
   res.json(await auth.transaction(async tx=>{await requirePlatform(auth,tx,ctx(res));const where=status==='ALL'?{}:{status};
    const rows=await tx.paidApproval.findMany({where,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],
     include:{plan:true,requestedPlan:true,business:{select:{name:true,suspendedAt:true,manualPayments:{where:{supersededAt:null},orderBy:{endsAt:'desc'},take:1,select:{id:true,planId:true,endsAt:true}}}}}});
-   return {page,pageSize:25,paymentDetails:await readPaymentDetails(tx),total:await tx.paidApproval.count({where}),items:rows.map(({business,requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan,businessName:business.name,suspendedAt:business.suspendedAt,currentPayment:business.manualPayments[0]??null}))};
+   return {page,pageSize:25,...await readPaymentSetup(tx),total:await tx.paidApproval.count({where}),items:rows.map(({business,requestedPlan,...row})=>({...row,plan:requestedPlan??row.plan,businessName:business.name,suspendedAt:business.suspendedAt,currentPayment:business.manualPayments[0]??null}))};
   }));
  });
  router.patch('/approvals/:id/instructions',validateBody(z.object({revision:z.number().int().nonnegative(),instructions:z.string().trim().min(1).max(1000)}).strict()),async(req,res)=>res.json(await auth.transaction(async tx=>{

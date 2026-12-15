@@ -597,3 +597,31 @@ for(const interval of ['MONTH','YEAR']) it('charges each remaining prepaid '+int
  const again=await write(payments,{...pay(top),expectedPaymentId:upgraded.body.id,replaceActivePlan:true,expectedAmountMinor:10000});
  expect(again.body).toMatchObject({amountMinor:10000,endsAt:last.body.endsAt});
 });
+
+it('previews PayPal until Super Admin saves and honors a later decision to disable it',async()=>{
+ const where={key:paymentDetailsKey},owner=await actor();
+ const saved=await db.systemMetadata.findUniqueOrThrow({where});
+ const business=await db.business.create({data:{name:'First payment configuration'}});
+ bids.push(business.id);
+ await db.membership.create({data:{businessId:business.id,userId:owner.user.id,role:'OWNER'}});
+ const path='/billing/businesses/'+business.id+'/approvals';
+ try{
+  await db.systemMetadata.delete({where});
+  const setup=(await get(path+'?page=1',owner)).body;
+  const initial=setup.paymentDetails;
+  expect(setup.paymentPreview.ar.SHAM_CASH).toContain('SHAM-DEMO-001');
+  expect(setup.paymentPreview.en.BANK_TRANSFER).toContain('XX00 DEMO');
+  expect(setup.paymentPreview.ar.PAYPAL).toBe(initial.PAYPAL);
+  expect((await get('/billing/approvals?page=1')).body.paymentPreview).toEqual(setup.paymentPreview);
+  expect(initial).toEqual({revision:0,SHAM_CASH:'',CASH:'',BANK_TRANSFER:'',PAYPAL:'mostafadbagh52@gmail.com'});
+  expect((await write(path,{planId,method:'PAYPAL',detailsRevision:0},owner)).body.error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
+  const live=await write('/billing/payment-details',{...initial,PAYPAL:'edited@example.test'},admin,'patch');
+  expect(live.status,live.text).toBe(200);
+  expect((await get(path+'?page=1',owner)).body).not.toHaveProperty('paymentPreview');
+  expect((await get(path+'?page=1',owner)).body.paymentDetails.PAYPAL).toBe('edited@example.test');
+  expect((await write('/billing/payment-details',{...live.body,PAYPAL:''},admin,'patch')).status).toBe(200);
+  expect((await get(path+'?page=1',owner)).body.paymentDetails.PAYPAL).toBe('');
+ }finally{
+  await db.systemMetadata.upsert({where,create:saved,update:{value:saved.value}});
+ }
+});

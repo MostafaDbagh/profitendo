@@ -21,8 +21,8 @@ afterEach(() => {
   host.remove();
 });
 
-async function render(lang,details,pending=null) {
-  const api=jest.fn(async()=>({paymentDetails:details,pending,items:[],total:0,pageSize:25}));
+async function render(lang,details,pending=null,paymentPreview) {
+  const api=jest.fn(async()=>({paymentDetails:details,paymentPreview,pending,items:[],total:0,pageSize:25}));
   await act(async()=>root.render(<LanguageProvider><PaidAccess api={api} businessId="shop"
     lang={lang} billing={{data:{plans:[plan]}}}/></LanguageProvider>));
   if(!pending)act(()=>host.querySelector('button[aria-pressed]').click());
@@ -51,8 +51,22 @@ it('hides unconfigured methods and selects the first available one',async()=>{
   expect(host.textContent).toContain('Bank 02');
 });
 
-it('keeps confirmation unavailable until the platform configures a payment method',async()=>{
-  await render('en',{revision:0,SHAM_CASH:'',BANK_TRANSFER:'',CASH:'',PAYPAL:''});
+it.each(['ar','en'])('previews all four methods before setup without accepting payment in %s',async lang=>{
+  const labels={SHAM_CASH:'API wallet',BANK_TRANSFER:'API bank',CASH:'API office',PAYPAL:'owner@example.test'};
+  const api=await render(lang,{revision:0,SHAM_CASH:'',BANK_TRANSFER:'',CASH:'',PAYPAL:labels.PAYPAL},null,{[lang]:labels});
+  expect(host.textContent).toContain(lang==='ar'?'بيانات تجريبية':'Sample details');
+  const radios=host.querySelectorAll('input[type=radio]');
+  expect(radios).toHaveLength(4);
+  for(const radio of radios){
+    act(()=>radio.click());
+    expect(host.querySelector('[aria-live=polite]').textContent).toContain(labels[radio.value]);
+  }
+  expect(host.textContent).not.toContain(lang==='ar'?'تأكيد الاشتراك':'Confirm subscription');
+  expect(api.mock.calls.some(([,opts])=>['POST','PATCH'].includes(opts?.method))).toBe(false);
+});
+
+it('respects an explicit decision to disable all methods',async()=>{
+  await render('en',{revision:1,SHAM_CASH:'',BANK_TRANSFER:'',CASH:'',PAYPAL:''});
   expect(host.textContent).not.toContain('Confirm subscription');
   expect(host.textContent).toContain('Payment details are unavailable');
 });
