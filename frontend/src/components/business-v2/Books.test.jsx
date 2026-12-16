@@ -40,7 +40,7 @@ for (const lang of ['ar', 'en']) {
     expect(api).toHaveBeenCalledTimes(1);
   });
   test('keeps account codes hidden on the trial balance and chart in ' + lang, async () => {
-    const api = jest.fn().mockResolvedValueOnce({ items: accounts }).mockResolvedValue({
+    const api = jest.fn().mockResolvedValueOnce({ items: accounts }).mockResolvedValueOnce({
       currency: 'USD', currencies: ['USD'], locations: [], metrics: { debit: '45.00', credit: '45.00' },
       trial: [{ purpose: 'cash', opening: '0.00', debit: '45.00', credit: '0.00', balance: '45.00' }],
     });
@@ -57,9 +57,10 @@ for (const lang of ['ar', 'en']) {
     expect(host.querySelector('tbody td').textContent).toBe(name);
     expect(host.querySelector('#show-account-codes')).toBeNull();
     expect(host.querySelector('tbody td:last-child').textContent).toBe('45.00');
+    api.mockResolvedValueOnce({items:accounts});
     await changeView('chart');
     expect(host.querySelector('li').textContent).not.toContain('1010');
-    expect(api).toHaveBeenCalledTimes(2);
+    expect(api).toHaveBeenCalledTimes(3);
   });
   test('blocks a second close when yesterday is already locked in ' + lang, async () => {
     const api = jest

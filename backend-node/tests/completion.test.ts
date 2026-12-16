@@ -22,6 +22,11 @@ async function actor(role:'OWNER'|'CASHIER'|'SUPER_ADMIN',tenant=business,locati
 const cookie=(ctx:AuthContext)=>`pl_session=${ctx.token}`;
 const get=(path='',who=owner,b=business)=>request(app).get(`/api/businesses/${b}/workflows${path}`).set('Cookie',cookie(who));
 const write=(path:string,body:object,who=owner,method:'post'|'patch'='post',b=business)=>request(app)[method](`/api/businesses/${b}/workflows${path}`).set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token)).send(body);
+async function chartAmount(source:string){
+ const response=await request(app).get(`/api/businesses/${business}/accounts`).set('Cookie',cookie(owner));
+ expect(response.status,response.text).toBe(200);
+ return Number(response.body.activity.records.find((r:{source:string;currency:string})=>r.source===source&&r.currency==='USD')?.amount??0);
+}
 async function stock(locationId:string,productId=product){return (await db.stockBalance.findFirst({where:{businessId:business,locationId,productId}}))?.onHand.toFixed(4)??'0.0000';}
 async function funded(quantity='100'){
  const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product',unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
@@ -184,8 +189,11 @@ it('supplier returns reduce stock, create credits, and support partial payments 
  expect((await pay('SUPPLIER_REFUND','11',{sourceId:r.id})).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');expect((await pay('SUPPLIER_REFUND','10',{sourceId:r.id})).status).toBe(201);balance=await get(`/balances/${r.id}?kind=SUPPLIER`);expect(balance.body.refundDue).toBe('0.0000');
 });
 it('customer refunds are capped and payment recording never changes stock',async()=>{
+ const dueBefore=await chartAmount('refundDue');
  const s=await sold(),l=s.lines[0],r=await adjustment('CUSTOMER_RETURN',[{productId:l.productId,sourceLineId:l.id,quantity:'1'}],{sourceId:s.id});await approve(r);const before=await stock(source,l.productId),input={clientKey:randomUUID(),kind:'CUSTOMER_REFUND',locationId:source,sourceId:r.id,amount:'7',method:'CARD',reference:'Refund terminal',reason:'Customer refund paid',confirm:true};
- const result=await Promise.all([write('/payments',input),write('/payments',input)]);expect(result.map(r=>r.status)).toEqual([201,201]);expect(result[0]!.body.id).toBe(result[1]!.body.id);expect((await pay('CUSTOMER_REFUND','6',{sourceId:r.id})).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');expect((await pay('CUSTOMER_REFUND','5',{sourceId:r.id})).status).toBe(201);expect(await stock(source,l.productId)).toBe(before);
+ const result=await Promise.all([write('/payments',input),write('/payments',input)]);expect(result.map(r=>r.status)).toEqual([201,201]);expect(result[0]!.body.id).toBe(result[1]!.body.id);
+ expect(await chartAmount('refundDue')).toBeCloseTo(dueBefore+5);
+ expect((await pay('CUSTOMER_REFUND','6',{sourceId:r.id})).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');expect((await pay('CUSTOMER_REFUND','5',{sourceId:r.id})).status).toBe(201);expect(await stock(source,l.productId)).toBe(before);
 });
 it('returns selected invoice items first and credits only the outstanding quantities on a full return',async()=>{
  const a=await funded('10'),b=await funded('10');
@@ -514,6 +522,8 @@ it('refunds snapshotted tax across partial returns and excludes it from estimate
    const approved=await approve(ret);expect(approved.status,approved.text).toBe(200);refunded+=Number(approved.body.total);tax+=Number(approved.body.lines[0].tax);
   }
   expect(refunded).toBe(31.5);expect(tax).toBe(1.5);
+  expect(await chartAmount('returnedTax')).toBeCloseTo(1.5);
+  expect(await chartAmount('netTax')).toBeCloseTo((await chartAmount('salesTax'))-1.5);
   const final=(await summary()).body;expect(Number(final.netSales)).toBe(Number(before.netSales));
  }finally{await db.business.update({where:{id:business},data:{salesTaxRate:'0'}});}
 });

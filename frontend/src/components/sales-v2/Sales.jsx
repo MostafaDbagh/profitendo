@@ -57,6 +57,7 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  const timezone=context.business.timezone||'UTC';
  const calendar=useMemo(()=>new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}),[timezone]);
  const [filters,setFilters]=useState(()=>{
+  if(initialAction==='chart-history')return {from:'',to:'',followToday:false,status:'',page:1};
   const today=calendar.format(new Date());
   return {from:today,to:today,followToday:true,status:'',page:1};
  });

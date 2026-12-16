@@ -214,7 +214,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
   </Modal>}
  </div></>;
 }
-export default function Payments({context,api,c,lang,mode,initialAction}){const expensesOnly=mode==='expenses';const [selected,setSelected]=useState(null),[success,setSuccess]=useState(''),[editing,setEditing]=useState(context.permissions['payments.manage']&&['new','refund'].includes(initialAction)?initialAction:false),[view,setView]=useState(!expensesOnly&&context.permissions['cash.close']?'cash':'entries'),[location,setLocation]=useState(null),[cashVersion,setCashVersion]=useState(0),[page,setPage]=useState(1);
+export default function Payments({context,api,c,lang,mode,initialAction}){const expensesOnly=mode==='expenses';const [selected,setSelected]=useState(null),[success,setSuccess]=useState(''),[editing,setEditing]=useState(context.permissions['payments.manage']&&['new','refund'].includes(initialAction)?initialAction:false),[view,setView]=useState(initialAction!=='chart-history'&&!expensesOnly&&context.permissions['cash.close']?'cash':'entries'),[location,setLocation]=useState(null),[cashVersion,setCashVersion]=useState(0),[page,setPage]=useState(1);
  const [dates,setDates]=useState({from:'',to:''});
  const invalidRange=!!(dates.from&&dates.to&&dates.from>dates.to);
  const query=new URLSearchParams({page:String(page)});

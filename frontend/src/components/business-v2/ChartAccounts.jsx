@@ -1,6 +1,6 @@
 import {mutedButtonClass} from '../page-layout/tokens';
 import Books from './Books';
-import AccountActivity from './AccountActivity';
+import AccountActivity, {emptyActivityLabel} from './AccountActivity';
 import {formatQuantity} from '../../lib/quantity';
 import {PartnerEquity} from './Partners';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
@@ -96,7 +96,7 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
     setView('ledger');
   }
   function changeView(next){
-    if(next==='chart' && ['setup','match'].includes(view))reload();
+    if(next==='chart' && view!=='chart')reload();
     setView(next);
   }
   const tabs=lang==='ar'
@@ -173,11 +173,15 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
     {!dialog && <Feedback error={error||loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
     {data && !sections.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
+    {data&&<div className="flex flex-wrap items-center justify-between gap-2">
+    {!activity&&<p role="status" className="text-sm text-amber-800">{lang==='ar'?'بيانات الحركات غير متاحة حالياً.':'Activity is unavailable.'}</p>}
     {activity&&<p className="text-sm text-slate-600">
-      {lang==='ar'?'الحركات المسجلة في جميع المواقع، لكل عملة على حدة.':'Recorded activity across all locations, by currency.'}
+      {lang==='ar'?'جميع الفترات والمواقع، لكل عملة على حدة.':'All dates and locations, by currency.'}
       {' '}{activity.ledger?(lang==='ar'?'رصيد الدفتر مستقل عن الحركات. الموجب مدين والسالب دائن.':'Ledger balances are separate. Positive is debit, negative is credit.')
         :(lang==='ar'?'أرصدة دفتر الأستاذ متاحة في خطتي النمو والاحترافية.':'Ledger balances are available on Growth and Pro.')}
     </p>}
+    <button type="button" className={buttonClass} onClick={reload}>{lang==='ar'?'تحديث البيانات':'Refresh data'}</button>
+    </div>}
     <div className="grid items-start gap-4 xl:grid-cols-2">
       {sections.map(({group,heading,children})=>(
         <section key={group} aria-labelledby={`chart-group-${group}`} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -193,7 +197,7 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
           </div>
           {group==='expenses'&&activity&&<div className="border-b border-slate-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
             <div className="flex flex-wrap justify-between gap-2 font-semibold">
-              <span>{lang==='ar'?'صافي المصروفات المسجّلة':'Net recorded expenses'}</span>
+              <span>{lang==='ar'?'صافي سجل المصروفات':'Net expense register total'}</span>
               {activity.records.filter(r=>r.purpose==='group_expenses').map(r=><bdi dir="ltr" key={r.currency}>{formatQuantity(r.amount)} {r.currency}</bdi>)}
               {!activity.records.some(r=>r.purpose==='group_expenses')&&<span>{c('empty')}</span>}
             </div>
@@ -202,9 +206,9 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
           <ul className="divide-y divide-slate-100">
             {children.map(account=><li key={account.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:px-4">
               <div className="flex min-w-32 flex-1 items-baseline gap-2">
-                <span className="min-w-0 break-words text-sm font-medium">{account.name}
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3 break-words text-sm font-medium">{account.name}
                   {activity && account.purpose && !hasActivity(account.purpose) &&
-                    <span className="text-xs font-normal text-slate-500"> {lang==='ar'?'(لا توجد حركات مسجلة)':'(No recorded activity)'}</span>}
+                    <span className="rounded-full bg-yellow-100 px-1.5 py-0.5 text-xs font-normal text-yellow-900 sm:px-2"> ({emptyActivityLabel(account.purpose,lang)})</span>}
                 </span>
               </div>
               <Nature nature={account.nature} text={text}/>

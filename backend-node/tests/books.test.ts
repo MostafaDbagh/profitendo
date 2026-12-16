@@ -201,6 +201,12 @@ it('reconciles cash, inventory, taxes and profit through actual shop operations'
   expect(snapshot.status,snapshot.text).toBe(200);
   const activity=snapshot.body.activity;
   expect(activity.ledger).toBe(true);
+  expect(activity.records).toEqual(expect.arrayContaining([
+    expect.objectContaining({purpose:'refund',source:'refundIssued',currency:'USD',amount:'30.0000'}),
+    expect.objectContaining({purpose:'refund',source:'refundDue',currency:'USD',amount:'0.0000'}),
+    expect.objectContaining({purpose:'supplier',source:'purchases',currency:'USD',amount:'500.0000'}),
+    expect.objectContaining({purpose:'supplier',source:'supplierDue',currency:'USD',amount:'0.0000'}),
+  ]));
   for(const line of r.body.trial)expect(activity.balances).toContainEqual({currency:'USD',purpose:line.purpose,amount:line.balance});
   expect(activity.records).toContainEqual({purpose:'utilities',source:'expense',currency:'USD',amount:'50.0000',count:1});
   expect(activity.records).toContainEqual({purpose:'sales',source:'gross',currency:'USD',amount:'300.0000',count:1});
@@ -613,6 +619,9 @@ it('keeps unrelated supplier credits and payables on opposite sides of the balan
     confirm: true,
   });
   const end = (await read()).body.metrics;
+  expect((await chart()).body.activity.records).toContainEqual(expect.objectContaining({
+    purpose:'supplier',source:'advance',currency:'USD',amount:'40.0000',
+  }));
   expect(end.assets).toEqual(start.assets);
   expect(end.liabilities).toEqual(start.liabilities);
 });

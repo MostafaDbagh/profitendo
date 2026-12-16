@@ -5,7 +5,17 @@ import {useResource} from './useBusinessApi';
 import {Feedback, LoadingState, Pager} from './UI';
 
 const sources = {
-  gross:['Gross sales','إجمالي المبيعات'], discount:['Discounts','الخصومات'],
+  gross:['Sales before tax and discounts','المبيعات قبل الضريبة والخصومات'],
+  invoiceTotal:['Invoice total','إجمالي الفواتير'],
+  refundIssued:['Return credits','قيمة المرتجعات المستحقة'],
+  refundDue:['Still owed to customers','المتبقي للعملاء'],
+  excess:['Excess refunds','مبالغ مستردة زائدة'],
+  returnedTax:['Tax on returns','ضريبة المرتجعات'],
+  netTax:['Net sales tax','صافي ضريبة المبيعات'],
+  purchases:['Goods received','قيمة البضائع المستلمة'],
+  supplierReturns:['Supplier returns','مرتجعات الموردين'],
+  supplierDue:['Due to suppliers','المتبقي للموردين'],
+  advance:['Recoverable from suppliers','المستحق من الموردين'], discount:['Discounts','الخصومات'],
   returned:['Returns incl. tax','المرتجعات مع الضريبة'], salesTax:['Tax on sales','ضريبة المبيعات'],
   refundPaid:['Refunds paid','المبالغ المستردة المدفوعة'], collected:['Sales receipts','مقبوضات المبيعات'],
   paid:['Payments','المدفوعات'], received:['Receipts','المقبوضات'],
@@ -17,6 +27,19 @@ const counts = {
   inventory:['Stock positions','أصناف حسب الموقع'], cost:['Completed sales','مبيعات مكتملة'],
   damage:['Damage records','سجلات التالف'], variance:['Stock counts','عمليات الجرد'], loss:['Loss events','حالات الفاقد'],
 };
+const emptyLabels = {
+  customers:['No registered customers','لا يوجد عملاء مسجّلون'],
+  inventory:['No stock on hand','لا يوجد رصيد مخزون حالياً'],
+  capital:['No owner deposits','لا توجد إيداعات للمالك'],
+  drawings:['No owner withdrawals','لا توجد مسحوبات للمالك'],
+  card:['No card sales or customer refunds','لا توجد مبيعات أو مرتجعات عملاء بالبطاقة'],
+  cost:['No completed sales','لا توجد مبيعات مكتملة'],
+  tax:['No sales tax recorded','لا توجد ضريبة مبيعات مسجلة'],
+};
+export function emptyActivityLabel(purpose,lang) {
+  return emptyLabels[purpose]?.[lang==='ar'?1:0] || (lang==='ar'?'لا توجد حركات مسجلة':'No recorded activity');
+}
+
 const sections = {
   cash:'payments', bank:'payments', card:'sales', inventory:'inventory', customers:'customers',
   supplier:'suppliers', refund:'returns', tax:'sales', capital:'payments', drawings:'payments',
@@ -75,12 +98,13 @@ export default function AccountActivity({account,activity,context,api,lang,c,ope
     {records.filter(row=>row.source!=='expense').map(row=><div key={row.source+row.currency} className="flex flex-wrap justify-between gap-2 text-slate-600">
       <span>{sources[row.source]?.[index]}</span>{amount(row)}
     </div>)}
+    {purpose==='bank'&&records.length>0&&<p className="text-xs text-slate-600">{ar?'تُسجّل مدفوعات البطاقة الخارجية ضمن البنك.':'External card payments are included in bank payments.'}</p>}
     {count>0&&<p className="text-slate-600">{counts[purpose][index]} · {count}</p>}
     <div className="flex flex-wrap items-center gap-x-4">
       {balances.map(row=><button type="button" className={linkClass} key={row.currency} onClick={()=>openLedger(purpose,row.currency)}>
         {ar?'رصيد الدفتر':'Ledger balance'} · {amount(row)}
       </button>)}
-      {hasSource&&<button type="button" className={linkClass} onClick={()=>onSection(section)}>{c(section)}</button>}
+      {hasSource&&<button type="button" className={linkClass} onClick={()=>onSection(section,['sales','payments'].includes(section)?'chart-history':undefined)}>{c(section)}</button>}
     </div>
   </div>;
 }
