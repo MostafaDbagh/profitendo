@@ -598,7 +598,7 @@ for(const interval of ['MONTH','YEAR']) it('charges each remaining prepaid '+int
  expect(again.body).toMatchObject({amountMinor:10000,endsAt:last.body.endsAt});
 });
 
-it('accepts only PayPal requests before setup and honors subsequent Super Admin changes',async()=>{
+it('accepts all manual payment requests before setup and honors subsequent Super Admin changes',async()=>{
  const where={key:paymentDetailsKey},owner=await actor();
  const saved=await db.systemMetadata.findUniqueOrThrow({where});
  const business=await db.business.create({data:{name:'First payment configuration'}});
@@ -609,17 +609,19 @@ it('accepts only PayPal requests before setup and honors subsequent Super Admin 
   await db.systemMetadata.delete({where});
   const setup=(await get(path+'?page=1',owner)).body;
   const initial=setup.paymentDetails;
-  expect(setup.paymentPreview.ar.SHAM_CASH).toContain('SHAM-DEMO-001');
-  expect(setup.paymentPreview.en.BANK_TRANSFER).toContain('XX00 DEMO');
-  expect(setup.paymentPreview.ar.PAYPAL).toBe(initial.PAYPAL);
-  expect((await get('/billing/approvals?page=1')).body.paymentPreview).toEqual(setup.paymentPreview);
-  expect(initial).toEqual({revision:0,SHAM_CASH:'',CASH:'',BANK_TRANSFER:'',PAYPAL:'mostafadbagh52@gmail.com'});
-  for(const method of ['SHAM_CASH','BANK_TRANSFER','CASH']){
-   expect((await write(path,{planId,method,detailsRevision:0},owner)).body.error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
+  expect(setup).not.toHaveProperty('paymentPreview');
+  expect((await get('/billing/approvals?page=1')).body.paymentDetails).toEqual(initial);
+  expect(initial).toMatchObject({revision:0,PAYPAL:'mostafadbagh52@gmail.com'});
+  for(const method of ['SHAM_CASH','BANK_TRANSFER','CASH','PAYPAL']){
+   if(method!=='PAYPAL')expect(initial[method]).toMatch(/انتظر.*\nWait for the administrator/);
+   const submitted=await write(path,{planId,method,detailsRevision:0},owner);
+   expect(submitted.body).toMatchObject({paymentMethod:method,status:'PENDING',requestedPlanId:planId});
+   const cancelled=await write('/billing/businesses/'+business.id+'/cancel-manual',
+    {kind:'request',id:submitted.body.id,revision:submitted.body.revision},owner);
+   expect(cancelled.status,cancelled.text).toBe(200);
   }
-  const submitted=await write(path,{planId,method:'PAYPAL',detailsRevision:0},owner);
-  expect(submitted.body).toMatchObject({paymentMethod:'PAYPAL',status:'PENDING',requestedPlanId:planId});
-  const live=await write('/billing/payment-details',{...initial,PAYPAL:'edited@example.test'},admin,'patch');
+  const live=await write('/billing/payment-details',{...initial,SHAM_CASH:'',PAYPAL:'edited@example.test'},admin,'patch');
+  expect((await write(path,{planId,method:'SHAM_CASH',detailsRevision:1},owner)).body.error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
   expect(live.status,live.text).toBe(200);
   expect((await get(path+'?page=1',owner)).body).not.toHaveProperty('paymentPreview');
   expect((await get(path+'?page=1',owner)).body.paymentDetails.PAYPAL).toBe('edited@example.test');
