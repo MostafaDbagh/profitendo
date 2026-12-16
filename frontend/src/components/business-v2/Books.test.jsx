@@ -166,3 +166,13 @@ test.each(['ar','en'])('opens the linked expense records and correct ledger curr
   expect(host.querySelector('#ledger-account').value).toBe('other');
   expect(host.querySelector('#books-currency').value).toBe('USD');
 });
+
+test.each(['ar','en'])('places the empty activity note beside the %s account name only when no records exist', async lang=>{
+  const item={...accounts[1],category:'expenses',purpose:'communications',name:'Phone and internet',nameAr:'اتصالات وإنترنت'};
+  const api=jest.fn(async()=>({items:[item,{...item,code:'6080',purpose:'fees',name:'Fees',nameAr:'رسوم'}],
+    activity:{counts:{},balances:[],records:[{purpose:'fees',source:'expense',amount:'0',currency:'USD',count:2}]}}));
+  await act(async()=>root.render(<LanguageProvider><ChartAccounts {...{api,context,lang}} c={k=>k}/></LanguageProvider>));
+  const [empty,corrected]=host.querySelectorAll('li');
+  expect(empty.querySelector('span').textContent).toBe(lang==='ar'?'اتصالات وإنترنت (لا توجد حركات مسجلة)':'Phone and internet (No recorded activity)');
+  expect(corrected.textContent).not.toMatch(/لا توجد حركات مسجلة|No recorded activity/);
+});

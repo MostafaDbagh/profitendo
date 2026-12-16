@@ -88,6 +88,9 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
   const [view,setView]=useState('chart');
   const [ledger,setLedger]=useState(null);
   const activity=data?.activity;
+  const hasActivity=purpose=>activity?.counts[purpose]>0 ||
+    activity?.records.some(row=>row.purpose===purpose) ||
+    activity?.balances.some(row=>row.purpose===purpose);
   function openLedger(account,currency){
     setLedger({account,currency});
     setView('ledger');
@@ -108,8 +111,7 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
     const showAll=heading&&matches(heading);
     const children=accounts.filter(row=>row.category===group&&row!==heading
       && (showExtra||query||!['refund','variance'].includes(row.purpose)
-        ||activity?.counts[row.purpose]||activity?.records.some(r=>r.purpose===row.purpose)
-        ||activity?.balances.some(r=>r.purpose===row.purpose))
+        ||hasActivity(row.purpose))
       && (showAll||matches(row)));
     return {group,heading,children};
   }).filter(({children,heading})=>children.length||(heading&&matches(heading)));
@@ -200,7 +202,10 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
           <ul className="divide-y divide-slate-100">
             {children.map(account=><li key={account.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:px-4">
               <div className="flex min-w-32 flex-1 items-baseline gap-2">
-                <span className="min-w-0 break-words text-sm font-medium">{account.name}</span>
+                <span className="min-w-0 break-words text-sm font-medium">{account.name}
+                  {activity && account.purpose && !hasActivity(account.purpose) &&
+                    <span className="text-xs font-normal text-slate-500"> {lang==='ar'?'(لا توجد حركات مسجلة)':'(No recorded activity)'}</span>}
+                </span>
               </div>
               <Nature nature={account.nature} text={text}/>
               {!account.active&&<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{text.inactive}</span>}

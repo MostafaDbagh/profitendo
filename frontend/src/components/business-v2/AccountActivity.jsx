@@ -61,6 +61,7 @@ export default function AccountActivity({account,activity,context,api,lang,c,ope
   const expenses=records.filter(r=>r.source==='expense');
   const section=sections[purpose];
   const hasSource=section&&onSection&&visibleTabs?.includes(section);
+  if(!records.length&&!balances.length&&!count&&!hasSource)return null;
   return <div className="w-full min-w-0 space-y-1 pb-1 text-sm">
     {expenses.length>0&&<>
       <button type="button" className={linkClass+' flex-wrap'} aria-expanded={open} onClick={()=>setOpen(!open)}>
@@ -75,7 +76,6 @@ export default function AccountActivity({account,activity,context,api,lang,c,ope
       <span>{sources[row.source]?.[index]}</span>{amount(row)}
     </div>)}
     {count>0&&<p className="text-slate-600">{counts[purpose][index]} · {count}</p>}
-    {!records.length&&!balances.length&&!count&&<span className="text-xs text-slate-500">{ar?'لا توجد حركات مسجلة':'No recorded activity'}</span>}
     <div className="flex flex-wrap items-center gap-x-4">
       {balances.map(row=><button type="button" className={linkClass} key={row.currency} onClick={()=>openLedger(purpose,row.currency)}>
         {ar?'رصيد الدفتر':'Ledger balance'} · {amount(row)}
