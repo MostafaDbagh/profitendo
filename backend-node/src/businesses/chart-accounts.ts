@@ -1,3 +1,4 @@
+import {chartActivity} from './chart-activity.js';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { authHttp } from '../auth/http.js';
@@ -31,20 +32,25 @@ export function chartAccountsRouter(auth: AuthService) {
     if (access.membership.role !== 'OWNER') throw new ApiError(403,'FORBIDDEN','Only owners may manage the chart of accounts');
     requireOwnerPin(access);
     if (writable && !(await billingState(tx,businessId)).active) throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
-    return access.user.id;
+    return access;
   }
   router.get('/', async (req,res) => {
     const businessId = String((req.params as Record<string,string>).businessId);
     res.json(await auth.transaction(async tx => {
-      await owner(tx,res,businessId);
-      return {items:await readChartAccounts(tx,businessId)};
+      const {business,permissions}=await owner(tx,res,businessId);
+      const items=await readChartAccounts(tx,businessId);
+      const allowed=permissions['locations.all'] && permissions['locations.view'] && permissions['reports.view']
+        && permissions['catalogue.cost'] && permissions['payments.view'] && permissions['sales.view']
+        && permissions['purchasing.view'] && permissions['inventory.view'] && permissions['customers.view']
+        && permissions['suppliers.view'] && permissions['transfers.view'] && permissions['returns.view'] && permissions['counts.view'] && permissions['damage.view'];
+      return {items,activity:allowed ? await chartActivity(tx,businessId,business.timezone) : null};
     }));
   });
   router.post('/',validateBody(fields.extend({code:codeSchema})),async(req,res) => {
     const businessId=String(req.params.businessId), input=req.body as z.infer<typeof fields> & {code:string};
     try {
       res.status(201).json(await auth.transaction(async tx => {
-        const userId=await owner(tx,res,businessId,true);
+        const {user:{id:userId}}=await owner(tx,res,businessId,true);
         if(await tx.chartAccount.count({where:{businessId,purpose:null}})>=maxAccounts) {
           throw new ApiError(409,'ACCOUNT_LIMIT_REACHED','Account limit reached');
         }
@@ -61,7 +67,7 @@ export function chartAccountsRouter(auth: AuthService) {
     const businessId=String(req.params.businessId), code=String(req.params.code);
     const {revision:expected,...input}=req.body as z.infer<typeof editSchema>;
     res.json(await auth.transaction(async tx => {
-      const userId=await owner(tx,res,businessId,true);
+      const {user:{id:userId}}=await owner(tx,res,businessId,true);
       const where={businessId_code:{businessId,code}};
       const stored=await tx.chartAccount.findUnique({where});
       if(!stored) throw new ApiError(404,'NOT_FOUND','Account not found');
@@ -79,7 +85,7 @@ export function chartAccountsRouter(auth: AuthService) {
   router.delete('/:code',validateBody(z.object({revision}).strict()),async(req,res) => {
     const businessId=String(req.params.businessId), code=String(req.params.code);
     res.json(await auth.transaction(async tx => {
-      const userId=await owner(tx,res,businessId,true);
+      const {user:{id:userId}}=await owner(tx,res,businessId,true);
       const removed=await tx.chartAccount.deleteMany({where:{businessId,code,purpose:null,revision:req.body.revision}});
       if(!removed.count) throw new ApiError(409,'REVISION_CONFLICT','Reload before deleting');
       await tx.authAudit.create({data:{businessId,userId,action:'chart_account.deleted',changes:{code}}});

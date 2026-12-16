@@ -110,3 +110,59 @@ for (const lang of ['ar', 'en'])
         : ['Account', 'Opening balance', 'Debit', 'Credit', 'Closing balance'],
     );
   });
+
+test.each(['ar','en'])('mirrors partner records under equity without posting or mixing businesses in %s', async lang=>{
+  const partner={id:'p1',name:'Partner One',capital:'5000',ownership:'50',currency:'USD',active:true,notes:'Register note'};
+  const api=jest.fn(async path=>{
+    if(path.endsWith('/accounts'))return {items:[{...accounts[1],purpose:'capital',category:'equity',name:'Capital',nameAr:'رأس المال'}]};
+    if(path==='/businesses/shop/partners?page=1')return {items:[partner],page:1,pageSize:1,total:2};
+    if(path==='/businesses/shop/partners?page=2')return {items:[{...partner,id:'p2',name:'Partner Two',currency:'SYP',active:false}],page:2,pageSize:1,total:2};
+    if(path==='/businesses/shop/partners/p1/transactions?page=1')return {
+      partner,balance:'-25.0000',page:1,pageSize:25,total:1,
+      items:[{id:'w1',amount:'25',kind:'WITHDRAWAL',day:'2026-12-10',notes:'Withdrawal note'}],
+    };
+    if(path==='/businesses/other/partners?page=1')return {items:[],page:1,pageSize:25,total:0};
+    throw Error(path);
+  });
+  const show=async id=>act(async()=>root.render(<LanguageProvider>
+    <ChartAccounts context={{business:{id}}} api={api} lang={lang} c={k=>k}/>
+  </LanguageProvider>));
+  await show('shop');
+  const equity=()=>host.querySelector('section[aria-labelledby="chart-group-equity"]');
+  for(const value of ['Partner One','50%','5000 USD','Register note'])expect(equity().textContent).toContain(value);
+  await act(async()=>equity().querySelector('button[aria-expanded]').click());
+  expect(equity().textContent).toContain('-25.0000 USD');
+  expect(equity().textContent).toContain('5000 USD');
+  expect(equity().textContent).not.toContain(lang==='ar'?'تسجيل حركة':'Record transaction');
+  expect(equity().querySelector('tbody').textContent).toContain('Withdrawal note');
+  await act(async()=>Array.from(equity().querySelectorAll('button')).find(b=>b.textContent==='next').click());
+  expect(equity().textContent).toContain('5000 SYP');
+  expect(equity().textContent).toContain(lang==='ar'?'غير نشط':'Inactive');
+  expect(equity().textContent).not.toContain('Withdrawal note');
+  await show('other');
+  expect(equity().textContent).not.toContain('Partner Two');
+  expect(equity().textContent).toContain(lang==='ar'?'لا يوجد شركاء بعد':'No partners yet');
+  expect(api.mock.calls.every(([,options])=>!options.method)).toBe(true);
+});
+
+test.each(['ar','en'])('opens the linked expense records and correct ledger currency in %s',async lang=>{
+  const record={purpose:'other',source:'expense',currency:'SYP',amount:'8100.0000',count:1};
+  const api=jest.fn(async path=>{
+    if(path.endsWith('/accounts'))return {
+      items:[{...accounts[1],purpose:'other',category:'expenses',name:'Renamed',nameAr:'بند معدّل'}],
+      activity:{ledger:true,records:[record,{...record,purpose:'group_expenses'}],counts:{},balances:[{purpose:'other',currency:'USD',amount:'25.0000'}]},
+    };
+    if(path==='/businesses/shop/workflows/payments?page=1&kind=EXPENSE&expenseCategory=other')
+      return {items:[{id:'expense',createdAt:'2026-12-16T00:00:00Z',location:{name:'Store'},amount:'8100',currency:'SYP',reason:'Delivery costs'}],total:1,pageSize:25,page:1};
+    if(path==='/businesses/shop/books?account=other&currency=USD&page=1')
+      return {currency:'USD',currencies:['USD','SYP'],locations:[],trial:[],entries:[],total:0,page:1,pageSize:25};
+    throw Error(path);
+  });
+  await act(async()=>root.render(<LanguageProvider><ChartAccounts {...{api,context,lang}} c={k=>k}/></LanguageProvider>));
+  const button=amount=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes(amount));
+  await act(async()=>button('8100 SYP').click());
+  expect(host.textContent).toContain('Delivery costs');
+  await act(async()=>button('25 USD').click());
+  expect(host.querySelector('#ledger-account').value).toBe('other');
+  expect(host.querySelector('#books-currency').value).toBe('USD');
+});

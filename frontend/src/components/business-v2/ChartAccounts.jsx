@@ -1,5 +1,8 @@
 import {mutedButtonClass} from '../page-layout/tokens';
 import Books from './Books';
+import AccountActivity from './AccountActivity';
+import {formatQuantity} from '../../lib/quantity';
+import {PartnerEquity} from './Partners';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {EmptyState, LoadingState} from '../page-layout/PageResults';
 import { useRef, useState } from 'react';
@@ -75,7 +78,7 @@ function AccountForm({ account, text, lang, c, busy, error, close, save, returnF
   </Modal>;
 }
 
-export default function ChartAccounts({ context, api, c, lang }) {
+export default function ChartAccounts({ context, api, c, lang, onSection, visibleTabs }) {
   const text = copy[lang === 'ar' ? 'ar' : 'en'];
   const t = key => text[key] ?? c(key);
   const path = `/businesses/${context.business.id}/accounts`;
@@ -83,6 +86,16 @@ export default function ChartAccounts({ context, api, c, lang }) {
   const [search,setSearch] = useState(''), [dialog,setDialog] = useState(null), [busy,setBusy] = useState(false), [error,setError] = useState('');
   const trigger = useRef(null);
   const [view,setView]=useState('chart');
+  const [ledger,setLedger]=useState(null);
+  const activity=data?.activity;
+  function openLedger(account,currency){
+    setLedger({account,currency});
+    setView('ledger');
+  }
+  function changeView(next){
+    if(next==='chart' && ['setup','match'].includes(view))reload();
+    setView(next);
+  }
   const tabs=lang==='ar'
     ? {chart:'دليل الحسابات',journal:'اليومية',trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',match:'مطابقة البنك والبطاقات',setup:'الأرصدة والإقفال'}
     : {chart:'Chart of accounts',journal:'Journal',trial:'Trial balance',income:'Profit and loss',balance:'Balance sheet',match:'Bank and card matching',setup:'Opening and closing'};
@@ -94,7 +107,9 @@ export default function ChartAccounts({ context, api, c, lang }) {
     const heading=accounts.find(row=>row.purpose==='group_'+group);
     const showAll=heading&&matches(heading);
     const children=accounts.filter(row=>row.category===group&&row!==heading
-      && (showExtra||query||!['refund','variance'].includes(row.purpose))
+      && (showExtra||query||!['refund','variance'].includes(row.purpose)
+        ||activity?.counts[row.purpose]||activity?.records.some(r=>r.purpose===row.purpose)
+        ||activity?.balances.some(r=>r.purpose===row.purpose))
       && (showAll||matches(row)));
     return {group,heading,children};
   }).filter(({children,heading})=>children.length||(heading&&matches(heading)));
@@ -136,13 +151,15 @@ export default function ChartAccounts({ context, api, c, lang }) {
     <PageHeader title={lang==='ar'?'المحاسبة':'Accounting'} accessory={view==='chart'&&<button type="button" className={primaryClass} disabled={busy} onClick={event=>open(event,'edit')}>
         <Plus className="h-4 w-4" aria-hidden="true" />{text.add}
       </button>}/>
-    <div className="sm:hidden"><Select id="accounting-view" label={lang==='ar'?'القسم':'Section'} value={view} onChange={e=>setView(e.target.value)}>
+    <div className="sm:hidden"><Select id="accounting-view" label={lang==='ar'?'القسم':'Section'} value={view} onChange={e=>changeView(e.target.value)}>
+      {view==='ledger'&&<option value="ledger">{lang==='ar'?'دفتر الأستاذ':'Account ledger'}</option>}
       {Object.entries(tabs).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </Select></div>
     <nav className="hidden flex-wrap gap-2 sm:flex" aria-label={lang==='ar'?'المحاسبة':'Accounting'}>
-      {Object.entries(tabs).map(([key,label])=><button key={key} type="button" className={view===key?primaryClass:mutedButtonClass} aria-current={view===key?'page':undefined} onClick={()=>setView(key)}>{label}</button>)}
+      {Object.entries(tabs).map(([key,label])=><button key={key} type="button" className={view===key?primaryClass:mutedButtonClass} aria-current={view===key?'page':undefined} onClick={()=>changeView(key)}>{label}</button>)}
     </nav>
-    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} {...{context,api,c,lang,view,accounts}} title={tabs[view]}/> : <>
+    {view==='ledger'&&<div><button type="button" className={buttonClass} onClick={()=>changeView('chart')}>{tabs.chart}</button></div>}
+    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} initialLedger={ledger} {...{context,api,c,lang,view,accounts}} title={view==='ledger'?(lang==='ar'?'دفتر الأستاذ':'Account ledger'):tabs[view]}/> : <>
     <div className="flex flex-wrap items-center justify-between gap-3">
     <div className="relative w-full sm:max-w-sm">
       <label htmlFor="chart-search" className="sr-only">{text.searchName}</label>
@@ -154,6 +171,11 @@ export default function ChartAccounts({ context, api, c, lang }) {
     {!dialog && <Feedback error={error||loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
     {data && !sections.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
+    {activity&&<p className="text-sm text-slate-600">
+      {lang==='ar'?'الحركات المسجلة في جميع المواقع، لكل عملة على حدة.':'Recorded activity across all locations, by currency.'}
+      {' '}{activity.ledger?(lang==='ar'?'رصيد الدفتر مستقل عن الحركات. الموجب مدين والسالب دائن.':'Ledger balances are separate. Positive is debit, negative is credit.')
+        :(lang==='ar'?'أرصدة دفتر الأستاذ متاحة في خطتي النمو والاحترافية.':'Ledger balances are available on Growth and Pro.')}
+    </p>}
     <div className="grid items-start gap-4 xl:grid-cols-2">
       {sections.map(({group,heading,children})=>(
         <section key={group} aria-labelledby={`chart-group-${group}`} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -167,6 +189,14 @@ export default function ChartAccounts({ context, api, c, lang }) {
             </div>
             {heading&&editButton(heading)}
           </div>
+          {group==='expenses'&&activity&&<div className="border-b border-slate-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <div className="flex flex-wrap justify-between gap-2 font-semibold">
+              <span>{lang==='ar'?'صافي المصروفات المسجّلة':'Net recorded expenses'}</span>
+              {activity.records.filter(r=>r.purpose==='group_expenses').map(r=><bdi dir="ltr" key={r.currency}>{formatQuantity(r.amount)} {r.currency}</bdi>)}
+              {!activity.records.some(r=>r.purpose==='group_expenses')&&<span>{c('empty')}</span>}
+            </div>
+            <p className="mt-1 text-xs">{lang==='ar'?'تشمل «مصروفات أخرى» الحركات غير المصنّفة. اضغط المبلغ لعرض التفاصيل.':'Other expenses includes uncategorized entries. Select a category amount for details.'}</p>
+          </div>}
           <ul className="divide-y divide-slate-100">
             {children.map(account=><li key={account.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:px-4">
               <div className="flex min-w-32 flex-1 items-baseline gap-2">
@@ -181,8 +211,10 @@ export default function ChartAccounts({ context, api, c, lang }) {
                   <button type="button" className={iconButton} disabled={busy} onClick={event=>open(event,'delete',account)} aria-label={`${text.remove} · ${account.name}`}><Trash2 className="size-4" aria-hidden="true" /></button>
                 </>}
               </div>
+              <AccountActivity {...{account,activity,context,api,lang,c,openLedger,onSection,visibleTabs}}/>
             </li>)}
           </ul>
+          {group==='equity' && <PartnerEquity key={context.business.id} {...{context,api,c,lang}}/>}
         </section>
       ))}
     </div>

@@ -76,6 +76,7 @@ afterAll(async () => {
   await db.billingPlan.delete({ where: { id: planId } });
   await db.$disconnect();
 });
+const chart = () => request(app).get('/api/businesses/' + businessId + '/accounts').set('Cookie','pl_session='+owner.token);
 const read = (q = '', bid: string = businessId) =>
   request(app)
     .get('/api/businesses/' + bid + '/books' + q)
@@ -196,6 +197,13 @@ it('reconciles cash, inventory, taxes and profit through actual shop operations'
       expect.objectContaining({ purpose: 'inventory', balance: '338.0000' }),
     ]),
   );
+  const snapshot=await chart();
+  expect(snapshot.status,snapshot.text).toBe(200);
+  const activity=snapshot.body.activity;
+  expect(activity.ledger).toBe(true);
+  for(const line of r.body.trial)expect(activity.balances).toContainEqual({currency:'USD',purpose:line.purpose,amount:line.balance});
+  expect(activity.records).toContainEqual({purpose:'utilities',source:'expense',currency:'USD',amount:'50.0000',count:1});
+  expect(activity.records).toContainEqual({purpose:'sales',source:'gross',currency:'USD',amount:'300.0000',count:1});
   const ledger = await read('?account=cash&from=' + yesterday);
   expect(ledger.body.entries.at(-1).running).toBe('720.0000');
   await save('/workflows/payments/' + expense.id + '/reverse', {
@@ -204,11 +212,13 @@ it('reconciles cash, inventory, taxes and profit through actual shop operations'
     clientKey: randomUUID(),
   });
   expect((await read()).body.metrics.expenses).toBe('0.0000');
+  expect((await chart()).body.activity.records).toContainEqual({purpose:'utilities',source:'expense',currency:'USD',amount:'0.0000',count:2});
 });
 it('limits reports to authorized businesses and plans and locks closed periods', async () => {
   expect((await read('', randomUUID())).status).toBe(403);
   await db.billingPlan.update({ where: { id: planId }, data: { tier: 'STARTER' } });
   expect((await read()).status).toBe(403);
+  expect((await chart()).body.activity).toMatchObject({ledger:false,balances:[]});
   await db.billingPlan.update({ where: { id: planId }, data: { tier: 'GROWTH' } });
   const growth = await read();
   expect(growth.status).toBe(200);

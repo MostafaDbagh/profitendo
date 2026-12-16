@@ -475,6 +475,18 @@ it('filters expenses before pagination using inclusive business days across dayl
   expect((await history('to=2025-02-30')).status).toBe(422);
  }finally{await db.business.update({where:{id:business},data:{timezone:tenant.timezone}});}
 });
+it('keeps older expenses and explicit other expenses together, apart from fees and cash transfers',async()=>{
+ const locationId=await treasuryLocation();
+ for(const expenseCategory of [undefined,'other','fees']){
+  expect((await pay('EXPENSE','10',{locationId,expenseCategory})).status).toBe(201);
+ }
+ const path=`/payments?kind=EXPENSE&locationId=${locationId}&expenseCategory=`;
+ expect((await get(path+'other')).body.total).toBe(2);
+ expect((await get(path+'fees')).body.total).toBe(1);
+ expect((await get(path+'bank')).status).toBe(422);
+ expect((await get('/payments?expenseCategory=fees')).status).toBe(422);
+ expect((await get(path+'other',foreign)).status).toBe(403);
+});
 it('treasury: payment pagination has no overlap and expense filter excludes cash deposits',async()=>{
  const locationId=await treasuryLocation();for(let i=0;i<31;i++)expect((await pay('EXPENSE','1',{locationId,reference:`Mock expense ${i}`})).status).toBe(201);
  expect((await pay('CASH_IN','5',{locationId,method:'CASH'})).status).toBe(201);

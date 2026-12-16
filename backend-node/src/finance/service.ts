@@ -40,11 +40,14 @@ export class FinanceService{
   }
   const b=await refundBalance(tx,bid,id);await requireLocation(this.auth,tx,ctx,bid,b.doc.locationId,'payments.view',false);return {id,locationId:b.doc.locationId,reference:b.doc.reference,currency:b.doc.currency,currencyDigits:b.doc.currencyDigits,total:b.doc.total,paid:checked(b.paid),outstanding:checked(b.remaining)};
  });}
- async list(ctx:AuthContext,bid:string,query:{page:number;locationId?:string;kind?:'EXPENSE'|'CASH_OUT';from?:string;to?:string}){return this.auth.transaction(async tx=>{
+ async list(ctx:AuthContext,bid:string,query:{page:number;locationId?:string;kind?:'EXPENSE'|'CASH_OUT';expenseCategory?:string;from?:string;to?:string}){return this.auth.transaction(async tx=>{
   const {page,locationId,kind}=query;
   const {where,access}=await locationScope(this.auth,tx,ctx,bid,'payments.view');if(locationId)await requireLocation(this.auth,tx,ctx,bid,locationId,'payments.view',false);
   const createdAt=await businessDateRange(tx,access.business.timezone,query);
-  const filter={...where,...(createdAt&&{createdAt}),...(kind?{kind}:{}),...(locationId?{locationId}:{}),...(!kind&&(!access.permissions['catalogue.cost']||!access.permissions['purchasing.view'])?{kind:{notIn:['SUPPLIER_PAYMENT','SUPPLIER_REFUND']}}:{})};
+  const category=query.expenseCategory==='other'
+    ? {OR:[{expenseCategory:null},{expenseCategory:'other'}]}
+    : query.expenseCategory ? {expenseCategory:query.expenseCategory} : {};
+  const filter={...where,...category,...(createdAt&&{createdAt}),...(kind?{kind}:{}),...(locationId?{locationId}:{}),...(!kind&&(!access.permissions['catalogue.cost']||!access.permissions['purchasing.view'])?{kind:{notIn:['SUPPLIER_PAYMENT','SUPPLIER_REFUND']}}:{})};
   return {page,pageSize:25,total:await tx.moneyEntry.count({where:filter}),items:(await tx.moneyEntry.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],include:{location:{select:{name:true}},reversedBy:{select:{id:true,reason:true,actorName:true,createdAt:true}},reversalOf:{select:{id:true,reason:true,actorName:true,createdAt:true}}}})).map(({clientKey,requestHash,...e})=>e)};
  });}
  async create(ctx:AuthContext,bid:string,input:PaymentInput,retry=true):Promise<{id:string}>{try{return await this.auth.transaction(async tx=>{

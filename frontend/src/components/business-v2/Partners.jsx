@@ -119,28 +119,76 @@ function TransactionForm({ path, api, partner, timezone, c, lang, text, close, d
   </Modal>;
 }
 
-function PartnerHistory({ id, path, context, api, c, lang, text, close }) {
+function PartnerHistory({ embedded = false, id, path, context, api, c, lang, text, close }) {
   const [page, setPage] = useState(1), [adding, setAdding] = useState(false);
   const trigger = useRef(null);
   const { data, error, reload } = useResource(api, `${path}/${id}/transactions?page=${page}`);
   const partner = data?.partner;
   return <section className="space-y-4">
-    <button type="button" className={buttonClass} onClick={close}>{c('back')}</button>
+    {!embedded && <button type="button" className={buttonClass} onClick={close}>{c('back')}</button>}
     <Feedback error={error} retry={reload} c={c} />
     {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
     {data && <>
-      <PageHeader title={partner.name} accessory={<><p className="mt-1 text-sm text-slate-600">{text.balance} <bdi>{data.balance} {partner.currency}</bdi></p>{partner.active && <button ref={trigger} type="button" className={primaryClass} onClick={() => setAdding(true)}>{text.record}</button>}</>}/>
-      <Table tools={false} headers={['day','kind','amount','notes']} empty={!data.items.length} c={c}>
+      {embedded ? <p className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
+        <span>{text.balance}</span><bdi>{data.balance} {partner.currency}</bdi>
+      </p> : <PageHeader title={partner.name} accessory={<><p className="mt-1 text-sm text-slate-600">{text.balance} <bdi>{data.balance} {partner.currency}</bdi></p>{partner.active && <button ref={trigger} type="button" className={primaryClass} onClick={() => setAdding(true)}>{text.record}</button>}</>}/>}
+      <Table tools={false} compact={embedded} headers={['day','kind','amount','notes']} empty={!data.items.length} c={c}>
         {data.items.map(entry => <tr key={entry.id}>
           <td className="whitespace-nowrap p-4"><bdi>{entry.day}</bdi></td><td className="p-4">{text[entry.kind]}</td>
           <td className="whitespace-nowrap p-4"><bdi>{entry.amount} {partner.currency}</bdi></td><td className="p-4">{entry.notes}</td>
         </tr>)}
       </Table>
-      <Pager {...{data, setPage, c}} />
-      {adding && <TransactionForm {...{api,c,lang,text,partner}} timezone={context.business.timezone} path={`${path}/${id}/transactions`}
+      {(!embedded || data.total > data.pageSize) && <Pager {...{data, setPage, c}} />}
+      {!embedded && adding && <TransactionForm {...{api,c,lang,text,partner}} timezone={context.business.timezone} path={`${path}/${id}/transactions`}
         returnFocus={trigger.current} close={() => setAdding(false)} done={() => {setAdding(false); setPage(1); reload();}} />}
     </>}
   </section>;
+}
+
+function PartnerDetails({ partner, text, Heading = 'h3' }) {
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-2"><Heading className="break-all font-semibold">{partner.name}</Heading>
+      <span className={`rounded-full px-2 py-1 text-xs ${partner.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{text[partner.active ? 'active' : 'inactive']}</span>
+    </div>
+    <dl className="space-y-1 text-sm">
+      <div className="flex flex-wrap justify-between gap-2"><dt>{text.ownership}</dt><dd><bdi>{partner.ownership}%</bdi></dd></div>
+      <div className="flex flex-wrap justify-between gap-2"><dt>{text.capital}</dt><dd><bdi>{partner.capital} {partner.currency}</bdi></dd></div>
+    </dl>
+    {partner.notes && <p className="whitespace-pre-wrap break-words text-sm text-slate-600">{partner.notes}</p>}
+  </>;
+}
+
+export function PartnerEquity({ context, api, c, lang }) {
+  const text = labels[lang === 'ar' ? 'ar' : 'en'];
+  const t = key => text[key] ?? c(key);
+  const path = `/businesses/${context.business.id}/partners`;
+  const [page, setPage] = useState(1);
+  const [expanded, setExpanded] = useState(null);
+  const {data, error, reload} = useResource(api, `${path}?page=${page}`);
+  return <div className="space-y-3 border-t border-slate-200 p-3 sm:p-4">
+    <h4 className="text-sm font-bold">{text.title}</h4>
+    <Feedback error={error} retry={reload} c={t}/>
+    {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
+    {data && (data.items.length === 0 ? <p className="text-sm text-slate-500">{text.empty}</p> : <>
+      <p className="text-xs leading-5 text-slate-600">{lang==='ar'
+        ? 'هذه البيانات من سجل الشركاء. رصيد الحركات منفصل عن رأس المال المدفوع ولا تُرحّل الحركات إلى اليومية.'
+        : 'From the partner register. Transaction balances exclude paid-in capital. Partner transactions do not post to the journal.'}</p>
+      <ul className="divide-y divide-slate-200">
+        {data.items.map(partner=>{
+          const open = expanded===partner.id;
+          return <li key={partner.id} className="min-w-0 space-y-3 py-3 last:pb-0">
+            <PartnerDetails partner={partner} text={text} Heading="h5"/>
+            <button className={buttonClass} type="button" aria-expanded={open}
+              aria-label={`${text.history} · ${partner.name}`} onClick={()=>setExpanded(open ? null : partner.id)}>
+              {text.history}
+            </button>
+            {open && <PartnerHistory embedded id={partner.id} {...{context,api,path,lang,text}} c={t}/>}
+          </li>;
+        })}
+      </ul>
+      {data.total>data.pageSize && <Pager data={data} c={t} setPage={value=>{setExpanded(null);setPage(value);}}/>}
+    </>)}
+  </div>;
 }
 
 export default function Partners({ context, api, c, lang }) {
@@ -164,14 +212,7 @@ export default function Partners({ context, api, c, lang }) {
       <p className="font-semibold">{text.empty}</p>
     </div> : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {data.items.map(partner => <li key={partner.id} className={`${panelClass} space-y-3`}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="break-all font-semibold">{partner.name}</h3>
-          <span className={`rounded-full px-2 py-1 text-xs ${partner.active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{t(partner.active ? 'active' : 'inactive')}</span>
-        </div>
-        <dl className="space-y-1 text-sm">
-          <div className="flex flex-wrap justify-between gap-2"><dt>{text.ownership}</dt><dd><bdi>{partner.ownership}%</bdi></dd></div>
-          <div className="flex flex-wrap justify-between gap-2"><dt>{text.capital}</dt><dd><bdi>{partner.capital} {partner.currency}</bdi></dd></div>
-        </dl>
-        {partner.notes && <p className="whitespace-pre-wrap break-words text-sm text-slate-600">{partner.notes}</p>}
+        <PartnerDetails partner={partner} text={text}/>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={buttonClass} onClick={() => setSelected(partner.id)}>{text.history}</button>
           <button type="button" className={buttonClass} onClick={event => open(event, partner)}>{text.edit}</button>

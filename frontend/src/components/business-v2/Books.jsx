@@ -224,7 +224,7 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency }) {
   );
 }
 
-export default function Books({ context, api, c, lang, accounts, view, title }) {
+export default function Books({ context, api, c, lang, accounts, view, title, initialLedger }) {
   const ar = lang === 'ar',
     t = (k) => labels[k]?.[ar ? 1 : 0] ?? c(k);
   const names = Object.fromEntries(
@@ -233,7 +233,7 @@ export default function Books({ context, api, c, lang, accounts, view, title }) 
       .map((a) => [a.purpose, a.name]),
   );
   const [filters, setFilters] = useState(
-    view === 'ledger' ? { account: 'cash' } : view === 'match' ? { pending: '1' } : {},
+    view === 'ledger' ? (initialLedger ?? { account: 'cash' }) : view === 'match' ? { pending: '1' } : {},
   );
   const [page, setPage] = useState(1),
     [busy, setBusy] = useState(false),
