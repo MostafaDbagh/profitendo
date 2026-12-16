@@ -102,6 +102,33 @@ it('restores supplier payment and refund balances and permits a corrected replac
  const l=r.lines[0],ret=await adjustment('SUPPLIER_RETURN',[{productId:l.productId,sourceLineId:l.id,quantity:'5'}],{sourceId:r.id});expect((await approve(ret)).status).toBe(200);
  const refund=await pay('SUPPLIER_REFUND','50',{sourceId:r.id});expect(refund.status).toBe(201);expect((await reverse(refund.body.id)).status).toBe(201);expect((await get(`/balances/${r.id}?kind=SUPPLIER`)).body.refundDue).toBe('50.0000');expect((await pay('SUPPLIER_REFUND','50',{sourceId:r.id})).status).toBe(201);expect((await pay('SUPPLIER_REFUND','1',{sourceId:r.id})).status).toBe(409);
 });
+it('settles an older oversized receipt in valid instalments and preserves the last cent on reversal',async()=>{
+ const supplier=await db.supplier.create({data:{businessId:business,code:'LARGE',name:'Historical supplier'}});
+ const draft=await api('/operations/purchases',{clientKey:randomUUID(),kind:'RECEIPT',locationId:source,
+  supplierId:supplier.id,documentDate:day(),lines:[
+   {productId:product,quantity:'1',unitCost:'50000000000000.005'},
+   {productId:await funded('1'),quantity:'1',unitCost:'50000000000000'},
+  ]});
+ expect(draft.status,draft.text).toBe(201);
+ const sourceId=draft.body.id,total='100000000000000.0100';
+ // Simulate a completed receipt from before the aggregate posting limit.
+ await db.purchaseDocument.update({where:{id:sourceId},data:{status:'COMPLETED',completedAt:new Date(),completedBy:owner.user.id}});
+ const balance=()=>get('/balances/'+sourceId+'?kind=SUPPLIER');
+ const send=(amount:string)=>pay('SUPPLIER_PAYMENT',amount,{sourceId,method:'TRANSFER'});
+ expect((await balance()).body).toMatchObject({gross:total,paid:'0.0000',outstanding:total});
+ expect((await send(total)).status).toBe(422);
+ expect((await send('0.001')).body.error.code).toBe('MONEY_PRECISION');
+ expect((await send('99999999999999.99')).status).toBe(201);
+ expect((await balance()).body.outstanding).toBe('0.0200');
+ expect((await send('0.03')).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');
+ const last=await send('0.02');
+ expect(last.status,last.text).toBe(201);
+ expect((await balance()).body).toMatchObject({gross:total,paid:total,outstanding:'0.0000'});
+ const report=await get('/reports?view=balances&from='+day()+'&to='+day());
+ expect(report.body.items).toContainEqual(expect.objectContaining({reference:draft.body.reference,total,paid:total,outstanding:'0.0000'}));
+ expect((await reverse(last.body.id)).status).toBe(201);
+ expect((await balance()).body).toMatchObject({gross:total,paid:'99999999999999.9900',outstanding:'0.0200'});
+});
 it('restores customer refund due without changing stock',async()=>{
  const sale=await sold(),l=sale.lines[0],ret=await adjustment('CUSTOMER_RETURN',[{productId:l.productId,sourceLineId:l.id,quantity:'1'}],{sourceId:sale.id});await approve(ret);const before=await stock(source,l.productId),p=await pay('CUSTOMER_REFUND','12',{sourceId:ret.id});expect(p.status).toBe(201);expect((await reverse(p.body.id)).status).toBe(201);expect((await get(`/balances/${ret.id}?kind=CUSTOMER`)).body.outstanding).toBe('12.0000');expect(await stock(source,l.productId)).toBe(before);expect((await pay('CUSTOMER_REFUND','12',{sourceId:ret.id})).status).toBe(201);expect((await pay('CUSTOMER_REFUND','1',{sourceId:ret.id})).status).toBe(409);
 });

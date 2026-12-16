@@ -37,6 +37,7 @@ jobs:
       - run: npm ci
       - run: npm run db:generate && npm run db:migrate
       - run: npm run typecheck && npm test && npm run test:integration && npm run build
+      - run: npm run test:retail
       - run: python3 -m unittest backend.tests.test_cutover
         working-directory: .
   frontend:
@@ -50,6 +51,8 @@ jobs:
           node-version: 22
       - run: corepack enable
       - run: yarn install --frozen-lockfile
+        working-directory: frontend
+      - run: yarn test --watchman=false --watch=false --runInBand
         working-directory: frontend
       - run: yarn build
         working-directory: frontend

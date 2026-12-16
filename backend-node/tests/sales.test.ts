@@ -125,6 +125,35 @@ it('filters and paginates invoice dates in the business timezone together with s
   }
  }finally{await db.business.update({where:{id:business},data:original});}
 });
+it('filters edited drafts and paid invoices across the 25-hour New York business day',async()=>{
+ const original=await db.business.findUniqueOrThrow({where:{id:business},select:{timezone:true}});
+ async function datedDraft(invoiceDate:string){
+  const doc=await draft();
+  const response=await write('/'+doc.id+'/invoice-date',{revision:doc.revision,invoiceDate},owner,'patch');
+  expect(response.status,response.text).toBe(200);
+  return response.body;
+ }
+ await db.business.update({where:{id:business},data:{timezone:'America/New_York'}});
+ try{
+  const start=await datedDraft('2025-11-02T00:00:00-04:00');
+  const last=await datedDraft('2025-11-02T23:59:59.999-05:00');
+  const next=await datedDraft('2025-11-03T00:00:00-05:00');
+  const paid=await checkout(last);
+  expect(paid.status,paid.text).toBe(200);
+  expect(paid.body.payment.createdAt).toBe(paid.body.completedAt);
+  const range='?from=2025-11-02&to=2025-11-02&locationId='+source;
+  expect((await get(range,cashier)).body).toMatchObject({total:2,salesTotals:[{value:last.total}]});
+  expect((await get(range+'&invoiceStatus=DRAFT',cashier)).body).toMatchObject({
+   items:[{id:start.id}],salesTotals:[{value:'0'}],
+  });
+  expect((await get(range+'&invoiceStatus=COMPLETED',cashier)).body).toMatchObject({
+   items:[{id:last.id,invoiceDate:'2025-11-03T04:59:59.999Z'}],salesTotals:[{value:last.total}],
+  });
+  expect((await get('?from=2025-11-03&to=2025-11-03',cashier)).body).toMatchObject({
+   items:[{id:next.id}],salesTotals:[{value:'0'}],
+  });
+ }finally{await db.business.update({where:{id:business},data:original});}
+});
 it('commits mixed pack/base quantities, cash change and exactly one payment on replay',async()=>{
  const p=await funded('30'),pack=await db.productPack.create({data:{businessId:business,productId:p,name:'Six pack',baseQuantity:'6'}});
  const d=await draft({lines:[{productId:p,packId:pack.id,quantity:'2'},{productId:p,quantity:'1.5'}]});expect(d.total).toBe('162');

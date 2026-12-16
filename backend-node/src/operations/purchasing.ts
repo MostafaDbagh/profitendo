@@ -20,13 +20,10 @@ const conflict=()=>new ApiError(409,'REVISION_CONFLICT','Reload before saving');
 const stateError=()=>new ApiError(409,'DOCUMENT_STATE','This action is not available for the current document status');
 // Keep the exact extensions for export. Amounts payable are rounded once
 // per line, with the same precision as receipt posting and settlement.
-function invoiceTotal(doc:Doc, posting=false){
+function invoiceTotal(doc:Doc){
  const digits=currencyDigits(doc.currency);
- return doc.lines.reduce((sum,l)=>{
-   const value=roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits);
-   if(posting)checked(value);
-   return sum+value;
- },0n);
+ return doc.lines.reduce((sum,l)=>
+   sum+roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits),0n);
 }
 const present=(doc:Doc,cost:boolean)=>({
  ...doc,requestHash:undefined,clientKey:undefined,
@@ -254,7 +251,7 @@ export class PurchasingService{
    // Durable confirm replay is authorized but independent of current trial/status revision.
    if(['confirm','receive'].includes(input.action)&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED')return present(doc,access.permissions['catalogue.cost']);
    if(doc.revision!==input.revision)throw conflict();
-   let status:string,inventory=0n;
+   let status:string,inventory=0n,amount=0n;
    if(input.action==='cancel'){
     if(!access.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete'])throw new ApiError(403,'FORBIDDEN','Cancellation permission required');
     if(!['DRAFT','PENDING','OPEN','PARTIAL'].includes(doc.status))throw stateError();
@@ -271,6 +268,10 @@ export class PurchasingService{
     else{
      if(doc.kind!=='RECEIPT'||doc.status!==(input.action==='receive'?'DRAFT':'PENDING')||!locationId)throw stateError();
      const order=await this.order(tx,businessId,doc.orderId,supplierId,locationId,doc.lines.map(l=>({productId:l.productId,plannedItemId:l.plannedItemId,baseQuantity:l.baseQuantity.toFixed(4)})),access);
+     // Receipt lines are nonnegative. Checking the rounded sum covers each
+     // line and the full supplier balance before stock or order progress changes.
+     amount=invoiceTotal(doc);
+     checked(amount);
      inventory=await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes},
       doc.lines.map(line=>({productId:line.productId,sourceLineId:line.id,quantity:line.baseQuantity.toFixed(4),unitCost:line.unitCost.toFixed(4)})));
      if(order)for(const line of doc.lines){
@@ -290,7 +291,6 @@ export class PurchasingService{
    if(status==='COMPLETED'&&doc.kind==='RECEIPT'){
     // Without FIFO the inventory screen and sales both use catalogue cost.
     // Keep the supplier obligation at invoice cost and book the difference separately.
-    const amount=invoiceTotal(doc,true);
     await post(tx,{businessId,locationId:doc.locationId!,source:'RECEIPT',sourceId:id,reference:doc.reference,
       currency:doc.currency,actorId:ctx.user.id,postedAt:completedAt},{inventory,variance:amount-inventory,supplier:-amount});
    }

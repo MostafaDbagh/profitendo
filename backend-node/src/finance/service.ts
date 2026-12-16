@@ -10,6 +10,12 @@ import {fail,hash,entitled,locationScope} from '../workflows/shared.js';
 import {businessDay,lockCash} from './cash.js';
 import type {PaymentInput,CloseInput,ReversalInput} from './contracts.js';
 export const incoming=(kind:string)=>kind==='SUPPLIER_REFUND'||kind==='CASH_IN';
+// Drawer totals and history include payment movements, just like the cash report.
+async function requireDrawerAccess(auth:AuthService,tx:Tx,ctx:AuthContext,bid:string,locationId:string){
+ const access=await requireLocation(auth,tx,ctx,bid,locationId,'cash.close',false);
+ if(!access.permissions['payments.view'])fail('FORBIDDEN',403);
+ return access;
+}
 export async function supplierBalance(tx:Tx,bid:string,id:string){
  const d=await tx.purchaseDocument.findFirst({where:{businessId:bid,id,kind:'RECEIPT',status:'COMPLETED'},include:{lines:true}});if(!d?.locationId)fail('NOT_FOUND',404);
  const digits=currencyDigits(d.currency),gross=d.lines.reduce((s,l)=>s+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits)),0n);
@@ -21,7 +27,15 @@ export async function refundBalance(tx:Tx,bid:string,id:string){const d=await tx
 export class FinanceService{
  constructor(readonly auth:AuthService){}
  async balance(ctx:AuthContext,bid:string,kind:string,id:string){return this.auth.transaction(async tx=>{
-  if(kind==='SUPPLIER'){const b=await supplierBalance(tx,bid,id),a=await requireLocation(this.auth,tx,ctx,bid,b.doc.locationId,'payments.view',false);if(!a.permissions['catalogue.cost']||!a.permissions['purchasing.view'])fail('FORBIDDEN',403);return {id,locationId:b.doc.locationId,reference:b.doc.reference,currency:b.doc.currency,currencyDigits:currencyDigits(b.doc.currency),gross:checked(b.gross),credit:checked(b.credits),paid:checked(b.paid),refunded:checked(b.refunded),outstanding:checked(b.outstanding),refundDue:checked(b.refundDue)};}
+  if(kind==='SUPPLIER'){
+   const b=await supplierBalance(tx,bid,id),a=await requireLocation(this.auth,tx,ctx,bid,b.doc.locationId,'payments.view',false);
+   if(!a.permissions['catalogue.cost']||!a.permissions['purchasing.view'])fail('FORBIDDEN',403);
+   // Older receipts can exceed the limit for an individual payment. Preserve
+   // their full totals so users can settle the outstanding balance in stages.
+   return {id,locationId:b.doc.locationId,reference:b.doc.reference,currency:b.doc.currency,currencyDigits:currencyDigits(b.doc.currency),
+    gross:fixed(b.gross),credit:fixed(b.credits),paid:fixed(b.paid),refunded:fixed(b.refunded),
+    outstanding:fixed(b.outstanding),refundDue:fixed(b.refundDue)};
+  }
   const b=await refundBalance(tx,bid,id);await requireLocation(this.auth,tx,ctx,bid,b.doc.locationId,'payments.view',false);return {id,locationId:b.doc.locationId,reference:b.doc.reference,currency:b.doc.currency,currencyDigits:b.doc.currencyDigits,total:b.doc.total,paid:checked(b.paid),outstanding:checked(b.remaining)};
  });}
  async list(ctx:AuthContext,bid:string,page:number,locationId?:string,kind?:'EXPENSE'|'CASH_OUT'){return this.auth.transaction(async tx=>{
@@ -60,6 +74,7 @@ export class FinanceService{
  });}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.reverse(ctx,bid,id,input,false);throw e;}}
  async cashTotals(tx:Tx,bid:string,locationId:string,day:string){
   // SQL uses the business timezone, including DST, and includes all cash sources.
+  // Gross flows are daily sums (38,4), so format them without the per-payment cap.
   const rows=await tx.$queryRaw<{currency:string;kind:string;amount:string;inflow:string;outflow:string}[]>`
    SELECT currency,kind,SUM(amount)::text AS amount,
      SUM(GREATEST(flow,0))::text AS inflow,SUM(GREATEST(-flow,0))::text AS outflow
@@ -81,7 +96,7 @@ export class FinanceService{
   return {inflow,outflow,sales,refunds,expenses,withdrawals,deposits,supplierPayments,supplierRefunds,currency:rows[0]?.currency};
  }
  async cash(ctx:AuthContext,bid:string,locationId:string,day:string){return this.auth.transaction(async tx=>{
-  const a=await requireLocation(this.auth,tx,ctx,bid,locationId,'cash.close',false);
+  const a=await requireDrawerAccess(this.auth,tx,ctx,bid,locationId);
   const totals=await this.cashTotals(tx,bid,locationId,day),closed=await tx.cashClose.findUnique({where:{businessId_locationId_day:{businessId:bid,locationId,day}}});
   const {inflow,outflow,sales,refunds,expenses,withdrawals} = totals;
   const currency=closed?.currency??totals.currency??a.business.baseCurrency;
@@ -95,19 +110,19 @@ export class FinanceService{
     AND NOT EXISTS (SELECT 1 FROM journal_entries j WHERE j.business_id=c.business_id AND j.source='CASH_VARIANCE' AND j.source_id=c.id)
     ORDER BY c.day LIMIT 1`;
   const canSeeSupplier=a.permissions['catalogue.cost']&&a.permissions['purchasing.view'];
-  return {varianceLocked:day<start||day<=through,previous,pendingDay:pending?.day??null,canApproveVariance:a.membership.role==='OWNER'&&a.permissions['payments.manage'],day,today:businessDay(new Date(),a.business.timezone),currency,currencyDigits:currencyDigits(currency),inflow:checked(inflow),outflow:checked(outflow),closed:closed?(await withVarianceEntries(tx,bid,[closed]))[0]:null,
+  return {varianceLocked:day<start||day<=through,previous,pendingDay:pending?.day??null,canApproveVariance:a.membership.role==='OWNER'&&a.permissions['payments.manage'],day,today:businessDay(new Date(),a.business.timezone),currency,currencyDigits:currencyDigits(currency),inflow:fixed(inflow),outflow:fixed(outflow),closed:closed?(await withVarianceEntries(tx,bid,[closed]))[0]:null,
     breakdown:{sales:fixed(sales),refunds:fixed(refunds),expenses:fixed(expenses),withdrawals:fixed(withdrawals),deposits:fixed(totals.deposits),
       other:fixed(totals.deposits+totals.supplierRefunds-totals.supplierPayments),
       ...(canSeeSupplier?{supplierPayments:fixed(totals.supplierPayments),supplierRefunds:fixed(totals.supplierRefunds)}:{restrictedNet:fixed(totals.supplierRefunds-totals.supplierPayments)})}};
  });}
  async cashHistory(ctx:AuthContext,bid:string,locationId:string,page:number){return this.auth.transaction(async tx=>{
-  await requireLocation(this.auth,tx,ctx,bid,locationId,'cash.close',false);
+  await requireDrawerAccess(this.auth,tx,ctx,bid,locationId);
   const where={businessId:bid,locationId};
   return {page,pageSize:25,total:await tx.cashClose.count({where}),
     items:await withVarianceEntries(tx,bid,await tx.cashClose.findMany({where,skip:(page-1)*25,take:25,orderBy:{day:'desc'}}))};
  });}
  async close(ctx:AuthContext,bid:string,input:CloseInput){return this.auth.transaction(async tx=>{
-  const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,'cash.close',false);
+  const a=await requireDrawerAccess(this.auth,tx,ctx,bid,input.locationId);
   await tx.$queryRaw`SELECT id FROM businesses WHERE id=${bid}::uuid FOR UPDATE`;
   const prior=await tx.cashClose.findUnique({where:{businessId_locationId_day:{businessId:bid,locationId:input.locationId,day:input.day}}});if(prior){if(prior.opening.equals(input.opening)&&prior.counted.equals(input.counted)&&prior.expected.equals(input.expected)&&prior.reason===input.reason)return prior;fail('CASH_DAY_CLOSED');}
   if(a.business.booksClosedThrough&&input.day<=a.business.booksClosedThrough)fail('PERIOD_CLOSED');
@@ -118,6 +133,6 @@ export class FinanceService{
   if(variance!==0n&&input.day<businessDay(a.business.booksStartedAt,a.business.timezone))fail('PERIOD_CLOSED');
   if(scaled(input.expected)!==expected)fail('CASH_TOTAL_CHANGED');if(variance!==0n&&input.reason.length<5)fail('VARIANCE_REASON_REQUIRED',422);if(expected>999999999999999999n||expected< -999999999999999999n||variance>999999999999999999n||variance< -999999999999999999n)fail('MONEY_OVERFLOW',422);
   await tx.business.update({where:{id:bid},data:{currencyLockedAt:a.business.currencyLockedAt??new Date()}});
-  const entry=await tx.cashClose.create({data:{businessId:bid,locationId:input.locationId,day:input.day,opening:input.opening,counted:input.counted,inflow:checked(totals.inflow),outflow:checked(totals.outflow),expected:fixed(expected),variance:fixed(variance),reason:input.reason,currency,actorId:ctx.user.id,actorName:ctx.user.name}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'cash.closed',targetId:entry.id,changes:{day:input.day}}});await queueClosingReports(tx,entry);return entry;
+  const entry=await tx.cashClose.create({data:{businessId:bid,locationId:input.locationId,day:input.day,opening:input.opening,counted:input.counted,inflow:fixed(totals.inflow),outflow:fixed(totals.outflow),expected:fixed(expected),variance:fixed(variance),reason:input.reason,currency,actorId:ctx.user.id,actorName:ctx.user.name}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'cash.closed',targetId:entry.id,changes:{day:input.day}}});await queueClosingReports(tx,entry);return entry;
  });}
 }

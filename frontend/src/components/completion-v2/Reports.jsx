@@ -58,12 +58,13 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     ...(payments && permissions['catalogue.cost'] && features?.growth!==false ? ['profit'] : []),
     ...(payments && permissions['cash.close'] ? ['cash'] : []),
   ];
-  const more = ['summary', ...(payments ? ['payments', 'refunds'] : []), ...(purchase ? ['balances'] : [])];
+  const more = ['summary', ...(payments ? ['payments', 'refunds'] : []), ...(purchase && payments ? ['balances'] : [])];
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const [preset, setPreset] = useState('recent');
   const [range, setRange] = useState(() => presetRange(today, 'recent'));
   const [draft, setDraft] = useState(range);
-  const [view, setView] = useState(()=>['balances','refunds'].includes(initialAction)&& (initialAction==='balances'?purchase:payments)?initialAction:'sales');
+  const [selectedView, setView] = useState(() => ['balances','refunds'].includes(initialAction) ? initialAction : 'sales');
+  const view = primary.includes(selectedView) || more.includes(selectedView) ? selectedView : 'sales';
   const [location, setLocation] = useState(null), [page, setPage] = useState(1), [low, setLow] = useState(false);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const path = `/businesses/${context.business.id}/workflows/reports?view=${view}&from=${range.from}&to=${range.to}&page=${page}&lowStock=${view === 'stock' && low}${location ? `&locationId=${location.id}` : ''}`;

@@ -428,3 +428,36 @@ it('posts bulk FIFO receipts exactly once and rolls back every line on balance o
   await db.business.update({where:{id:business},data:{fifoStartedAt:old.fifoStartedAt}});
  }
 });
+it('checks the sum of rounded order prices before approving a linked receipt',async()=>{
+ const lines=[product,secondProduct].map(productId=>({productId,quantity:'1'}));
+ const order=await submit(await draft({kind:'ORDER',lines:lines.map(line=>({...line,unitCost:'49999999999999.995'}))}));
+ const receipt=await draft({orderId:order.id,lines});
+ // The raw sum fits. Rounding each half-cent to a full cent puts the invoice over the limit.
+ expect(receipt).toMatchObject({totalValue:'99999999999999.99000000',invoiceTotal:'100000000000000.0000'});
+ const pending=await submit(receipt);
+ const rejected=await confirm(pending);
+ expect(rejected.status).toBe(422);
+ expect(rejected.body.error.code).toBe('MONEY_OVERFLOW');
+ expect((await get('/purchases/'+receipt.id)).body).toMatchObject({status:'PENDING',revision:pending.revision});
+ expect((await get('/purchases/'+order.id)).body).toMatchObject({
+  status:'OPEN',revision:order.revision,lines:[{receivedQuantity:'0.0000'},{receivedQuantity:'0.0000'}],
+ });
+ const where={businessId:business,sourceId:receipt.id};
+ expect(await db.stockMovement.count({where})).toBe(0);
+ expect(await db.journalEntry.count({where})).toBe(0);
+
+ // Correcting one line brings the invoice to the largest payable USD amount.
+ const path='/purchases/'+receipt.id;
+ const reopened=await write(path+'/status',{revision:pending.revision,action:'reopen',confirm:true});
+ expect(reopened.status).toBe(200);
+ const edited=await write(path,{revision:reopened.body.revision,documentDate:receipt.documentDate,
+  lines:[{productId:product,quantity:'1',unitCost:'49999999999999.9949'},{productId:secondProduct,quantity:'1'}],
+ },owner,'patch');
+ expect(edited.status).toBe(200);
+ const approved=await confirm(await submit(edited.body));
+ expect(approved.status,approved.text).toBe(200);
+ expect(approved.body.invoiceTotal).toBe('99999999999999.9900');
+ expect((await get('/purchases/'+order.id)).body.status).toBe('RECEIVED');
+ expect(await db.stockMovement.count({where})).toBe(2);
+ expect(await db.journalEntry.count({where})).toBe(1);
+});

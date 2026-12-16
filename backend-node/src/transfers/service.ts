@@ -2,7 +2,7 @@ import { settleTransit } from './valuation.js';
 import { catalogueValue, catalogueChange } from '../operations/valuation.js';
 import {post} from '../books/post.js';
 import {originalLayers,sliceCosts,sliceCostAmount} from '../operations/fifo.js';
-import {lineGross,currencyDigits} from '../sales/money.js';
+import {checked,currencyDigits} from '../sales/money.js';
 import { requireBusiness } from '../businesses/access.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -175,8 +175,11 @@ export class TransferService{
       _sum:{quantity:true},
      });
      const before=scaled(prior._sum.quantity?.toFixed(4)??'0');
-     const value=(qty:bigint)=>scaled(lineGross(fixed(qty),unitCost.toFixed(4),currencyDigits(access.business.baseCurrency)));
-     costAmount=fixed(value(before+scaled(entry.quantity))-value(before));
+     // The running value can span multiple valid loss events. Round the two
+     // endpoints first, then apply the posting limit only to this event.
+     costAmount=checked(catalogueChange(
+      before,before+scaled(entry.quantity),scaled(unitCost.toFixed(4)),currencyDigits(access.business.baseCurrency),
+     ));
     }
     if(input.kind==='LOSS')loss+=scaled(costAmount!);
     await tx.transferEventLine.create({data:{id:eventLineId,businessId,transferId:id,eventId,transferLineId:line.id,quantity:entry.quantity,unitCost,costAmount}});

@@ -14,6 +14,31 @@ async function render(lang='en'){await act(async()=>root.render(<LanguageProvide
 function fill(id,value){act(()=>{const input=host.querySelector('#'+id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});}
 const writes=()=>api.mock.calls.filter(([,o])=>o?.method==='POST');
 async function review(){await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));}
+test('closing keeps one cent after gross activity exceeds the amount limit',async()=>{
+ totals.inflow='100000000000000.0100';
+ totals.outflow='100000000000000.0000';
+ totals.breakdown={expenses:totals.outflow,sales:totals.inflow};
+ await render();
+ expect(host.querySelector('aside').textContent).toContain('$0.01');
+ expect(host.querySelector('aside').textContent).toContain('-$100,000,000,000,000.00');
+ fill('cash-counted','0.01');
+ await review();
+ await act(async()=>host.querySelector('[role=dialog] button').click());
+ expect(writes()[0][1].body).toMatchObject({expected:'0.0100',counted:'0.01'});
+});
+test('the limit still applies to the drawer balance and individual counts',async()=>{
+ totals.inflow='100000000000000.0000';
+ totals.outflow='0';
+ await render();
+ fill('cash-counted','100000000000000');
+ expect(host.querySelector('button[type=submit]').disabled).toBe(true);
+ fill('cash-counted','1');
+ fill('cash-reason','Checked the drawer');
+ await review();
+ expect(host.querySelector('[role=alert]')).not.toBeNull();
+ expect(host.querySelector('[role=dialog]')).toBeNull();
+ expect(writes()).toHaveLength(0);
+});
 for(const lang of ['ar','en'])test(`plain matching/short/extra messages and blank count (${lang})`,async()=>{await render(lang);expect(host.querySelector('#cash-counted').value).toBe('');expect(host.querySelector('button[type=submit]').disabled).toBe(true);fill('cash-opening','10');fill('cash-counted','90');expect(host.textContent).toContain(cashClosingCopy[lang].match);expect(host.querySelector('#cash-reason').required).toBe(false);fill('cash-counted','89');expect(host.textContent).toContain(cashClosingCopy[lang].short);expect(host.querySelector('#cash-reason').required).toBe(true);fill('cash-counted','91');expect(host.textContent).toContain(cashClosingCopy[lang].extra);expect(host.querySelector('button[type=submit]').disabled).toBe(true);});
 test('review is read-only, includes currency and blocks repeated confirmation writes',async()=>{await render();fill('cash-opening','10');fill('cash-counted','89');fill('cash-reason','Recounted shortage');await review();expect(writes()).toHaveLength(0);expect(host.querySelector('[role=dialog]').textContent).toContain('no more cash sales');expect(host.querySelector('[role=dialog]').textContent).toContain('$');await act(async()=>{const confirm=host.querySelector('[role=dialog] button');confirm.click();confirm.click();});expect(writes()).toHaveLength(1);expect(writes()[0][1].body).toMatchObject({locationId:'shop',opening:'10',counted:'89',expected:'90.0000',reason:'Recounted shortage',confirm:true});});
 test('failed or stale close preserves counted cash and requires a fresh review',async()=>{await render();fill('cash-opening','10');fill('cash-counted','90');await review();api.mockImplementation(async(path,options)=>{if(options?.method==='POST')throw Error('CASH_TOTAL_CHANGED');return path.includes('/cash?')?{...totals,inflow:'105.0000'}:{items:[],total:0,page:1,pageSize:25};});await act(async()=>host.querySelector('[role=dialog] button').click());expect(host.querySelector('[role=dialog]')).toBeNull();expect(host.querySelector('#cash-counted').value).toBe('90');expect(host.querySelector('#cash-opening').value).toBe('10');expect(host.textContent).toContain(cashClosingCopy.en.short);expect(host.querySelector('#cash-reason').required).toBe(true);});

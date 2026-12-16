@@ -39,7 +39,11 @@ test.each([
 for(const lang of ['en','ar'])test(`today is default and month remains available (${lang})`,async()=>{await render(lang);const query=new URLSearchParams(api.mock.calls[0][0].split('?')[1]);expect(query.get('from')).toBe(query.get('to'));expect(host.querySelectorAll('dl>div')).toHaveLength(4);expect(host.querySelector('details').open).toBe(false);await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===(lang==='ar'?'هذا الشهر':'This month')).click());expect(api.mock.calls.at(-1)[0]).toMatch(/from=\d{4}-\d{2}-01/);});
 test('money links open the correct reports without inventing customer receivables',async()=>{await render();act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Customer refunds to pay').click());expect(navigate).toHaveBeenCalledWith('reports','refunds');expect(host.textContent).not.toContain('Customers owe you');});
 test('locked dashboard removes sensitive figures and chart data',async()=>{await render('en',true);expect(host.querySelectorAll('dl>div')).toHaveLength(1);expect(host.querySelector('[data-testid="charts"]')).toBeNull();});
-test('supplier links require cost and purchasing access',async()=>{await render('en',false,{'catalogue.cost':false});expect(host.textContent).not.toContain('What you owe suppliers');});
+test.each(['catalogue.cost','purchasing.view','payments.view'])('supplier link requires %s', async permission=>{
+  await render('en',false,{[permission]:false});
+  expect(host.textContent).not.toContain('What you owe suppliers');
+  if(permission==='payments.view')expect(host.textContent).not.toContain('Money to follow up');
+});
 
 test.each([
   ['19963','20000','0','99.82%'],

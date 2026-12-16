@@ -357,6 +357,22 @@ it('treasury: exact cents reconcile cash only and isolate another drawer',async(
  const otherDrawer=await treasuryLocation();expect((await get(`/cash?locationId=${otherDrawer}&day=${day}`)).body).toMatchObject({inflow:'0.0000',outflow:'0.0000'});
  const closed=await write('/cash',{locationId,day,opening:'10',counted:'10.23',expected:'10.23',confirm:true});expect(closed.status,closed.text).toBe(200);expect(closed.body.variance).toBe('0');
 });
+it('treasury: preserves a one-cent difference on large daily flows through closing, history and export',async()=>{
+ const locationId=await treasuryLocation(),day=await treasuryDay(),cash={locationId,method:'CASH'};
+ expect((await pay('CASH_IN','100000000000000',cash)).status).toBe(422);
+ for(const amount of ['50000000000000','50000000000000.01']){
+  expect((await pay('CASH_IN',amount,cash)).status).toBe(201);
+  expect((await pay('CASH_OUT','50000000000000',cash)).status).toBe(201);
+ }
+ const drawer=await get(`/cash?locationId=${locationId}&day=${day}`);
+ expect(drawer.body).toMatchObject({inflow:'100000000000000.0100',outflow:'100000000000000.0000'});
+ const close=await write('/cash',{locationId,day,opening:'0',counted:'0.01',expected:'0.01',confirm:true});
+ expect(close.status,close.text).toBe(200);
+ const history=await get('/cash/history?locationId='+locationId);
+ expect(history.body.items).toMatchObject([{id:close.body.id,inflow:'100000000000000.01',outflow:'100000000000000',expected:'0.01',variance:'0'}]);
+ const report=await get(`/reports?view=cash&locationId=${locationId}&from=${day}&to=${day}&export=true&format=rows`,await actor('OWNER'));
+ expect(report.body.items).toMatchObject([{inflow:'100000000000000.01',outflow:'100000000000000.00',expected:'0.01',variance:'0.00'}]);
+});
 it('treasury: cash sales contribute sale value after giving change, not cash tendered',async()=>{
  const locationId=await treasuryLocation(),p=await funded();await auth.transaction(tx=>postStock(tx,{businessId:business,locationId,productId:p,delta:'5',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'Mock treasury stock',actorId:owner.user.id,notes:''}));
  const sale=await api('/sales',{clientKey:randomUUID(),locationId,lines:[{productId:p,quantity:'2'}]});expect(sale.status).toBe(201);

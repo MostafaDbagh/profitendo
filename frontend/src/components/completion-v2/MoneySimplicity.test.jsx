@@ -19,6 +19,22 @@ async function render(Component,props={}){await act(async()=>root.render(<Langua
 test('supplier balances show clear directions and hide payment calculations in details',async()=>{await render(Reports,{initialAction:'balances'});expect(api.mock.calls[0][0]).toContain('view=balances');expect(host.textContent).toContain('You owe the supplier');expect(host.textContent).toContain('The supplier owes you');expect(host.querySelector('table thead').textContent).not.toContain('Paid');expect(host.querySelector('details table').textContent).toContain('Paid');expect(host.querySelector('details').open).toBe(false);expect(host.querySelector('#report-period')).toBeNull();});
 test('refund action opens refund entry rather than supplier payment',async()=>{await render(Reports,{initialAction:'refunds'});act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Record refund').click());expect(onSection).toHaveBeenCalledWith('payments','refund');});
 test('locked balances never request or display financial report data',async()=>{await render(Reports,{initialAction:'balances',pinLocked:true});expect(api).not.toHaveBeenCalled();expect(host.textContent).toContain('Unlock required');expect(host.querySelector('table')).toBeNull();});
+test('a restricted manager can view purchases but cannot open supplier balances from a link or the report menu',async()=>{
+ const context={business:{id:'b',timezone:'Asia/Dubai',baseCurrency:'USD'},permissions:{'catalogue.cost':true,'purchasing.view':true,'payments.view':false}};
+ await render(Reports,{context,initialAction:'balances'});
+ expect(host.querySelector('#additional-reports option[value=balances]')).toBeNull();
+ expect(api.mock.calls[0][0]).toContain('view=sales');
+ expect(api.mock.calls.some(([path])=>path.includes('view=balances'))).toBe(false);
+ expect(host.textContent).toContain(completionCopy.en.report_purchases);
+ expect(host.textContent).not.toContain('Invoice and payment details');
+});
+test('revoking payment access removes the open balance report and its cached details',async()=>{
+ await render(Reports,{initialAction:'balances'});
+ expect(host.textContent).toContain('Invoice and payment details');
+ await render(Reports,{context:{business:{id:'b',timezone:'Asia/Dubai'},permissions:{'catalogue.cost':true,'purchasing.view':true}}});
+ expect(api.mock.calls.at(-1)[0]).toContain('view=sales');
+ expect(host.textContent).not.toContain('Invoice and payment details');
+});
 test('PDF uses the applied date range and all exported sales rows with their original currencies', async()=>{
  const headers=['reference','subtotal','discount','tax','total','currency'];
  const sale={reference:'S1',subtotal:'1200',discount:'10.123',tax:'15.124',total:'1205.001',currency:'USD'};

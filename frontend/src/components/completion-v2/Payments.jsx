@@ -12,7 +12,7 @@ import {useRef,useState} from 'react';
 import {Field} from '../auth-v2/Fields';
 import {useResource} from '../business-v2/useBusinessApi';
 import {Feedback,Modal,Select,Table,Pager,buttonClass,primaryClass,panelClass} from '../business-v2/UI';
-import {LocationChoice,DocumentPicker,decimalPattern,scale,format} from './Shared';
+import {LocationChoice,DocumentPicker,decimalPattern,scale,scaleTotal,format} from './Shared';
 export function PaymentForm({context,api,c:parentCopy,lang,close,done,expensesOnly,withdrawalLocation,initialKind}){
  const text=paymentFormCopy[lang==='ar'?'ar':'en'],c=key=>text[key]||parentCopy(key),posting=useRef(false);
  const root=`/businesses/${context.business.id}`,supplier=context.permissions['catalogue.cost']&&context.permissions['purchasing.manage'],options=withdrawalLocation?['CASH_OUT']:expensesOnly?['EXPENSE']:[...(supplier?['SUPPLIER_PAYMENT','SUPPLIER_REFUND']:[]),'CUSTOMER_REFUND','EXPENSE','CASH_IN','CASH_OUT'];const [kind,setKind]=useState(options.includes(initialKind)?initialKind:options[0]),[location,setLocation]=useState(withdrawalLocation??null),[source,setSource]=useState(null),[balance,setBalance]=useState(null),[amount,setAmount]=useState(''),[method,setMethod]=useState('CASH'),[reference,setReference]=useState(''),[reason,setReason]=useState(''),[picker,setPicker]=useState(null),[review,setReview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),key=useRef(crypto.randomUUID()),last=useRef('');const linked=kind.includes('SUPPLIER')||kind==='CUSTOMER_REFUND';
@@ -92,10 +92,14 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
  const [review,setReview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[historyVersion,setHistoryVersion]=useState(0);
  const {data,error:loadError,reload}=useResource(api,`${root}/cash?locationId=${location.id}&day=${day}`);
  const money = (value,currency) => currencyFormatter(lang,{style:'currency',currency}).format(value);
- const openingValue=scale(opening);
- const expected=data && openingValue!==null ? format(openingValue+scale(data.inflow)-scale(data.outflow)) : null;
- const countedValue=scale(counted),variance=expected!==null && countedValue!==null ? countedValue-scale(expected) : null;
+ const openingValue=scale(opening),countedValue=scale(counted);
+ const inflow=scaleTotal(data?.inflow),outflow=scaleTotal(data?.outflow);
+ const expectedValue=openingValue!==null && inflow!==null && outflow!==null ? openingValue+inflow-outflow : null;
+ const expected=expectedValue===null ? null : format(expectedValue);
+ const variance=expectedValue!==null && countedValue!==null ? countedValue-expectedValue : null;
+ const overflow=(expected!==null && scale(expected)===null) || (variance!==null && scale(format(variance))===null);
  const needsReason=variance!==null && variance!==0n;
+ const canReview=!busy && !overflow && expected!==null && openingValue>=0n && countedValue!==null && countedValue>=0n && (!needsReason||reason.trim().length>=5);
  const cashDraft=useLocalDraft(`cash:${location.id}`,{day,opening,counted,reason},saved=>{
   setDay(saved.day);setOpening(saved.opening);setCounted(saved.counted);setReason(saved.reason);setReview(null);
  });
@@ -125,7 +129,10 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
  }
  const breakdown=data?.breakdown;
  const other=breakdown?.deposits==null?breakdown?.other:breakdown?.restrictedNet;
- const expenseValue = value => value == null ? null : format(-scale(value));
+ const expenseValue = value => {
+  const total=scaleTotal(value);
+  return total===null ? null : format(-total);
+ };
  const cards=data ? [
   [c('opening'),data.closed?.opening??(openingValue===null?null:opening)],
   [text.sales,breakdown?.sales],[text.refunds,expenseValue(breakdown?.refunds)],
@@ -153,7 +160,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
      <dd className="mt-2 break-words text-base font-bold sm:text-lg"><bdi>{value==null?'—':money(value,data.currency)}</bdi></dd>
     </div>)}
    </dl>
-   {other && scale(other)!==0n && <p className="text-sm text-slate-600">{text.other} <bdi>{money(other,data.currency)}</bdi></p>}
+   {other && scaleTotal(other)!==0n && <p className="text-sm text-slate-600">{text.other} <bdi>{money(other,data.currency)}</bdi></p>}
   </Disclosure></aside>}
   <div className="min-w-0 lg:col-start-1 lg:row-start-1">
    <section className={`${panelClass} min-w-0 space-y-4`}>
@@ -178,7 +185,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
        <button type="button" id="variance-post" className={primaryClass} disabled={busy||approvalReason.trim().length<5} onClick={approve}>{words.approve}</button>
       </div>
      </Modal>}
-    </div> : data && <form className="space-y-4" onSubmit={event=>{event.preventDefault();if(!busy&&openingValue!==null&&openingValue>=0n&&countedValue!==null&&countedValue>=0n&&(!needsReason||reason.trim().length>=5))setReview(event.nativeEvent.submitter||event.currentTarget.querySelector('button[type=submit]'));}}>
+    </div> : data && <form className="space-y-4" onSubmit={event=>{event.preventDefault();if(canReview)setReview(event.nativeEvent.submitter||event.currentTarget.querySelector('button[type=submit]'));}}>
      <fieldset disabled={busy} className="min-w-0 space-y-4">
       {previous && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3 text-sm">
        <p>{words.previous} <bdi>{previous.day}</bdi> · <bdi>{money(previous.counted,previous.currency)}</bdi></p>
@@ -192,7 +199,8 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
       {needsReason?<Field id="cash-reason" label={c('varianceReason')} placeholder={c('varianceExample')} value={reason} onChange={event=>setReason(event.target.value)} required minLength={5} maxLength={2000} />:<OptionalFields><Field id="cash-reason" label={words.note} value={reason} onChange={event=>setReason(event.target.value)} maxLength={2000}/></OptionalFields>}
      </fieldset>
      {variance!==null && <p role="status" className={variance===0n?'text-sm text-emerald-800':'text-sm text-amber-800'}>{variance===0n?words.match:<>{variance<0n?words.short:words.extra} <bdi>{money(format(variance<0n?-variance:variance),data.currency)}</bdi></>}</p>}
-     <button type="submit" className={`${primaryClass} w-full`} disabled={busy||expected===null||openingValue<0n||countedValue===null||countedValue<0n||needsReason&&reason.trim().length<5}>{words.review}</button>
+     {overflow && <p role="alert" className="text-sm text-red-700">{c('MONEY_OVERFLOW')}</p>}
+     <button type="submit" className={`${primaryClass} w-full`} disabled={!canReview}>{words.review}</button>
     </form>}
    </section>
   </div>

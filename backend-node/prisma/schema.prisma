@@ -902,8 +902,8 @@ model CashClose {
  locationId String @map("location_id") @db.Uuid
  day String
  opening Decimal @db.Decimal(18,4)
- inflow Decimal @db.Decimal(18,4)
- outflow Decimal @db.Decimal(18,4)
+ inflow Decimal @db.Decimal(38,4)
+ outflow Decimal @db.Decimal(38,4)
  expected Decimal @db.Decimal(18,4)
  counted Decimal @db.Decimal(18,4)
  variance Decimal @db.Decimal(18,4)

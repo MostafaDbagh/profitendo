@@ -115,8 +115,11 @@ export default function Dashboard({context,api,c,lang,onSection,visibleTabs,pinL
 
 function MoneyNext({context,lang,onSection,visibleTabs}){
  const ar=lang==='ar',p=context.permissions;
- if(!visibleTabs.includes('reports'))return null;
- const links=[...(p['catalogue.cost']&&p['purchasing.view']?[['balances',ar?'ما عليك للموردين وما لهم أن يعيدوه لك':'What you owe suppliers and what they owe you']]:[]),...(p['payments.view']?[['refunds',ar?'مبالغ يجب إعادتها للعملاء':'Customer refunds to pay']]:[])];
+ if(!visibleTabs.includes('reports')||!p['payments.view'])return null;
+ const links=[
+  ...(p['catalogue.cost']&&p['purchasing.view']?[['balances',ar?'ما عليك للموردين وما لهم أن يعيدوه لك':'What you owe suppliers and what they owe you']]:[]),
+  ['refunds',ar?'مبالغ يجب إعادتها للعملاء':'Customer refunds to pay'],
+ ];
  return links.length>0&&<section className="space-y-3"><h3 className="font-semibold">{ar?'مبالغ تحتاج إلى متابعة':'Money to follow up'}</h3><div className="flex flex-wrap gap-3">{links.map(([view,label])=><button type="button" key={view} className={buttonClass} onClick={()=>onSection('reports',view)}>{label}</button>)}</div></section>;
 }
 

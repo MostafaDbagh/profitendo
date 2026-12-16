@@ -1,227 +1,13 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import request from 'supertest';
-import { pino } from 'pino';
-import { createDatabase } from '../src/database.js';
-import { createApp } from '../src/app.js';
-import { AuthService, type AuthContext } from '../src/auth/service.js';
-import { readAuthSettings } from '../src/auth/settings.js';
-import { csrfFor, encrypt, passwordHash } from '../src/auth/crypto.js';
-import { resetOperationalData } from '../src/businesses/reset.js';
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { passwordHash } from '../src/auth/crypto.js';
 import { catalogueValue, catalogueChange } from '../src/operations/valuation.js';
+import {
+  setupRetail, db, day, userId, businessId, shop, warehouse, supplierId,
+  api, ok, product, receive, sell, adjust, report, books, balance, reconcile,
+} from './retail-fixture.js';
 
-const url = process.env.TEST_DATABASE_URL;
-if (!url || !new URL(url).pathname.endsWith('_test')) throw new Error('Dedicated TEST_DATABASE_URL required');
-const db = createDatabase(url);
-const settings = readAuthSettings({
-  AUTH_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-  APP_ORIGIN: 'http://localhost:3000',
-});
-const auth = new AuthService(db, settings);
-const app = createApp({ CORS_ORIGINS: [settings.appOrigin] }, pino({ level: 'silent' }), async () => {}, auth);
-const password = 'Synthetic accounting cycle 843!';
-let userId: string;
-const planId = randomUUID();
-const day = (offset = 0) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-let owner: AuthContext;
-let businessId: string, shop: string, warehouse: string, supplierId: string;
-
-beforeAll(async () => {
-  await db.billingPlan.create({
-    data: {
-      id: planId,
-      code: 'cycle-' + planId,
-      name: 'Cycle',
-      nameAr: 'خطة',
-      priceMinor: 999,
-      currency: 'USD',
-      interval: 'MONTH',
-      archivedAt: new Date(),
-      tier: 'PRO',
-      trialDays: 14,
-      maxMembers: 10,
-      maxWarehouses: 2,
-      maxShops: 2,
-    },
-  });
-});
-
-beforeEach(async () => {
-  userId = randomUUID();
-  const user = await db.authUser.create({
-    data: {
-      id: userId,
-      name: 'Cycle tester',
-      email: userId + '@example.test',
-      passwordHash: await passwordHash(password),
-      emailVerifiedAt: new Date(),
-      mfaSecret: encrypt(settings.key, 'JBSWY3DPEHPK3PXP', 'mfa:' + userId),
-    },
-  });
-  owner = await auth.transaction((tx) => auth.makeSession(tx, user, true));
-  businessId = randomUUID();
-  shop = randomUUID();
-  warehouse = randomUUID();
-  supplierId = randomUUID();
-  await db.business.create({
-    data: {
-      id: businessId,
-      name: 'Cycle',
-      booksStartedAt: new Date(day(-4)),
-      memberships: { create: { userId, role: 'OWNER' } },
-    },
-  });
-  await db.location.createMany({
-    data: [
-      { id: shop, businessId, code: 'SHOP', kind: 'SHOP', name: 'Shop' },
-      { id: warehouse, businessId, code: 'WH', kind: 'WAREHOUSE', name: 'Warehouse' },
-    ],
-  });
-  await db.supplier.create({ data: { id: supplierId, businessId, code: 'VEN', name: 'Vendor' } });
-  await db.businessSubscription.create({
-    data: {
-      businessId,
-      planId,
-      trialStartedAt: new Date(),
-      trialEndsAt: new Date(day(2)),
-    },
-  });
-});
-
-afterEach(async () => {
-  await resetOperationalData(auth, owner, businessId, password);
-  await db.location.deleteMany({ where: { businessId } });
-  await db.authAudit.deleteMany({ where: { businessId } });
-  await db.business.delete({ where: { id: businessId } });
-  await db.authUser.delete({ where: { id: userId } });
-});
-afterAll(async () => {
-  await db.billingPlan.delete({ where: { id: planId } });
-  await db.$disconnect();
-});
-
-function api(
-  path: string,
-  body?: object,
-  method: 'get' | 'post' | 'put' | 'patch' = body ? 'post' : 'get',
-  who = owner,
-) {
-  const r = request(app)
-    [method]('/api/businesses/' + businessId + path)
-    .set('Cookie', 'pl_session=' + who.token)
-    .set('Origin', settings.appOrigin)
-    .set('X-CSRF-Token', csrfFor(settings.key, who.token));
-  return body ? r.send(body) : r;
-}
-async function ok(...args: Parameters<typeof api>) {
-  const r = await api(...args);
-  expect(r.status, args[0] + ' ' + r.text).toBeLessThan(300);
-  return r.body;
-}
-const product = async (purchasePrice: string, sellingPrice = '10') =>
-  (
-    await ok('/products', {
-      sku: randomUUID(),
-      name: 'Cycle item',
-      unit: 'PIECE',
-      purchasePrice,
-      sellingPrice,
-    })
-  ).id as string;
-async function receive(productId: string, quantity: string, unitCost: string, locationId = shop) {
-  const doc = await ok('/operations/purchases', {
-    kind: 'RECEIPT',
-    clientKey: randomUUID(),
-    supplierId,
-    locationId,
-    documentDate: day(),
-    lines: [{ productId, quantity, unitCost }],
-  });
-  const path = '/operations/purchases/' + doc.id + '/status';
-  const pending = await ok(path, { revision: 0, action: 'submit', confirm: true });
-  return ok(path, { revision: pending.revision, action: 'confirm', confirm: true });
-}
-async function sell(productId: string, quantity: string, extra = {}) {
-  const sale = await ok('/sales', {
-    locationId: shop,
-    clientKey: randomUUID(),
-    lines: [{ productId, quantity }],
-    ...extra,
-  });
-  return ok('/sales/' + sale.id + '/checkout', {
-    clientKey: randomUUID(),
-    revision: 0,
-    confirm: true,
-    expectedTotal: sale.total,
-    payment: { method: 'CASH', received: sale.total },
-  });
-}
-async function adjust(kind: string, line: object, sourceId?: string) {
-  const draft = await ok('/workflows/adjustments', {
-    kind,
-    locationId: shop,
-    sourceId,
-    lines: [line],
-    reason: 'Cycle reconciliation',
-    clientKey: randomUUID(),
-  });
-  return ok('/workflows/adjustments/' + draft.id + '/status', { action: 'confirm', revision: 0, confirm: true });
-}
-const report = (view: string, locationId?: string) =>
-  ok(
-    '/workflows/reports?from=' +
-      day(-1) +
-      '&to=' +
-      day() +
-      '&view=' +
-      view +
-      (locationId ? '&locationId=' + locationId : ''),
-  );
-const books = (locationId?: string) => ok('/books' + (locationId ? '?locationId=' + locationId : ''));
-type Statement = { trial: { purpose: string; balance: string }[] };
-function balance(statement: Statement, purpose: string) {
-  return statement.trial.find((row) => row.purpose === purpose)?.balance ?? '0.0000';
-}
-
-// No production pricing or posting helpers here. Reconcile the customer-facing
-// results to exact SQL sums over raw quantities, layers and signed journal rows.
-async function reconcile() {
-  const [invalid] = await db.$queryRaw<{ entries: bigint; quantities: bigint; layers: bigint }[]>`
-    SELECT
-      (SELECT count(*) FROM (
-        SELECT j.number FROM journal_entries j LEFT JOIN journal_lines l
-          ON l.business_id=j.business_id AND l.entry_number=j.number
-        WHERE j.business_id=${businessId}::uuid GROUP BY j.number
-        HAVING count(l.amount)<2 OR sum(l.amount)<>0 OR bool_or(l.amount=0)
-      ) unbalanced) AS entries,
-      (SELECT count(*) FROM stock_balances b WHERE b.business_id=${businessId}::uuid
-        AND (b.on_hand<b.reserved OR b.on_hand<>COALESCE((SELECT sum(m.quantity) FROM stock_movements m
-          WHERE m.business_id=b.business_id AND m.location_id=b.location_id AND m.product_id=b.product_id),0))) AS quantities,
-      (SELECT count(*) FROM stock_balances b JOIN businesses t ON t.id=b.business_id
-        WHERE b.business_id=${businessId}::uuid AND t.fifo_started_at IS NOT NULL AND b.on_hand<>
-          COALESCE((SELECT sum(f.remaining) FROM fifo_layers f WHERE f.business_id=b.business_id
-            AND f.location_id=b.location_id AND f.product_id=b.product_id),0)) AS layers`;
-  expect(invalid).toEqual({ entries: 0n, quantities: 0n, layers: 0n });
-  for (const locationId of [undefined, shop, warehouse]) {
-    const statement = await books(locationId);
-    const summary = await report('summary', locationId);
-    const totals = statement.metrics;
-    expect(totals.debit).toBe(totals.credit);
-    const units = (s: string) => BigInt(s.replace('.', ''));
-    expect(units(totals.assets)).toBe(units(totals.equity) + units(totals.liabilities));
-    expect(summary.estimatedProfit).toBe(totals.profit);
-    expect(summary.expenses).toBe(totals.expenses);
-    expect(summary.grossProfit).toBe(totals.gross);
-    expect(summary.netSalesExTax).toBe(totals.sales);
-    const stock = await report('stock', locationId);
-    expect(stock.total).toBe(stock.items.length);
-    const value = stock.items.reduce(
-      (sum: bigint, item: { estimatedValue: string }) => sum + units(item.estimatedValue),
-      0n,
-    );
-    expect(units(balance(statement, 'inventory')), locationId ?? 'consolidated').toBe(value);
-  }
-}
+setupRetail();
 
 it.each([
   ['USD', '0.3333', '1.0000', '29.0000'],
@@ -622,6 +408,102 @@ it('reconciles a taxed trading day through cash close with concurrent checkout a
   await reconcile();
 });
 
+it.each([false, true])(
+  'closes a day with supplier credit, good and damaged returns, a write-off and a retried expense (FIFO %s)',
+  async (fifo) => {
+    if (fifo) {
+      const review = await ok('/operations/fifo-review');
+      await ok('/operations/fifo-activate', { snapshot: review.snapshot, confirmed: true, lines: [] });
+    }
+    await ok('/books', {
+      action: 'open',
+      currency: 'USD',
+      cash: '100',
+      bank: '0',
+      card: '0',
+      tax: '0',
+      refund: '0',
+      inventory: '0',
+      supplier: '0',
+      confirm: true,
+    });
+    const id = await product('5', '12');
+    const receipt = await receive(id, '10', '5');
+    await ok('/workflows/payments', {
+      kind: 'SUPPLIER_PAYMENT',
+      locationId: shop,
+      sourceId: receipt.id,
+      amount: '20',
+      clientKey: randomUUID(),
+      method: 'CASH',
+      reason: 'Partial payment',
+      confirm: true,
+    });
+    const sale = await sell(id, '6');
+    for (const condition of ['RESTOCK', 'DAMAGED']) {
+      await adjust(
+        'CUSTOMER_RETURN',
+        { productId: id, sourceLineId: sale.lines[0].id, quantity: '1', condition },
+        sale.id,
+      );
+    }
+    // Only the sellable return puts a unit back on the shelf.
+    expect((await report('stock')).items[0].onHand).toBe('5.0000');
+    await adjust('DAMAGE', { productId: id, quantity: '1' });
+    await adjust('SUPPLIER_RETURN', { productId: id, sourceLineId: receipt.lines[0].id, quantity: '1' }, receipt.id);
+    const expense = {
+      kind: 'EXPENSE',
+      expenseCategory: 'transport',
+      locationId: shop,
+      amount: '4',
+      clientKey: randomUUID(),
+      method: 'CASH',
+      reason: 'Delivery charge',
+      confirm: true,
+    };
+    const payment = await ok('/workflows/payments', expense);
+    expect((await ok('/workflows/payments', expense)).id).toBe(payment.id);
+    expect((await report('expenses')).total).toBe(1);
+
+    // Cash = 100 opening - 20 paid + 72 sold - 24 refunded - 4 delivery.
+    await ok('/workflows/cash', {
+      locationId: shop,
+      day: day(),
+      opening: '100',
+      expected: '124',
+      counted: '124',
+      confirm: true,
+    });
+    expect(await ok('/workflows/balances/' + receipt.id + '?kind=SUPPLIER')).toMatchObject({
+      gross: '50.0000',
+      paid: '20.0000',
+      outstanding: '25.0000',
+    });
+    expect((await report('stock')).items).toMatchObject([{ onHand: '3.0000', estimatedValue: '15.0000' }]);
+    expect(await report('summary')).toMatchObject({
+      sales: '72.0000',
+      customerReturns: '24.0000',
+      damageCost: '5.0000',
+      expenses: '4.0000',
+    });
+    const statement = await books();
+    expect(balance(statement, 'cash')).toBe('124.0000');
+    expect(balance(statement, 'supplier')).toBe('-25.0000');
+    expect(balance(statement, 'refund')).toBe('0.0000');
+    expect(balance(statement, 'transport')).toBe('4.0000');
+    expect(statement.metrics).toMatchObject({
+      sales: '48.0000',
+      cost: '25.0000',
+      gross: '23.0000',
+      profit: '14.0000',
+      assets: '139.0000',
+      liabilities: '25.0000',
+      equity: '114.0000',
+    });
+    await reconcile();
+  },
+);
+
 it('agrees with exact PostgreSQL rounding and exhausts stock on 5,000 deterministic fractional splits', async () => {
   let seed = 231219;
   const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
@@ -644,4 +526,137 @@ it('agrees with exact PostgreSQL rounding and exhausts stock on 5,000 determinis
     expect(catalogueValue(q, p, digits)).toBe(BigInt(amount));
     expect(catalogueChange(q, split, p, digits) + catalogueChange(split, 0n, p, digits)).toBe(-BigInt(amount));
   }
+});
+
+describe('retail audit', () => {
+  it('applies supplier payment visibility to the balance report, row export and CSV', async () => {
+    const receipt = await receive(await product('10'), '4', '10');
+    await ok('/workflows/payments', {
+      kind: 'SUPPLIER_PAYMENT',
+      locationId: shop,
+      sourceId: receipt.id,
+      amount: '18',
+      clientKey: randomUUID(),
+      method: 'CASH',
+      reason: 'Partial payment',
+      confirm: true,
+    });
+    const where = { businessId_userId: { businessId, userId } };
+    const permissionOverrides = {
+      'payments.view': false,
+      'payments.manage': false,
+      'payments.reverse': false,
+    };
+    await db.membership.update({ where, data: { role: 'OPERATIONS_MANAGER', permissionOverrides } });
+    try {
+      expect((await api('/workflows/balances/' + receipt.id + '?kind=SUPPLIER')).status).toBe(403);
+      expect((await report('purchases')).total).toBe(1);
+      expect((await api('/workflows/cash?locationId=' + shop + '&day=' + day())).status).toBe(403);
+      expect((await api('/workflows/cash/history?locationId=' + shop)).status).toBe(403);
+      const close = { locationId: shop, day: day(), opening: '18', counted: '0', expected: '0', confirm: true };
+      expect((await api('/workflows/cash', close)).status).toBe(403);
+      const path = '/workflows/reports?view=balances&from=' + day(-1) + '&to=' + day();
+      for (const suffix of ['', '&export=true&format=rows', '&export=true']) {
+        const result = await api(path + suffix);
+        expect.soft(result.status, path + suffix).toBe(403);
+      }
+    } finally {
+      await db.membership.update({ where, data: { role: 'OWNER', permissionOverrides: {} } });
+    }
+  });
+
+  it('finds a sale by the displayed invoice date and books the payment on the checkout date', async () => {
+    const productId = await product('2');
+    await receive(productId, '1', '2');
+    const draft = await ok('/sales', {
+      locationId: shop,
+      clientKey: randomUUID(),
+      lines: [{ productId, quantity: '1' }],
+    });
+    const invoiceDate = day(-1) + 'T12:00:00.000Z';
+    const path = '/sales/' + draft.id;
+    const edited = await ok(path + '/invoice-date', { revision: draft.revision, invoiceDate }, 'patch');
+    const sale = await ok(path + '/checkout', {
+      revision: edited.revision,
+      confirm: true,
+      clientKey: randomUUID(),
+      expectedTotal: '10',
+      payment: { method: 'CASH', received: '10' },
+    });
+    expect(sale.invoiceDate).toBe(invoiceDate);
+    const journal = await db.journalEntry.findFirstOrThrow({ where: { businessId, source: 'SALE' } });
+    expect(journal.day).toBe(day());
+    const on = (date: string) => ok('/sales?from=' + date + '&to=' + date + '&status=COMPLETED');
+    expect.soft(await on(day(-1))).toMatchObject({ items: [{ id: sale.id }], salesTotals: [{ value: '10' }] });
+    expect.soft(await on(day())).toMatchObject({ items: [], salesTotals: [{ value: '0' }] });
+  });
+
+  it('rejects an oversized sum of valid lines before posting stock or supplier debt', async () => {
+    const products = [await product('1'), await product('1')];
+    const draft = await ok('/operations/purchases', {
+      kind: 'RECEIPT',
+      clientKey: randomUUID(),
+      supplierId,
+      locationId: shop,
+      documentDate: day(),
+      lines: products.map((productId) => ({ productId, quantity: '50000000000000', unitCost: '1' })),
+    });
+    const result = await api('/operations/purchases/' + draft.id + '/status', {
+      revision: 0,
+      action: 'receive',
+      confirm: true,
+    });
+    expect.soft(result.status).toBe(422);
+    expect.soft(result.body.error?.code).toBe('MONEY_OVERFLOW');
+    expect.soft(await db.stockMovement.count({ where: { businessId } })).toBe(0);
+    expect.soft(balance(await books(), 'supplier')).toBe('0.0000');
+  });
+
+  it.each([false, true])('reports the combined value of two valid receipts (FIFO %s)', async (fifo) => {
+    if (fifo) {
+      const review = await ok('/operations/fifo-review');
+      await ok('/operations/fifo-activate', { snapshot: review.snapshot, confirmed: true, lines: [] });
+    }
+    const id = await product('100000');
+    await receive(id, '600000000', '100000');
+    await receive(id, '600000000', '100000');
+    expect(balance(await books(), 'inventory')).toBe('120000000000000.0000');
+    expect((await report('stock')).items[0].estimatedValue).toBe('120000000000000.0000');
+    const path = '/workflows/reports?view=stock&from=' + day() + '&to=' + day() + '&export=true';
+    expect((await ok(path + '&format=rows')).items[0].estimatedValue).toBe('120000000000000.0000');
+    expect((await ok(path)).csv).toContain('"120000000000000.0000"');
+  });
+
+  it('reads and closes a zero drawer after two large expenses and their reversals', async () => {
+    for (let i = 0; i < 2; i++) {
+      const payment = await ok('/workflows/payments', {
+        kind: 'EXPENSE',
+        expenseCategory: 'rent',
+        amount: '50000000000000',
+        locationId: shop,
+        method: 'CASH',
+        reason: 'Rent payment',
+        clientKey: randomUUID(),
+        confirm: true,
+      });
+      await ok('/workflows/payments/' + payment.id + '/reverse', {
+        reason: 'Wrong amount',
+        clientKey: randomUUID(),
+        confirm: true,
+      });
+    }
+    expect((await report('summary')).expenses).toBe('0.0000');
+    expect(balance(await books(), 'cash')).toBe('0.0000');
+    const drawer = await api('/workflows/cash?locationId=' + shop + '&day=' + day());
+    const close = await api('/workflows/cash', {
+      locationId: shop,
+      day: day(),
+      opening: '0',
+      counted: '0',
+      expected: '0',
+      confirm: true,
+    });
+    expect.soft(drawer.status, drawer.body.error?.code).toBe(200);
+    expect.soft(close.status, close.body.error?.code).toBeLessThan(300);
+  });
 });
