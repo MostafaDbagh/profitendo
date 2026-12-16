@@ -208,7 +208,7 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
               <div className="flex min-w-32 flex-1 items-baseline gap-2">
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3 break-words text-sm font-medium">{account.name}
                   {activity && account.purpose && !hasActivity(account.purpose) &&
-                    <span className="rounded-full bg-yellow-100 px-1.5 py-0.5 text-xs font-normal text-yellow-900 sm:px-2"> ({emptyActivityLabel(account.purpose,lang)})</span>}
+                    <span className="rounded-full bg-yellow-50 px-1.5 py-0.5 text-xs font-normal text-yellow-900 sm:px-2"> ({emptyActivityLabel(account.purpose,lang)})</span>}
                 </span>
               </div>
               <Nature nature={account.nature} text={text}/>
