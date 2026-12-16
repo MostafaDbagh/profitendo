@@ -40,7 +40,7 @@ const planThemes = {
 };
 
 // Only pair unambiguous monthly and annual versions of the same tier.
-function planCards(plans,cycles) {
+function planCards(plans,cycles,currentId) {
   return plans.flatMap(plan=>{
     const pair=plan.tier && plans.filter(p=>p.tier===plan.tier && p.currency===plan.currency);
     if(pair?.length!==2 || pair[0].interval===pair[1].interval) {
@@ -48,7 +48,7 @@ function planCards(plans,cycles) {
     }
     if(plan!==pair[0])return [];
     const key=plan.tier+'-'+plan.currency;
-    const interval=cycles[key] || pair.find(p=>p.upgrade)?.interval || 'MONTH';
+    const interval=cycles[key] || pair.find(p=>p.id===currentId)?.interval || pair.find(p=>p.upgrade)?.interval || 'MONTH';
     return [{key,plan:pair.find(p=>p.interval===interval) || plan,offers:pair}];
   });
 }
@@ -87,7 +87,16 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
   const [selection, setSelection] = useState(null);
   const [cycles,setCycles] = useState({});
-  const cards = planCards(paidPlans,cycles);
+  const current = state.data?.active ? state.data.subscription?.plan : null;
+  const cards = planCards(paidPlans,cycles,current?.id);
+  const ar = lang==='ar';
+  const trial = state.data?.status==='TRIAL';
+  const cancelled = state.data?.status==='CANCELLED_PAID';
+  const currentLabel = ar ? 'خطتك الحالية' : 'Current plan';
+  const currentStatus = trial ? (ar?'التجربة نشطة':'Trial active')
+    : cancelled ? (ar?'ملغى · الوصول متاح حتى نهاية الفترة':'Cancelled · access until period end')
+    : (ar?'نشطة':'Active');
+  const currentTone = cancelled ? cancelledTone : 'bg-emerald-50 text-emerald-800';
   const availability = state.data?.availability;
   const paymentOptionsId = useId();
   const [methodsExpanded, setMethodsExpanded] = useState(true);
@@ -176,6 +185,14 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
     {(!state.data || !requests.data) && !state.error && !requests.error && <LoadingState>{c('loading')}</LoadingState>}
     {state.data && requests.data && <>
       {hold?.suspendedAt && <p className="font-semibold">{c(hold.subscriptionBlocked?'blocked':'paused')}</p>}
+      {current && (pending || hold?.subscriptionBlocked || !cards.some(({plan})=>plan.id===current.id)) &&
+        <div className={`flex flex-wrap items-center gap-2 rounded-xl px-4 py-3 text-sm ${currentTone}`}>
+          <span>{currentLabel}</span>
+          <strong>{planName(current,lang)}</strong>
+          {!trial && current.interval && <span>· {billingCopy[lang][current.interval]}</span>}
+          <span className="inline-flex items-center gap-1 font-semibold">{!cancelled && <Check size={16} aria-hidden="true"/>}{currentStatus}</span>
+          {trial && state.data.subscription.trialEndsAt && <span>· {ar?'تنتهي في':'Ends'} <bdi>{requestDate.format(new Date(state.data.subscription.trialEndsAt))}</bdi></span>}
+        </div>}
       {pending && <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-4 text-sm font-semibold text-amber-900">
         <span>{lang==='ar'?'طلبك قيد المراجعة':'Your request is under review'}</span>
         {pending.plan && <span>· {planName(pending.plan,lang)} · {billingCopy[lang][pending.plan.interval]}</span>}
@@ -206,6 +223,9 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
                 </div>
                 <button type="button" aria-pressed={selected} onClick={()=>selectPlan(plan)}
                   className="flex flex-1 flex-col text-start after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-emerald-600">
+                  {current?.id===plan.id && <span aria-current="true" className={`mt-3 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${currentTone}`}>
+                    {!cancelled && <Check size={15} aria-hidden="true"/>}{currentLabel} · {currentStatus}
+                  </span>}
                   <PlanDetails plans={paidPlans} {...{plan,lang,availability}}/>
                 </button>
               </article>;

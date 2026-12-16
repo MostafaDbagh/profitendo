@@ -31,22 +31,15 @@ for (const lang of ['ar', 'en']) {
     expect(host.querySelectorAll('h3')).toHaveLength(1);
     expect(host.querySelectorAll('li')).toHaveLength(1);
     expect(host.textContent).toContain(lang === 'ar' ? 'الصندوق' : 'Cash drawer');
-    const codes = host.querySelector('#show-account-codes');
-    expect(codes.checked).toBe(false);
+    expect(host.querySelector('#show-account-codes')).toBeNull();
     expect(host.textContent).not.toMatch(/1000|1010|2030/);
-    act(() => codes.click());
-    expect(host.querySelector('h3').textContent).toContain('1000');
-    expect(host.querySelector('li').textContent).toContain('1010');
-    expect(host.textContent).not.toContain('2030');
     act(() => host.querySelector('input[type=checkbox]').click());
     expect(host.querySelectorAll('li')).toHaveLength(2);
-    expect(host.textContent).toContain('2030');
-    act(() => codes.click());
+    expect(host.textContent).toContain(lang === 'ar' ? 'المبالغ المستحقة' : 'Refunds');
     expect(host.textContent).not.toMatch(/1000|1010|2030/);
-    expect(host.querySelectorAll('li')).toHaveLength(2);
     expect(api).toHaveBeenCalledTimes(1);
   });
-  test('shares account code visibility with the trial balance without reloading data in ' + lang, async () => {
+  test('keeps account codes hidden on the trial balance and chart in ' + lang, async () => {
     const api = jest.fn().mockResolvedValueOnce({ items: accounts }).mockResolvedValue({
       currency: 'USD', currencies: ['USD'], locations: [], metrics: { debit: '45.00', credit: '45.00' },
       trial: [{ purpose: 'cash', opening: '0.00', debit: '45.00', credit: '0.00', balance: '45.00' }],
@@ -62,12 +55,10 @@ for (const lang of ['ar', 'en']) {
     await changeView('trial');
     const name = lang === 'ar' ? 'الصندوق' : 'Cash drawer';
     expect(host.querySelector('tbody td').textContent).toBe(name);
-    act(() => host.querySelector('#show-account-codes').click());
-    expect(host.querySelector('tbody td').textContent).toBe('1010 · ' + name);
+    expect(host.querySelector('#show-account-codes')).toBeNull();
     expect(host.querySelector('tbody td:last-child').textContent).toBe('45.00');
     await changeView('chart');
-    expect(host.querySelector('#show-account-codes').checked).toBe(true);
-    expect(host.querySelector('li').textContent).toContain('1010');
+    expect(host.querySelector('li').textContent).not.toContain('1010');
     expect(api).toHaveBeenCalledTimes(2);
   });
   test('blocks a second close when yesterday is already locked in ' + lang, async () => {

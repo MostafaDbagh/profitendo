@@ -453,6 +453,28 @@ it('treasury: unauthorized users cannot post money, close cash or read foreign d
  for(const who of [cashier,unassigned,admin,foreign]){expect([403,404]).toContain((await write('/payments',input,who)).status);expect([403,404]).toContain((await write('/cash',{locationId,day:await treasuryDay(),opening:'0',counted:'0',expected:'0',confirm:true},who)).status);}
  expect((await get(`/cash?locationId=${foreignLocation}&day=${await treasuryDay()}`)).status).toBe(404);expect(await db.moneyEntry.count({where:{businessId:business,locationId}})).toBe(0);
 });
+it('filters expenses before pagination using inclusive business days across daylight saving time',async()=>{
+ const locationId=await treasuryLocation();
+ const tenant=await db.business.findUniqueOrThrow({where:{id:business}});
+ const history=(query:string)=>get(`/payments?locationId=${locationId}&kind=EXPENSE&${query}`);
+ try{
+  await db.business.update({where:{id:business},data:{timezone:'America/New_York'}});
+  for(const at of ['2025-03-09T04:59:59Z','2025-03-09T05:00:00Z','2025-03-10T03:59:59.999Z','2025-03-10T04:00:00Z']){
+   await db.moneyEntry.create({data:{
+    businessId:business,locationId,kind:'EXPENSE',clientKey:randomUUID(),requestHash:randomUUID(),
+    method:'CARD',amount:'1',currency:'USD',reference:'',reason:'Date range test',
+    actorId:owner.user.id,actorName:'Owner',createdAt:new Date(at),
+   }});
+  }
+  const day=await history('from=2025-03-09&to=2025-03-09');
+  expect(day.body.total).toBe(2);
+  expect(day.body.items.map((row:{createdAt:string})=>row.createdAt)).toEqual(['2025-03-10T03:59:59.999Z','2025-03-09T05:00:00.000Z']);
+  expect((await history('from=2025-03-10')).body.total).toBe(1);
+  expect((await history('to=2025-03-08')).body.total).toBe(1);
+  expect((await history('from=2025-03-10&to=2025-03-09')).status).toBe(422);
+  expect((await history('to=2025-02-30')).status).toBe(422);
+ }finally{await db.business.update({where:{id:business},data:{timezone:tenant.timezone}});}
+});
 it('treasury: payment pagination has no overlap and expense filter excludes cash deposits',async()=>{
  const locationId=await treasuryLocation();for(let i=0;i<31;i++)expect((await pay('EXPENSE','1',{locationId,reference:`Mock expense ${i}`})).status).toBe(201);
  expect((await pay('CASH_IN','5',{locationId,method:'CASH'})).status).toBe(201);

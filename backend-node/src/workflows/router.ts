@@ -34,7 +34,7 @@ export function completionRouter(auth:AuthService){
  r.get('/adjustments/:id',async(req,res)=>res.json(await workflow.read(ctx(res),bid(req),id(req))));
  r.post('/adjustments',validateBody(adjustmentSchema),async(req,res)=>res.status(201).json(await workflow.create(ctx(res),bid(req),req.body)));
  r.post('/adjustments/:id/status',validateBody(adjustmentAction),async(req,res)=>res.json(await workflow.transition(ctx(res),bid(req),id(req),req.body)));
- r.get('/payments',async(req,res)=>{const q=query(z.object({page,locationId:z.uuid().optional(),kind:z.enum(['EXPENSE','CASH_OUT']).optional()}).strict(),req.query);res.json(await finance.list(ctx(res),bid(req),q.page,q.locationId,q.kind));});
+ r.get('/payments',async(req,res)=>{const q=query(z.object({page,locationId:z.uuid().optional(),kind:z.enum(['EXPENSE','CASH_OUT']).optional(),...dateRangeFields}).strict().refine(orderedDateRange),req.query);res.json(await finance.list(ctx(res),bid(req),q));});
  r.post('/payments',validateBody(paymentSchema),async(req,res)=>res.status(201).json(await finance.create(ctx(res),bid(req),req.body)));
  r.post('/payments/:id/reverse',validateBody(reversalSchema),async(req,res)=>res.status(201).json(await finance.reverse(ctx(res),bid(req),id(req),req.body)));
  r.get('/balances/:id',async(req,res)=>{const q=query(z.object({kind:z.enum(['SUPPLIER','CUSTOMER'])}).strict(),req.query);res.json(await finance.balance(ctx(res),bid(req),q.kind,id(req)));});

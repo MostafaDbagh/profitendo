@@ -224,13 +224,13 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency }) {
   );
 }
 
-export default function Books({ context, api, c, lang, accounts, view, title, showCodes = false }) {
+export default function Books({ context, api, c, lang, accounts, view, title }) {
   const ar = lang === 'ar',
     t = (k) => labels[k]?.[ar ? 1 : 0] ?? c(k);
   const names = Object.fromEntries(
     accounts
       .filter((a) => a.purpose && !a.purpose.startsWith('group_'))
-      .map((a) => [a.purpose, showCodes ? a.code + ' · ' + a.name : a.name]),
+      .map((a) => [a.purpose, a.name]),
   );
   const [filters, setFilters] = useState(
     view === 'ledger' ? { account: 'cash' } : view === 'match' ? { pending: '1' } : {},

@@ -13,10 +13,10 @@ const defaultNature = group => ['assets','cost_of_sales','expenses'].includes(gr
 const copy = {
   en:{
     renameHint:'Edit the English name. Linked transactions will stay the same.',
-    showCodes:'Show account codes', searchName:'Search by account name',
+    searchName:'Search by account name',
     extra:'Show refund and stock adjustment accounts',
     help:{assets:'What the shop owns',liabilities:'What the shop owes',equity:'Owner contributions and withdrawals',revenue:'Sales after returns and discounts',cost_of_sales:'Cost of goods sold and stock losses',expenses:'Day-to-day running costs'},
-    title:'Chart of Accounts', intro:'Organize the accounts used by your business.', search:'Search by account code or name',
+    title:'Chart of Accounts', intro:'Organize the accounts used by your business.',
     add:'Add account', edit:'Edit account', name:'Account name', code:'Account code', group:'Account group', nature:'Normal balance',
     assets:'Assets', liabilities:'Liabilities', equity:'Equity', revenue:'Revenue', cost_of_sales:'Cost of Sales', expenses:'Expenses',
     debit:'Debit', credit:'Credit', active:'Active', inactive:'Inactive', activate:'Activate', deactivate:'Deactivate',
@@ -26,10 +26,10 @@ const copy = {
   },
   ar:{
     renameHint:'عدّل الاسم العربي. ستبقى القيود المرتبطة بالحساب كما هي.',
-    showCodes:'إظهار أرقام الحسابات', searchName:'ابحث باسم الحساب',
+    searchName:'ابحث باسم الحساب',
     extra:'إظهار حسابَي المبالغ المستحقة للعملاء وفروقات المخزون',
     help:{assets:'ما يملكه المحل',liabilities:'المبالغ التي على المحل دفعها',equity:'ما يضعه المالك في المحل وما يسحبه',revenue:'المبيعات بعد المرتجعات والخصومات',cost_of_sales:'تكلفة البضاعة المباعة وخسائر المخزون',expenses:'تكاليف تشغيل المحل اليومية'},
-    title:'دليل الحسابات', intro:'نظّم الهيكل المحاسبي لحسابات منشأتك.', search:'ابحث برقم الحساب أو اسمه',
+    title:'دليل الحسابات', intro:'نظّم الهيكل المحاسبي لحسابات منشأتك.',
     add:'إضافة حساب', edit:'تعديل الحساب', name:'اسم الحساب', code:'رقم الحساب', group:'مجموعة الحساب', nature:'طبيعة الحساب',
     assets:'الأصول', liabilities:'الالتزامات', equity:'حقوق الملكية', revenue:'الإيرادات', cost_of_sales:'تكلفة المبيعات', expenses:'المصاريف',
     debit:'مدين', credit:'دائن', active:'نشط', inactive:'غير نشط', activate:'تفعيل', deactivate:'تعطيل',
@@ -45,8 +45,7 @@ function Nature({ nature, text }) {
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${nature === 'debit' ? 'bg-sky-50 text-sky-800' : 'bg-violet-50 text-violet-800'}`}>{text[nature]}</span>;
 }
 
-function AccountForm({ account, showCodes, text, lang, c, busy, error, close, save, returnFocus }) {
-  const showCodeField = !account || showCodes;
+function AccountForm({ account, text, lang, c, busy, error, close, save, returnFocus }) {
   const [form,setForm] = useState(() => ({
     code:account?.code ?? '', name:account?.name ?? '',
     category:account?.category ?? 'assets', nature:account?.nature ?? 'debit', active:account?.active ?? true,
@@ -56,8 +55,8 @@ function AccountForm({ account, showCodes, text, lang, c, busy, error, close, sa
     <form className="space-y-4" onSubmit={event => {event.preventDefault();save(form);}}>
       <Feedback {...{error,c}} />
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
-        {showCodeField && <Field id="chart-code" label={text.code} value={form.code} onChange={set('code')} disabled={Boolean(account)} required dir="ltr" maxLength={20} pattern={'[A-Za-z0-9\\-]+'} />}
-        <Field id="chart-name" wrapperClassName={showCodeField ? undefined : 'sm:col-span-2'} label={text.name} value={form.name} onChange={set('name')} maxLength={120} required />
+        {!account && <Field id="chart-code" label={text.code} value={form.code} onChange={set('code')} required dir="ltr" maxLength={20} pattern={'[A-Za-z0-9\\-]+'} />}
+        <Field id="chart-name" wrapperClassName={!account ? undefined : 'sm:col-span-2'} label={text.name} value={form.name} onChange={set('name')} maxLength={120} required />
         {!account?.purpose&&<>
         <Select id="chart-group" label={text.group} value={form.category}
           onChange={event => setForm(value => ({...value,category:event.target.value,nature:defaultNature(event.target.value)}))}>
@@ -89,12 +88,6 @@ export default function ChartAccounts({ context, api, c, lang }) {
     : {chart:'Chart of accounts',journal:'Journal',trial:'Trial balance',income:'Profit and loss',balance:'Balance sheet',match:'Bank and card matching',setup:'Opening and closing'};
   const accounts=(data?.items??[]).map(row=>({...row,name:lang==='ar'&&row.nameAr?row.nameAr:row.name}));
   const [showExtra,setShowExtra]=useState(false);
-  const [showCodes,setShowCodes]=useState(false);
-  const searchLabel = showCodes ? text.search : text.searchName;
-  const codeToggle = <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-600">
-    <input id="show-account-codes" type="checkbox" className="size-4 shrink-0 accent-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
-      checked={showCodes} onChange={event=>setShowCodes(event.target.checked)}/>{text.showCodes}
-  </label>;
   const query = search.trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).toLocaleLowerCase(lang);
   const matches=row=>[row.code,row.name].some(value=>value.toLocaleLowerCase(lang).includes(query));
   const sections=groups.map(group=>{
@@ -140,26 +133,23 @@ export default function ChartAccounts({ context, api, c, lang }) {
   }
 
   return <PageLayout>
-    <PageHeader title={lang==='ar'?'المحاسبة':'Accounting'} accessory={view==='chart'?<button type="button" className={primaryClass} disabled={busy} onClick={event=>open(event,'edit')}>
+    <PageHeader title={lang==='ar'?'المحاسبة':'Accounting'} accessory={view==='chart'&&<button type="button" className={primaryClass} disabled={busy} onClick={event=>open(event,'edit')}>
         <Plus className="h-4 w-4" aria-hidden="true" />{text.add}
-      </button>:!['balance','income'].includes(view)&&codeToggle}/>
+      </button>}/>
     <div className="sm:hidden"><Select id="accounting-view" label={lang==='ar'?'القسم':'Section'} value={view} onChange={e=>setView(e.target.value)}>
       {Object.entries(tabs).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </Select></div>
     <nav className="hidden flex-wrap gap-2 sm:flex" aria-label={lang==='ar'?'المحاسبة':'Accounting'}>
       {Object.entries(tabs).map(([key,label])=><button key={key} type="button" className={view===key?primaryClass:mutedButtonClass} aria-current={view===key?'page':undefined} onClick={()=>setView(key)}>{label}</button>)}
     </nav>
-    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} {...{context,api,c,lang,view,accounts,showCodes}} title={tabs[view]}/> : <>
+    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} {...{context,api,c,lang,view,accounts}} title={tabs[view]}/> : <>
     <div className="flex flex-wrap items-center justify-between gap-3">
     <div className="relative w-full sm:max-w-sm">
-      <label htmlFor="chart-search" className="sr-only">{searchLabel}</label>
+      <label htmlFor="chart-search" className="sr-only">{text.searchName}</label>
       <Search className="pointer-events-none absolute start-3 top-3.5 h-4 w-4 text-slate-500" aria-hidden="true" />
-      <input id="chart-search" type="search" className={`${inputClass} min-h-11 ps-9`} value={search} placeholder={searchLabel} onChange={event=>setSearch(event.target.value)} />
+      <input id="chart-search" type="search" className={`${inputClass} min-h-11 ps-9`} value={search} placeholder={text.searchName} onChange={event=>setSearch(event.target.value)} />
     </div>
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-      <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-600"><input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={showExtra} onChange={e=>setShowExtra(e.target.checked)}/>{text.extra}</label>
-      {codeToggle}
-    </div>
+    <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-600"><input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={showExtra} onChange={e=>setShowExtra(e.target.checked)}/>{text.extra}</label>
     </div>
     {!dialog && <Feedback error={error||loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
@@ -171,7 +161,6 @@ export default function ChartAccounts({ context, api, c, lang }) {
             <div className="min-w-0">
               <h3 id={`chart-group-${group}`} className="flex items-center gap-2 font-bold">
                 <BookOpen className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                {showCodes&&heading&&<bdi className="text-sm tabular-nums text-emerald-700">{heading.code}</bdi>}
                 <span className="min-w-0 break-words">{heading?.name??text[group]}</span>
               </h3>
               <p className="mt-1 text-xs text-slate-600">{text.help[group]}</p>
@@ -181,7 +170,6 @@ export default function ChartAccounts({ context, api, c, lang }) {
           <ul className="divide-y divide-slate-100">
             {children.map(account=><li key={account.code} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:px-4">
               <div className="flex min-w-32 flex-1 items-baseline gap-2">
-                {showCodes&&<bdi className="shrink-0 text-xs tabular-nums text-slate-500">{account.code}</bdi>}
                 <span className="min-w-0 break-words text-sm font-medium">{account.name}</span>
               </div>
               <Nature nature={account.nature} text={text}/>
@@ -198,9 +186,9 @@ export default function ChartAccounts({ context, api, c, lang }) {
         </section>
       ))}
     </div>
-    {dialog?.type==='edit' && <AccountForm account={dialog.account} {...{text,lang,busy,error,close,save,showCodes}} c={t} returnFocus={trigger.current} />}
+    {dialog?.type==='edit' && <AccountForm account={dialog.account} {...{text,lang,busy,error,close,save}} c={t} returnFocus={trigger.current} />}
     {dialog?.type==='delete' && <Modal {...{lang,busy,close}} c={t} returnFocus={trigger.current} title={text.remove} description={text.deleteHint}>
-      <p className="mb-3 text-sm font-semibold">{showCodes&&<><bdi>{dialog.account.code}</bdi> · </>}{dialog.account.name}</p>
+      <p className="mb-3 text-sm font-semibold">{dialog.account.name}</p>
       <Feedback error={error} c={t} />
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         <button data-action="cancel" type="button" className={buttonClass} onClick={close} disabled={busy}>{c('cancel')}</button>

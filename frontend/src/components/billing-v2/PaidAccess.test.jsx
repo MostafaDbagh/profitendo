@@ -166,3 +166,29 @@ it('shows prepaid totals and stops displaying payment instructions when the quot
     expect(host.textContent).toContain('cancel the request');
   } finally {jest.useRealTimers();}
 });
+
+it.each(['ar','en'])('distinguishes the active %s subscription from a selected offer',async lang=>{
+  const annual={...plan,id:'annual',interval:'YEAR',priceMinor:9990};
+  const pro={...plan,id:'pro',tier:'PRO',name:'Pro',nameAr:'الاحترافية'};
+  const api=jest.fn(async()=>({paymentDetails,items:[],total:0,pageSize:25}));
+  const label=lang==='ar'?'خطتك الحالية':'Current plan';
+  const show=async (current,status,active)=>act(async()=>root.render(
+    <LanguageProvider><PaidAccess api={api} businessId="shop" lang={lang}
+      billing={{data:{plans:[plan,annual,pro],active,status,subscription:{plan:current,planId:current.id,trialEndsAt:'2027-01-04T00:00:00Z'}}}}/>
+    </LanguageProvider>));
+  await show(annual,'ACTIVE',true);
+  const [starter,other]=host.querySelectorAll('article');
+  expect(starter.querySelector('input[value=YEAR]').checked).toBe(true);
+  act(()=>other.querySelector('button').click());
+  expect(starter.textContent).toContain(label);
+  expect(other.textContent).not.toContain(label);
+  act(()=>starter.querySelector('input[value=MONTH]').click());
+  expect(starter.textContent).not.toContain(label);
+  expect(host.textContent).toContain(label);
+  await show({id:'trial',name:'Business Trial',nameAr:'تجربة النشاط التجاري'},'TRIAL',true);
+  expect(host.textContent).toContain(lang==='ar'?'التجربة نشطة':'Trial active');
+  expect(host.textContent).toContain(lang==='ar'?'تجربة النشاط التجاري':'Business Trial');
+  expect(host.querySelector('article [aria-current]')).toBeNull();
+  await show(plan,'EXPIRED',false);
+  expect(host.textContent).not.toContain(label);
+});

@@ -4,7 +4,7 @@ import {LanguageProvider} from '../../context/LanguageContext';
 import PageToolbar from './PageToolbar';
 import TableStatus from './TableStatus';
 import {PageLayout} from './PageLayout';
-import {EmptyState, Feedback, LoadingState, Pager} from './PageResults';
+import {EmptyState, Feedback, LoadingState, Pager, UpgradeContext} from './PageResults';
 
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host, root;
@@ -84,4 +84,25 @@ test('loading, empty content, failure recovery, and pagination keep separate acc
   expect(next.disabled).toBe(false);
   act(()=>next.click());
   expect(setPage).toHaveBeenCalledWith(2);
+});
+
+test.each([
+  ['ar','PLAN_FEATURE_REQUIRED','ترقية'],
+  ['en','PLAN_FEATURE_REQUIRED','Upgrade'],
+  ['ar','SUBSCRIPTION_REQUIRED','الاشتراك'],
+  ['en','SUBSCRIPTION_REQUIRED','Subscription'],
+])('routes %s %s to subscription management only for authorized users', (lang,error,label)=>{
+  const onUpgrade=jest.fn(),retry=jest.fn();
+  const show=canUpgrade=>render(<UpgradeContext.Provider value={{lang,canUpgrade,onUpgrade}}>
+    <Feedback error={error} retry={retry} c={key=>key}/>
+  </UpgradeContext.Provider>);
+  show(true);
+  expect(host.querySelectorAll('button')).toHaveLength(1);
+  expect(host.querySelector('button').textContent).toBe(label);
+  act(()=>host.querySelector('button').click());
+  expect(onUpgrade).toHaveBeenCalledTimes(1);
+  expect(retry).not.toHaveBeenCalled();
+  show(false);
+  expect(host.querySelector('button')).toBeNull();
+  expect(host.textContent).toContain(lang==='ar'?'مالك النشاط':'business owner');
 });
