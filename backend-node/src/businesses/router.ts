@@ -48,6 +48,9 @@ export function businessRouter(auth: AuthService) {
   const paging = (query: unknown) => { const p = pageSchema.safeParse(query); if (!p.success) throw new ApiError(422, 'VALIDATION_ERROR', 'Invalid pagination'); return p.data; };
   router.get('/', async (_req, res) => { res.json(await service.list(ctx(res))); });
   router.get('/:businessId', async (req, res) => { res.json(await service.get(ctx(res), String(req.params.businessId))); });
+  router.get('/:businessId/setup-status', async (req, res) => {
+    res.json(await service.setupStatus(ctx(res), String(req.params.businessId)));
+  });
   router.patch('/:businessId/preferences', validateBody(z.object({ ownerAsCashier: z.boolean().optional(), hiddenTabs: z.array(z.enum(['expenses','reports','returns','counts','damage','payments','migration','sales','transfers','inventory','suppliers','purchases','catalogue','locations','billing','team','roles','invitations','audit','partners','accounts','customers'])).max(22), tabOrder: z.array(z.enum(['dashboard','security','settings','expenses','reports','returns','counts','damage','payments','migration','sales','transfers','inventory','suppliers','purchases','catalogue','locations','billing','team','roles','invitations','audit','partners','accounts','customers'])).max(25).refine(v => new Set(v).size === v.length).optional() }).strict()), async (req, res) => { res.json(await service.preferences(ctx(res), String(req.params.businessId), req.body.hiddenTabs, req.body.tabOrder, req.body.ownerAsCashier)); });
   router.patch('/:businessId', validateBody(businessPatch), async (req, res) => { res.json(await service.update(ctx(res), String(req.params.businessId), req.body)); });
   const pin = z.string().regex(/^[0-9]{6}$/);

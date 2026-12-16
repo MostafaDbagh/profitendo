@@ -9,12 +9,14 @@ import { currencyFormatter } from '../../lib/currencyFormat';
 import SetupProgressCard from './SetupProgressCard';
 import DashboardActions from './DashboardActions';
 import MySalesDay from './MySalesDay';
-import DashboardCharts from './DashboardCharts';
+import {deferredScreen} from '../DeferredScreen';
 import DateRangeFields from './DateRangeFields';
 import {useResource} from './useBusinessApi';
 import { ChartNoAxesCombined, Info, Percent, Receipt, ShoppingCart } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Feedback } from './UI';
+
+const DashboardCharts = deferredScreen(() => import('./DashboardCharts'));
 
 const metrics = [
   ['sales', 'Sales', 'المبيعات', ShoppingCart],
@@ -103,7 +105,7 @@ function Summary({context, api, c, lang, pinLocked}) {
         </dd>
       </div>)}
     </dl>}
-    {data && !data.mixedCurrencies && !pinLocked && <Disclosure title={ar?'تفاصيل أكثر ورسوم بيانية':'More details and charts'}><DashboardCharts data={data} lang={lang}/></Disclosure>}
+    {data && !data.mixedCurrencies && !pinLocked && <Disclosure mountOnOpen title={ar?'تفاصيل أكثر ورسوم بيانية':'More details and charts'}><DashboardCharts data={data} lang={lang}/></Disclosure>}
   </section>;
 }
 export default function Dashboard({context,api,c,lang,onSection,visibleTabs,pinLocked}){

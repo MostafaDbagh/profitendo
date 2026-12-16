@@ -1,5 +1,5 @@
 import { parseCsv } from './csv.js';
-import { baseUnits, validateReferences } from './references.js';
+import { baseUnits } from './references.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthService, AuthContext, Tx } from '../auth/service.js';
@@ -19,16 +19,52 @@ async function access(auth:AuthService,tx:Tx,ctx:AuthContext,businessId:string){
 async function requireSubscription(tx:Tx,businessId:string){
   if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required');
 }
-async function conflicts(tx:Tx,businessId:string,rows:Parsed[]):Promise<Issue[]>{
-  const issues:Issue[]=[],skus=new Set<string>(),barcodes=new Set<string>();
-  const products=await tx.product.findMany({where:{businessId,sku:{in:rows.map(r=>r.product.sku)}},select:{sku:true}});
-  const existing=await tx.productBarcode.findMany({where:{businessId,value:{in:rows.flatMap(r=>r.product.barcodes)}},select:{value:true}});
-  const usedSkus=new Set(products.map(p=>p.sku)),usedBarcodes=new Set(existing.map(b=>b.value));
-  for(const {row,product} of rows){
-    if(skus.has(product.sku)||usedSkus.has(product.sku))issues.push({row,field:'sku',code:'IDENTIFIER_EXISTS'});
-    skus.add(product.sku);
-    for(const value of product.barcodes){if(barcodes.has(value)||usedBarcodes.has(value))issues.push({row,field:'barcodes',code:'IDENTIFIER_EXISTS'});barcodes.add(value);}
-  }return issues;
+async function referenceSets(tx: Tx, businessId: string) {
+  const definitions = await tx.catalogueReference.findMany({
+    where: { businessId }, select: { kind: true, code: true, name: true, active: true },
+  });
+  return {
+    units: new Set([...baseUnits, ...definitions.filter(r => r.kind === 'UNIT' && r.active).map(r => r.code)]),
+    retiredCategories: new Set(definitions.filter(r => r.kind === 'CATEGORY' && !r.active).map(r => r.name)),
+  };
+}
+
+// A single bound payload avoids building thousands of SQL parameters while the
+// import is locked. The tenant's unique indexes also catch identifiers taken
+// since preview. Throwing on any skipped row rolls back all three inserts.
+async function insertProducts(tx: Tx, businessId: string, userId: string, importId: string, rows: Parsed[]) {
+  const { units, retiredCategories } = await referenceSets(tx, businessId);
+  const products = rows.map(({ product }) => {
+    if (!units.has(product.unit)) throw new ApiError(422, 'UNIT_UNAVAILABLE', 'Choose an active unit');
+    if (retiredCategories.has(product.category)) throw new ApiError(422, 'CATEGORY_UNAVAILABLE', 'Choose an active category');
+    return { ...product, id: randomUUID() };
+  });
+  const conflict = () => new ApiError(409, 'IMPORT_CONFLICT', 'Catalogue changed; preview again');
+  const inserted = await tx.$executeRaw`
+    INSERT INTO products (id, business_id, sku, name, category, subcategory, brand, description, unit,
+                           purchase_price, selling_price, minimum_stock, active)
+    SELECT id, ${businessId}::uuid, sku, name, category, subcategory, brand, description, unit,
+           "purchasePrice", "sellingPrice", "minimumStock", active
+    FROM jsonb_to_recordset(${JSON.stringify(products)}::jsonb)
+      AS p(id uuid, sku text, name text, category text, subcategory text, brand text, description text,
+           unit text, "purchasePrice" numeric, "sellingPrice" numeric, "minimumStock" numeric, active boolean)
+    ON CONFLICT (business_id, sku) DO NOTHING`;
+  if (inserted !== rows.length) throw conflict();
+  const barcodes = products.flatMap(p => p.barcodes.map(value => ({ id: p.id, value })));
+  if (barcodes.length) {
+    const saved = await tx.$executeRaw`
+      INSERT INTO product_barcodes (id, business_id, product_id, value)
+      SELECT gen_random_uuid(), ${businessId}::uuid, id, value
+      FROM jsonb_to_recordset(${JSON.stringify(barcodes)}::jsonb) AS b(id uuid, value text)
+      ON CONFLICT (business_id, value) DO NOTHING`;
+    if (saved !== barcodes.length) throw conflict();
+  }
+  const audit = products.map(({ id, sku }) => ({ id, sku }));
+  await tx.$executeRaw`
+    INSERT INTO auth_audit (id, user_id, business_id, action, target_id, changes)
+    SELECT gen_random_uuid(), ${userId}::uuid, ${businessId}::uuid, 'product.created', id,
+           jsonb_build_object('sku', sku, 'importId', ${importId}::text)
+    FROM jsonb_to_recordset(${JSON.stringify(audit)}::jsonb) AS a(id text, sku text)`;
 }
 export class ProductImportService {
   constructor(readonly auth:AuthService){}
@@ -95,9 +131,7 @@ export class ProductImportService {
       }
       rows.splice(0,rows.length,...selected);
       const allIssues=[...issues,...(duplicateMode==='review'?identifierIssues:[])];
-      const definitions=await tx.catalogueReference.findMany({where:{businessId}});
-      const units=new Set([...baseUnits,...definitions.filter(r=>r.kind==='UNIT'&&r.active).map(r=>r.code)]);
-      const retiredCategories=new Set(definitions.filter(r=>r.kind==='CATEGORY'&&!r.active).map(r=>r.name));
+      const {units,retiredCategories}=await referenceSets(tx,businessId);
       for(const row of rows){
         if(!units.has(row.product.unit))allIssues.push({row:row.row,field:'unit',code:'INVALID_VALUE'});
         if(retiredCategories.has(row.product.category))allIssues.push({row:row.row,field:'category',code:'INVALID_VALUE'});
@@ -122,16 +156,11 @@ export class ProductImportService {
       if(batch.currency!==business.baseCurrency)throw new ApiError(409,'IMPORT_CURRENCY_CHANGED','Business currency changed; preview again');
       await requireSubscription(tx,businessId);
       const rows=z.array(z.object({row:z.number().int(),product:productSchema})).min(1).max(500).parse(JSON.parse(decrypt(this.auth.settings.key,batch.payload,`product-import:${id}`)));
-      if((await conflicts(tx,businessId,rows)).length)throw new ApiError(409,'IMPORT_CONFLICT','Catalogue changed; preview the workbook again');
-      const products=rows.map(({product:{barcodes,...product}})=>({id:randomUUID(),businessId,...product,barcodes}));
-      for(const product of products)await validateReferences(tx,businessId,product);
-      await tx.product.createMany({data:products.map(({barcodes,...product})=>product)});
-      await tx.productBarcode.createMany({data:products.flatMap(p=>p.barcodes.map(value=>({businessId,productId:p.id,value})))});
-      await tx.authAudit.createMany({data:products.map(p=>({userId:ctx.user.id,businessId,action:'product.created',targetId:p.id,changes:{sku:p.sku,importId:id}}))});
+      await insertProducts(tx,businessId,ctx.user.id,id,rows);
       if(!business.currencyLockedAt)await tx.business.update({where:{id:businessId},data:{currencyLockedAt:new Date(),revision:{increment:1}}});
       const completedAt=new Date();await tx.productImport.update({where:{id},data:{status:'COMPLETED',completedAt,payload:''}});
-      await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'products.imported',targetId:id,changes:{count:products.length}}});
-      return {id,count:products.length,completedAt};
+      await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'products.imported',targetId:id,changes:{count:rows.length}}});
+      return {id,count:rows.length,completedAt};
     });}catch(error){if((error as {code?:string}).code==='P2002')throw new ApiError(409,'IMPORT_CONFLICT','Catalogue changed; preview again');throw error;}
   }
 }

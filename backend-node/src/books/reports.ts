@@ -1,3 +1,4 @@
+import { receiptAliases } from '../operations/purchase-reference.js';
 import { z } from 'zod';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -171,6 +172,7 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
       reversedBy: { where: { day: { lte: to } }, select: { number: true } },
     },
   });
+  const aliases = await receiptAliases(tx, businessId, entries.filter(e => e.source === 'RECEIPT').map(e => e.reference));
   let running = scaled(rows.find((r) => r.purpose === q.account)?.opening ?? '0');
   const first = entries[0];
   if (q.account && first && skip) {
@@ -203,6 +205,7 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
       if (change) running += scaled(change.amount.toFixed(4));
       return {
         ...e,
+        reference: e.source === 'RECEIPT' ? aliases.get(e.reference) ?? e.reference : e.reference,
         _count: undefined,
         ...(q.pending && { resolvedLater: Boolean(e._count?.matches || e._count?.reversedBy) }),
         running: q.account ? fixed(running) : undefined,

@@ -85,3 +85,20 @@ test.each([['en','3','Cash shortage included'],['ar','-3','فائض الصندو
   await render(lang,true);
   expect(host.textContent).not.toContain(label);
 });
+test('charts load on first expansion and keep their state across toggles', async()=>{
+  await render();
+  const details = host.querySelector('details');
+  const chart = () => host.querySelector('[data-testid="charts"]');
+  expect(chart()).toBeNull();
+  await act(async()=>{
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+  });
+  const loaded = chart();
+  expect(loaded).not.toBeNull();
+  act(()=>{
+    details.open = false;
+    details.dispatchEvent(new Event('toggle'));
+  });
+  expect(chart()).toBe(loaded);
+});

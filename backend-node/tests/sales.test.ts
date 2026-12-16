@@ -659,3 +659,64 @@ it('saves customer details and notes with the payment and replays the same recei
  const replay=await checkout(doc,input);
  expect(replay.body).toEqual(paid.body);
 });
+
+it('posts a full 100-line basket once, preserving mixed-pack rounding and reservation checks', async () => {
+  const products = Array.from({ length: 99 }, (_, i) => ({
+    id: randomUUID(), businessId: business, sku: 'BULK-' + i, name: 'Bulk item ' + i,
+    unit: 'PIECE', purchasePrice: '0.005', sellingPrice: '2',
+  }));
+  const first = products[0]!.id;
+  await db.product.createMany({ data: products });
+  await db.stockBalance.createMany({ data: products.map(({ id }) => ({
+    businessId: business, locationId: source, productId: id, onHand: id === first ? '4' : '1',
+  })) });
+  await db.stockBalance.create({ data: { businessId: business, locationId: destination, productId: first, onHand: '12' } });
+  const pack = await db.productPack.create({ data: { businessId: business, productId: first, name: 'Three', baseQuantity: '3' } });
+  const sale = await draft({ lines: [
+    ...products.map(p => ({ productId: p.id, quantity: '1' })),
+    { productId: first, packId: pack.id, quantity: '1' },
+  ] });
+  const payment = checkoutBody(sale);
+  const key = { businessId: business, locationId: source, productId: first };
+  await db.stockBalance.updateMany({ where: key, data: { reserved: '1' } });
+  expect((await checkout(sale, payment)).body.error.code).toBe('INSUFFICIENT_STOCK');
+  const where = { businessId: business, sourceId: sale.id };
+  expect(await db.stockMovement.count({ where })).toBe(0);
+  expect(await db.journalEntry.count({ where })).toBe(0);
+  await db.stockBalance.updateMany({ where: key, data: { reserved: '0' } });
+  for (let i = 0; i < 2; i++) {
+    const result = await checkout(sale, payment);
+    expect(result.status, result.text).toBe(200);
+    expect(result.body.lines).toHaveLength(100);
+  }
+  const movements = await db.stockMovement.findMany({ where });
+  expect(movements).toHaveLength(100);
+  // 98 singles round to one cent each. Four units of the first product cost
+  // two cents in total even when the three-pack is sold before the single.
+  const costs = new Map(movements.map(m => [m.sourceLineId, m.costAmount!.toFixed(2)]));
+  const lines = await db.saleLine.findMany({ where: { businessId: business, saleId: sale.id } });
+  for (const line of lines) expect(line.costAmount!.toFixed(2)).toBe(costs.get(line.id));
+  const entry = await db.journalEntry.findFirstOrThrow({ where, include: { lines: true } });
+  expect(entry.lines.find(l => l.purpose === 'cost')!.amount.toFixed(2)).toBe('1.00');
+  expect(await db.stockBalance.count({ where: {
+    businessId: business, locationId: source, productId: { in: products.map(p => p.id) }, onHand: 0,
+  } })).toBe(99);
+  expect(await stock(destination, first)).toBe('12.0000');
+});
+
+it('keeps independent baskets and their payments separate during a cashier burst', async () => {
+  const cashiers = [cashier, secondCashier, await actor('CASHIER', business, source), await actor('CASHIER', business, source)];
+  const products = [];
+  for (const person of cashiers) products.push({ person, productId: await funded('2') });
+  const sales = await Promise.all(products.map(({ person, productId }) =>
+    draft({ lines: [{ productId, quantity: '1' }] }, person)));
+  const payments = sales.map(sale => checkoutBody(sale));
+  const results = await Promise.all(sales.map((sale, i) => checkout(sale, payments[i], cashiers[i])));
+  expect(results.map(r => r.status)).toEqual([200, 200, 200, 200]);
+  const ids = sales.map(sale => sale.id);
+  expect(await db.salePayment.count({ where: { businessId: business, saleId: { in: ids } } })).toBe(4);
+  const postings = { businessId: business, sourceId: { in: ids } };
+  expect(await db.stockMovement.count({ where: postings })).toBe(4);
+  expect(await db.journalEntry.count({ where: postings })).toBe(4);
+  for (const { productId } of products) expect(await stock(source, productId)).toBe('1.0000');
+});

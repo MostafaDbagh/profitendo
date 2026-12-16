@@ -1,3 +1,5 @@
+import { pageTotal, productFilter } from '../catalogue/product-search.js';
+import { receiptAliases } from './purchase-reference.js';
 import {addLayers,takeLayers,costOf,fifoLayerData,type CostSlice} from './fifo.js';
 import { catalogueChange } from './valuation.js';
 import {checked,currencyDigits} from '../sales/money.js';
@@ -118,12 +120,22 @@ async function stockValues(tx:Tx,businessId:string,locationId:string,currency:st
   FROM valued`;
  return result!;
 }
+// Resolve narrow searches once. This avoids joining every movement in a
+// location to its product during both pagination and counting. For broader
+// matches use the full relation filter, never a truncated product list.
+async function stockSearch(tx:Tx,businessId:string,search:string){
+ const product=await productFilter(tx,businessId,{search});
+ const candidates=await tx.product.findMany({where:product,select:{id:true},take:26});
+ return candidates.length>25?{product}:{productId:{in:candidates.map(r=>r.id)}};
+}
+
 export class InventoryService{
  constructor(readonly auth:AuthService){}
  async list(ctx:AuthContext,businessId:string,locationId:string,page:number,search:string,movements:boolean){
   return this.auth.transaction(async tx=>{
    const access=await requireLocation(this.auth,tx,ctx,businessId,locationId,'inventory.view',false);
-   const where={businessId,locationId,...(search?{product:{OR:[{name:{contains:search,mode:'insensitive' as const}},{sku:{contains:search,mode:'insensitive' as const}},{barcodes:{some:{value:search}}}]}}:{})};
+   const filter=search?await stockSearch(tx,businessId,search):{};
+   const where={businessId,locationId,...filter};
    const editableCost=access.permissions['catalogue.cost']&&access.permissions['catalogue.edit']&&!access.business.fifoStartedAt;
    const balances=movements?[]:await tx.stockBalance.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true,minimumStock:true,revision:editableCost}}},skip:(page-1)*25,take:25,orderBy:[{product:{name:'asc'}},{productId:'asc'},{locationId:'asc'}]});
    const currency=access.business.baseCurrency;
@@ -132,6 +144,7 @@ export class InventoryService{
    if(movements){const rows=await tx.stockMovement.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true}}},skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
     const transferIds=rows.filter(row=>['TRANSFER_OUT','TRANSFER_IN','TRANSFER_RETURN'].includes(row.type)).map(row=>row.sourceId);
     const receiptIds=rows.filter(row=>row.type==='PURCHASE_RECEIPT').map(row=>row.sourceId);
+    const aliases=await receiptAliases(tx,businessId,rows.filter(r=>r.type==='PURCHASE_RECEIPT').map(r=>r.reference));
     const transfers=await tx.stockTransfer.findMany({where:{businessId,id:{in:transferIds}},select:{id:true,sourceId:true,destinationId:true}});
     const locations=await tx.location.findMany({
      where:{businessId,id:{in:transfers.flatMap(doc=>[doc.sourceId,doc.destinationId])},
@@ -144,7 +157,7 @@ export class InventoryService{
     const locationNames=new Map(locations.map(location=>[location.id,location.name]));
     const transferById=new Map(transfers.map(doc=>[doc.id,doc]));
     const supplierByReceipt=new Map(receipts.map(doc=>[doc.id,doc.supplier?.name]));
-    return {...summary,page,pageSize:25,total:await tx.stockMovement.count({where}),items:rows.map(({costAmount,costLayers,...row})=>{
+    return {...summary,page,pageSize:25,total:await pageTotal(page,rows.length,()=>tx.stockMovement.count({where})),items:rows.map(({costAmount,costLayers,...row})=>{
      const outgoing=row.quantity.isNegative();
      let from=outgoing?access.location.name:null;
      let to=outgoing?null:access.location.name;
@@ -156,9 +169,10 @@ export class InventoryService{
      }else if(row.type==='PURCHASE_RECEIPT'){
       from=supplierByReceipt.get(row.sourceId)??null;
      }
-     return {...row,quantity:row.quantity.toFixed(4),from,to};
+     const reference=row.type==='PURCHASE_RECEIPT'?aliases.get(row.reference)??row.reference:row.reference;
+     return {...row,reference,quantity:row.quantity.toFixed(4),from,to};
     })};}
-   return {...summary,page,pageSize:25,total:await tx.stockBalance.count({where}),items:balances.map(r=>({...r,...values?.byId[r.id],onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
+   return {...summary,page,pageSize:25,total:await pageTotal(page,balances.length,()=>tx.stockBalance.count({where})),items:balances.map(r=>({...r,...values?.byId[r.id],onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
   });
  }
 }

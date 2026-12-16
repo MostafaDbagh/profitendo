@@ -1,3 +1,4 @@
+import { purchaseReference } from '../operations/purchase-reference.js';
 import {withVarianceEntries} from './variance.js';
 import {postPayment} from '../books/post.js';
 import {queueClosingReports} from '../reports/delivery.js';
@@ -32,7 +33,7 @@ export class FinanceService{
    if(!a.permissions['catalogue.cost']||!a.permissions['purchasing.view'])fail('FORBIDDEN',403);
    // Older receipts can exceed the limit for an individual payment. Preserve
    // their full totals so users can settle the outstanding balance in stages.
-   return {id,locationId:b.doc.locationId,reference:b.doc.reference,currency:b.doc.currency,currencyDigits:currencyDigits(b.doc.currency),
+   return {id,locationId:b.doc.locationId,reference:purchaseReference(b.doc),currency:b.doc.currency,currencyDigits:currencyDigits(b.doc.currency),
     gross:fixed(b.gross),credit:fixed(b.credits),paid:fixed(b.paid),refunded:fixed(b.refunded),
     outstanding:fixed(b.outstanding),refundDue:fixed(b.refundDue)};
   }

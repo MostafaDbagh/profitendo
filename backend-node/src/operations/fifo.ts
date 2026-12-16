@@ -49,24 +49,70 @@ export async function addLayers(tx:Tx,key:{businessId:string;locationId:string;p
  for(const l of layers)await tx.fifoLayer.create({data:fifoLayerData(key,l,digits)});
 }
 export async function takeLayers(tx:Tx,key:{businessId:string;locationId:string;productId:string},amount:bigint,digits:number){
- const layers=await tx.fifoLayer.findMany({where:{...key,remaining:{gt:0}},orderBy:[{acquiredAt:'asc'},{originOrder:'asc'},{id:'asc'}]});let left=amount;const slices:CostSlice[]=[];
- for(const layer of layers){
-  if(!left)break;
-  const quantity=scaled(layer.quantity.toFixed(4)),total=scaled(layer.totalCost.toFixed(4));
-  const remaining=scaled(layer.remaining.toFixed(4)),remainingCost=scaled(layer.remainingCost.toFixed(4));
-  const take=left<remaining?left:remaining;
-  // Earlier postings may have used a different precision. Subtract the value
-  // actually posted. A coarser rounded target can temporarily trail that value.
-  const allocationDigits=allocationPrecision(total,digits);
-  const target=cumulativeCost(total,quantity,quantity-remaining+take,allocationDigits);
-  const additional=target-(total-remainingCost);
-  const cost=additional>0n?additional:0n;
-  slices.push({quantity:fixed(take),unitCost:layer.unitCost.toFixed(4),acquiredAt:layer.acquiredAt.toISOString(),
-   originId:layer.originId,originOrder:layer.originOrder.toString(),amount:checked(cost),allocationDigits});
-  await tx.fifoLayer.update({where:{id:layer.id},data:{remaining:fixed(remaining-take),remainingCost:fixed(remainingCost-cost)}});
-  left-=take;
- }
- if(left)fail();return slices;
+ const [slices] = await takeLayerBatch(tx, key, [{ productId: key.productId, amount }], digits);
+ return slices!;
+}
+
+// Stock balances are already locked in the posting transaction. Keep the
+// caller's line order within each product, including singles and packs that
+// draw from the same layer. Return one cost history per original line.
+export async function takeLayerBatch(
+  tx: Tx, { businessId, locationId }: { businessId: string; locationId: string },
+  lines: { productId: string; amount: bigint }[], digits: number,
+) {
+  type Request = { left: bigint; slices: CostSlice[] };
+  const pending = new Map<string, Request[]>();
+  const result = lines.map(({ productId, amount }) => {
+    if (amount <= 0n) fail();
+    const queue = pending.get(productId) ?? [];
+    const slices: CostSlice[] = [];
+    queue.push({ left: amount, slices });
+    pending.set(productId, queue);
+    return slices;
+  });
+  // Bound memory on products with a long receipt history. Exhausted layers
+  // and fulfilled products drop out before reading the next batch.
+  while (pending.size) {
+    const layers = await tx.fifoLayer.findMany({
+      where: { businessId, locationId, productId: { in: [...pending.keys()] }, remaining: { gt: 0 } },
+      orderBy: [{ productId: 'asc' }, { acquiredAt: 'asc' }, { originOrder: 'asc' }, { id: 'asc' }],
+      take: 512,
+    });
+    if (!layers.length) fail();
+    const changes = [];
+    for (const layer of layers) {
+      const queue = pending.get(layer.productId);
+      if (!queue) continue;
+      const quantity = scaled(layer.quantity.toFixed(4)), total = scaled(layer.totalCost.toFixed(4));
+      let remaining = scaled(layer.remaining.toFixed(4)), remainingCost = scaled(layer.remainingCost.toFixed(4));
+      const allocationDigits = allocationPrecision(total, digits);
+      while (queue.length && remaining > 0n) {
+        const request = queue[0]!;
+        const take = request.left < remaining ? request.left : remaining;
+        // Earlier postings may have used a different precision. Subtract
+        // exactly what was posted even when today's rounded target is lower.
+        const target = cumulativeCost(total, quantity, quantity - remaining + take, allocationDigits);
+        const additional = target - (total - remainingCost);
+        const cost = additional > 0n ? additional : 0n;
+        request.slices.push({
+          quantity: fixed(take), unitCost: layer.unitCost.toFixed(4), acquiredAt: layer.acquiredAt.toISOString(),
+          originId: layer.originId, originOrder: layer.originOrder.toString(), amount: checked(cost), allocationDigits,
+        });
+        remaining -= take;
+        remainingCost -= cost;
+        request.left -= take;
+        if (!request.left) queue.shift();
+      }
+      if (!queue.length) pending.delete(layer.productId);
+      changes.push({ id: layer.id, remaining: fixed(remaining), cost: fixed(remainingCost) });
+    }
+    const updated = await tx.$executeRaw`
+      UPDATE fifo_layers f SET remaining = r.remaining, remaining_cost = r.cost
+      FROM jsonb_to_recordset(${JSON.stringify(changes)}::jsonb) AS r(id uuid, remaining numeric, cost numeric)
+      WHERE f.business_id = ${businessId}::uuid AND f.location_id = ${locationId}::uuid AND f.id = r.id`;
+    if (updated !== changes.length) fail();
+  }
+  return result;
 }
 export async function originalLayers(tx:Tx,businessId:string,type:string,sourceLineId:string){
  const movement=await tx.stockMovement.findUnique({where:{businessId_type_sourceLineId:{businessId,type,sourceLineId}}});

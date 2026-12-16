@@ -10,16 +10,16 @@ import { requireLocation } from '../locations/access.js';
 import { requireBusiness } from '../businesses/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
-import { postStock } from '../operations/inventory.js';
+import { postSaleStock } from './sale-stock.js';
 import { fixed, scaled } from '../operations/decimal.js';
-import { exactProductCode } from '../catalogue/contracts.js';
+import { pageTotal, productFilter } from '../catalogue/product-search.js';
 import { convertPack } from '../catalogue/packs.js';
 import { checked, exactMoney, lineGross, currencyDigits, priceDiscountPercent } from './money.js';
 import type { SaleInput, SalePatch, Checkout } from './contracts.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function fail(code:string,status=409):never{throw new ApiError(status,code,code);}
 const returnState={select:{fullyReturned:true}} as const;
-const include={lines:{include:{product:{select:{active:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true,returnState} as const;
+const include={lines:{include:{product:{select:{active:true,sellingPrice:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true,returnState} as const;
 type Sale=Prisma.SaleGetPayload<{include:typeof include}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
 function checkUnitPriceChange(access:Access, belowCatalogue:boolean) {
@@ -68,8 +68,13 @@ export class SalesService{
  }
  private async price(tx:Tx,bid:string,input:SalePatch['lines'],access:Access,locationId:string){
   const digits=currencyDigits(access.business.baseCurrency),lines=[],taxRate=access.business.countryCode==='SY'?'0.0000':access.business.salesTaxRate.toFixed(4);let subtotal=0n,discount=0n,tax=0n;
+  const products=await tx.product.findMany({
+   where:{businessId:bid,id:{in:[...new Set(input.map(line=>line.productId))]},active:true},
+   include:{barcodes:true,packs:true},
+  });
+  const byId=new Map(products.map(p=>[p.id,p]));
   for(const entry of input){
-   const p=await tx.product.findFirst({where:{businessId:bid,id:entry.productId,active:true},include:{barcodes:true,packs:true}});if(!p)fail('PRODUCT_INACTIVE');
+   const p=byId.get(entry.productId.toLowerCase());if(!p)fail('PRODUCT_INACTIVE');
    const pack=entry.packId?p.packs.find(p=>p.id===entry.packId&&!p.retiredAt):null;if(entry.packId&&!pack)fail('PACK_NOT_FOUND',404);
    const listPrice=p.sellingPrice.toFixed(4);
    const unitPrice=entry.unitPriceOverride??listPrice;
@@ -101,9 +106,9 @@ export class SalesService{
  async products(ctx:AuthContext,bid:string,q:{locationId:string;page:number;search:string;barcode?:string}){
   return this.auth.transaction(async tx=>{
    await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.create');
-   const where={businessId:bid,active:true,...(q.barcode?exactProductCode(q.barcode):q.search?{OR:[{name:{contains:q.search,mode:'insensitive' as const}},{sku:{contains:q.search,mode:'insensitive' as const}},{barcodes:{some:{value:q.search}}}]}:{})};
+   const where={...await productFilter(tx,bid,q),active:true};
    const products=await tx.product.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{name:'asc'},{id:'asc'}],select:{id:true,name:true,sku:true,unit:true,sellingPrice:true,barcodes:{select:{value:true}},packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}},balances:{where:{locationId:q.locationId},select:{onHand:true,reserved:true}}}});
-   return {page:q.page,pageSize:25,total:await tx.product.count({where}),items:products.map(({balances,...p})=>({...p,available:fixed(balances.reduce((sum,b)=>sum+scaled(b.onHand.toFixed(4))-scaled(b.reserved.toFixed(4)),0n))}))};
+   return {page:q.page,pageSize:25,total:await pageTotal(q.page,products.length,()=>tx.product.count({where})),items:products.map(({balances,...p})=>({...p,available:fixed(balances.reduce((sum,b)=>sum+scaled(b.onHand.toFixed(4))-scaled(b.reserved.toFixed(4)),0n))}))};
   });
  }
  async list(ctx:AuthContext,bid:string,q:{page:number;locationId?:string;status?:string;invoiceStatus?:string;from?:string;to?:string}){
@@ -194,13 +199,11 @@ export class SalesService{
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
-  let cost=0n;
-  for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
-   const p=await tx.product.findFirst({where:{businessId:bid,id:line.productId,active:true}});if(!p)fail('PRODUCT_INACTIVE');if(!p.sellingPrice.equals(line.catalogueUnitPrice??line.unitPrice))fail('PRICE_CHANGED');
-   const movement=await postStock(tx,{businessId:bid,locationId:doc.locationId,productId:line.productId,delta:fixed(-scaled(line.baseQuantity.toFixed(4))),type:'SALE',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:details?.notes??doc.notes});
-   cost+=scaled(movement.costAmount?.toFixed(4)??lineGross(line.baseQuantity.toFixed(4),line.unitCost.toFixed(4),doc.currencyDigits));
-   if(movement.costAmount!==null)await tx.saleLine.update({where:{id:line.id},data:{costAmount:movement.costAmount}});
+  for(const line of doc.lines){
+   if(!line.product.active)fail('PRODUCT_INACTIVE');
+   if(!line.product.sellingPrice.equals(line.catalogueUnitPrice??line.unitPrice))fail('PRICE_CHANGED');
   }
+  const cost=await postSaleStock(tx,doc,ctx.user.id,details?.notes??doc.notes);
   const tax=scaled(doc.tax.toFixed(4));
   await post(tx,{businessId:bid,locationId:doc.locationId,source:'SALE',sourceId:id,reference:doc.reference,
     currency:doc.currency,actorId:ctx.user.id,postedAt},

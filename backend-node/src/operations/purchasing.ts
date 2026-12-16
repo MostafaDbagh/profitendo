@@ -1,3 +1,4 @@
+import { nextPurchaseReference, purchaseReference } from './purchase-reference.js';
 import {post} from '../books/post.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -26,7 +27,7 @@ function invoiceTotal(doc:Doc){
    sum+roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits),0n);
 }
 const present=(doc:Doc,cost:boolean)=>({
- ...doc,requestHash:undefined,clientKey:undefined,
+ ...doc,reference:purchaseReference(doc),shortReference:undefined,requestHash:undefined,clientKey:undefined,
  documentDate:doc.documentDate.toISOString().slice(0,10),
  ...(cost&&doc.locationId?{invoiceTotal:fixed(invoiceTotal(doc)),totalValue:fixed(doc.lines.reduce((sum,l)=>sum+scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4)),0n),8)}:{}),
  plannedItems:doc.plannedItems.map(item=>({...item,quantity:item.quantity.toFixed(4),receivedQuantity:item.receivedQuantity.toFixed(4)})),
@@ -55,7 +56,7 @@ export class PurchasingService{
    if(query.locationId)await requireLocation(this.auth,tx,ctx,businessId,query.locationId,'purchasing.view',false);
    const where:Prisma.PurchaseDocumentWhereInput={businessId,...(query.kind==='ALL'?{}:{kind:query.kind}),...(query.locationId?{locationId:query.locationId}:{}),...(query.supplierId?{supplierId:query.supplierId}:{}),...(query.status?{status:query.status}:{}),...(access.permissions['locations.all']?{}:{OR:[{location:{assignments:{some:{businessId,membershipId:access.membership.id}}}},{locationId:null,actorId:access.user.id}]} )};
    const rows=await tx.purchaseDocument.findMany({where,skip:(query.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
-   const items=rows.map(({requestHash,clientKey,...row})=>({...row,documentDate:row.documentDate.toISOString().slice(0,10)}));
+   const items=rows.map(({requestHash,clientKey,...row})=>({...row,reference:purchaseReference(row),shortReference:undefined,documentDate:row.documentDate.toISOString().slice(0,10)}));
    const result={page:query.page,pageSize:25,total:await tx.purchaseDocument.count({where}),items};
    if(!query.includeValues||!access.permissions['catalogue.cost'])return result;
 
@@ -74,10 +75,15 @@ export class PurchasingService{
    const valueById=new Map(values.map(row=>[row.id,row]));
 
    const includesCompletedReceipts=query.kind!=='ORDER'&&(!query.status||query.status==='COMPLETED');
+   // Keep each receipt lookup on the composite index even before PostgreSQL
+   // has collected statistics for a newly populated business.
    const purchaseTotals=includesCompletedReceipts?await tx.$queryRaw<{currency:string;value:string;invoice:string}[]>`
      SELECT doc.currency, ${sums}
      FROM purchase_documents doc
-     JOIN purchase_lines line ON line.business_id=doc.business_id AND line.document_id=doc.id
+     CROSS JOIN LATERAL (
+       SELECT base_quantity, unit_cost FROM purchase_lines
+       WHERE business_id=doc.business_id AND document_id=doc.id OFFSET 0
+     ) line
      WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
        ${query.supplierId?Prisma.sql`AND doc.supplier_id=${query.supplierId}::uuid`:Prisma.empty}
        ${query.locationId?Prisma.sql`AND doc.location_id=${query.locationId}::uuid`:Prisma.empty}
@@ -164,7 +170,7 @@ export class PurchasingService{
    if(!updated.count)throw conflict();
    await tx.purchasePlanItem.deleteMany({where:{businessId,documentId:id}});
   }else if('clientKey' in input){
-   await tx.purchaseDocument.create({data:{...fields,id,businessId,kind:'ORDER',reference:`PO-${id}`,clientKey:input.clientKey,requestHash:hash,
+   await tx.purchaseDocument.create({data:{...fields,id,businessId,kind:'ORDER',reference:await nextPurchaseReference(tx,businessId,'ORDER'),clientKey:input.clientKey,requestHash:hash,
     locationName:'',currency:access.business.baseCurrency,actorId:ctx.user.id,actorName:ctx.user.name}});
   }
   await tx.purchasePlanItem.createMany({data:input.plannedItems.map((item,position)=>({...item,position,businessId,documentId:id}))});
@@ -192,7 +198,7 @@ export class PurchasingService{
    const order=await this.order(tx,businessId,input.orderId,input.supplierId,input.locationId,lines,access);
    if(order?.locationId)for(const line of lines){if(input.lines.find(l=>l.productId===line.productId)?.unitCost===undefined)line.unitCost=order.lines.find(l=>l.productId===line.productId)!.unitCost.toFixed(4);}
    const id=randomUUID(),{lines:ignored,...data}=input;
-   const doc=await tx.purchaseDocument.create({data:{...data,id,businessId,requestHash:hash,reference:`${input.kind==='ORDER'?'PO':'RCV'}-${id}`,supplierId:supplier?.id??null,supplierName:supplier?.name??'',locationName:access.location.name,currency:access.business.baseCurrency,
+   const doc=await tx.purchaseDocument.create({data:{...data,id,businessId,requestHash:hash,reference:await nextPurchaseReference(tx,businessId,input.kind),supplierId:supplier?.id??null,supplierName:supplier?.name??'',locationName:access.location.name,currency:access.business.baseCurrency,
     documentDate:new Date(input.documentDate),actorId:ctx.user.id,actorName:ctx.user.name}});
    await tx.purchaseLine.createMany({data:lines.map(l=>({...l,documentId:id}))});
    if(!access.business.currencyLockedAt)await tx.business.update({where:{id:businessId},data:{currencyLockedAt:new Date(),revision:{increment:1}}});
@@ -272,7 +278,7 @@ export class PurchasingService{
      // line and the full supplier balance before stock or order progress changes.
      amount=invoiceTotal(doc);
      checked(amount);
-     inventory=await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes},
+     inventory=await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:purchaseReference(doc),actorId:ctx.user.id,notes:doc.notes},
       doc.lines.map(line=>({productId:line.productId,sourceLineId:line.id,quantity:line.baseQuantity.toFixed(4),unitCost:line.unitCost.toFixed(4)})));
      if(order)for(const line of doc.lines){
       if(line.plannedItemId)await tx.purchasePlanItem.update({where:{id:line.plannedItemId},data:{receivedQuantity:{increment:line.baseQuantity}}});
@@ -291,7 +297,7 @@ export class PurchasingService{
    if(status==='COMPLETED'&&doc.kind==='RECEIPT'){
     // Without FIFO the inventory screen and sales both use catalogue cost.
     // Keep the supplier obligation at invoice cost and book the difference separately.
-    await post(tx,{businessId,locationId:doc.locationId!,source:'RECEIPT',sourceId:id,reference:doc.reference,
+    await post(tx,{businessId,locationId:doc.locationId!,source:'RECEIPT',sourceId:id,reference:purchaseReference(doc),
       currency:doc.currency,actorId:ctx.user.id,postedAt:completedAt},{inventory,variance:amount-inventory,supplier:-amount});
    }
    await tx.purchaseDocument.update({where:{id},data:{status,revision:{increment:1},...(status==='COMPLETED'?{completedAt,completedBy:ctx.user.id,completedName:ctx.user.name}:{})}});

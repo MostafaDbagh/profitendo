@@ -1,0 +1,15 @@
+version,endpoint,concurrency,samples,median_ms,max_ms,max_timer_delay_ms
+before,Sales list,1,4,9,12,2
+before,Purchase history,1,4,680,682,5
+before,Today,1,4,22,28,3
+before,Monthly summary,1,4,303,335,150
+before,Monthly profit,1,4,200,207,118
+before,Branches and products,1,4,404,447,139
+before,Monthly summary,4,8,745,1171,123
+after,Sales list,1,4,9,13,1
+after,Purchase history,1,4,22,22,6
+after,Today,1,4,9,10,2
+after,Monthly summary,1,4,21,22,2
+after,Monthly profit,1,4,17,18,2
+after,Branches and products,1,4,32,33,1
+after,Monthly summary,4,8,70,147,1

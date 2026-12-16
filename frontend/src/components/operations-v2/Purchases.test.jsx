@@ -101,7 +101,9 @@ test('closing a new receipt returns to purchase history', () => {
 test('closing a direct new-purchase entry navigates to the purchases route', () => {
   const onSection = jest.fn();
   renderPurchases({initialAction: 'new', onSection});
+  expect(useResource.mock.calls.at(-1)[1]).toBeNull();
   act(() => button('إغلاق').click());
+  expect(useResource.mock.calls.at(-1)[1]).toBe('/businesses/b/operations/purchases?kind=ALL&page=1');
   expect(onSection).toHaveBeenCalledWith('purchases');
   expect(host.querySelector('summary').textContent).toBe(businessCopy.ar.history);
 });

@@ -1,3 +1,4 @@
+import { receiptAliases } from '../operations/purchase-reference.js';
 import type { Tx } from '../auth/service.js';
 import { fail } from '../workflows/shared.js';
 import { approvedOpening } from '../operations/fifo-review.js';
@@ -42,10 +43,11 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
         where,
         select: { completedName: true, lines, sourceReference: true, reason: true },
       });
+      const aliases = await receiptAliases(tx, businessId, [doc.sourceReference]);
       return {
         actor: doc.completedName,
         items: doc.lines,
-        detail: [doc.sourceReference, doc.reason].filter(Boolean).join(' · '),
+        detail: [aliases.get(doc.sourceReference) ?? doc.sourceReference, doc.reason].filter(Boolean).join(' · '),
       };
     }
     case 'TRANSFER_IN':

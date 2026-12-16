@@ -22,7 +22,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
   const showValues = context.permissions['catalogue.cost'];
   if (showValues) query.set('includeValues', 'true');
   if (initialSupplier) query.set('supplierId', initialSupplier.id);
-  const {data, error, reload} = useResource(api, `${path}?${query}`);
+  const {data, error, reload} = useResource(api, screen ? null : `${path}?${query}`);
 
   function close() {
     setScreen(null);

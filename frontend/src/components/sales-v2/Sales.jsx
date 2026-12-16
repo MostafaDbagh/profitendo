@@ -81,7 +81,7 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  if(from)query.set('from',from);
  if(to)query.set('to',to);
  if(status)query.set('invoiceStatus',status);
- const resource=useResource(api,invalidRange?null:`${path}?${query}`);
+ const resource=useResource(api,invalidRange||editorStep||doc?null:`${path}?${query}`);
  const setPage=next=>setFilters(current=>({...current,page:next}));
  function changeFilters(update){
   setFilters(current=>({...current,...update,page:1}));

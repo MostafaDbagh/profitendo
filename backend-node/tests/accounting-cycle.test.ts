@@ -3,11 +3,100 @@ import { describe, expect, it } from 'vitest';
 import { passwordHash } from '../src/auth/crypto.js';
 import { catalogueValue, catalogueChange } from '../src/operations/valuation.js';
 import {
-  setupRetail, db, day, userId, businessId, shop, warehouse, supplierId,
+  setupRetail, db, day, userId, businessId, shop, warehouse, supplierId, staff,
   api, ok, product, receive, sell, adjust, report, books, balance, reconcile,
 } from './retail-fixture.js';
 
 setupRetail();
+
+it('returns only the four owner setup flags and stays scoped to the current business', async () => {
+  const path = '/setup-status';
+  const empty = { shop: true, products: false, stock: false, sale: false };
+  expect(await ok(path)).toEqual(empty);
+  const manager = await staff('OPERATIONS_MANAGER');
+  expect((await api(path, undefined, 'get', manager.session)).status).toBe(403);
+  expect((await api(path, undefined, 'get', undefined, randomUUID())).status).toBe(403);
+  await db.location.update({ where: { id: shop }, data: { archivedAt: new Date() } });
+  expect(await ok(path)).toEqual({ ...empty, shop: false });
+  await db.location.update({ where: { id: shop }, data: { archivedAt: null } });
+  const id = await product('2');
+  await ok('/operations/purchases', {
+    kind: 'RECEIPT', clientKey: randomUUID(), supplierId, locationId: shop,
+    documentDate: day(), lines: [{ productId: id, quantity: '1' }],
+  });
+  expect(await ok(path)).toEqual({ ...empty, products: true });
+  await receive(id, '1', '2');
+  expect(await ok(path)).toEqual({ ...empty, products: true, stock: true });
+  await sell(id, '1');
+  expect(await ok(path)).toEqual({ shop: true, products: true, stock: true, sale: true });
+});
+
+it('filters low stock before paging, including reservations and assigned locations', async () => {
+  const manager = await staff('OPERATIONS_MANAGER', { 'locations.all': false });
+  const products = Array.from({ length: 30 }, (_, n) => ({
+    id: randomUUID(), businessId, sku: 'LOW-' + n, name: 'Test item ' + n,
+    minimumStock: '3', purchasePrice: '2', sellingPrice: '5', unit: 'PIECE',
+  }));
+  await db.product.createMany({ data: products });
+  await db.stockBalance.createMany({ data: [
+    ...products.map(({ id }, n) => ({
+      businessId, productId: id, locationId: shop, onHand: '4', reserved: n < 27 ? '1' : '0',
+    })),
+    { businessId, productId: products[0]!.id, locationId: warehouse, onHand: '1', reserved: '0' },
+  ] });
+  const base = '/workflows/reports?view=stock&lowStock=true&from=' + day() + '&to=' + day();
+  const read = (suffix: string) => ok(base + suffix, undefined, 'get', manager.session);
+  expect((await ok(base)).total).toBe(28);
+  const first = await read('&page=1');
+  const second = await read('&page=2');
+  expect(first.total).toBe(27);
+  expect(first.items).toHaveLength(25);
+  expect(second.items).toHaveLength(2);
+  expect(await read('&page=3')).toMatchObject({ total: 27, items: [] });
+  const rows = await read('&export=true&format=rows');
+  expect(rows.items).toEqual([...first.items, ...second.items]);
+  expect(rows.items.every((r: { available: string }) => r.available === '3.0000')).toBe(true);
+  expect((await api(base + '&locationId=' + warehouse, undefined, 'get', manager.session)).status).toBe(404);
+});
+
+it('shows a stable short receipt number across old postings without changing the audit trail', async () => {
+  const productId = await product('2');
+  const draft = await ok('/operations/purchases', {
+    kind: 'RECEIPT', clientKey: randomUUID(), supplierId, locationId: shop,
+    documentDate: day(), supplierReference: 'Vendor-12583',
+    lines: [{ productId, quantity: '5', unitCost: '2' }],
+  });
+  const path = '/operations/purchases/' + draft.id;
+  const original = 'RCV-' + draft.id;
+  const where = { id: draft.id, businessId };
+  // Recreate a pre-upgrade receipt, its posted movements and a supplier return.
+  await db.purchaseDocument.update({ where, data: { reference: original } });
+  const receipt = await ok(path + '/status', { action: 'receive', revision: 0, confirm: true });
+  const returned = await adjust('SUPPLIER_RETURN', {
+    productId, sourceLineId: receipt.lines[0].id, quantity: '1',
+  }, draft.id);
+  expect(returned.sourceReference).toBe(original);
+  const short = 'RCV-0001';
+  await db.purchaseDocument.update({ where, data: { shortReference: short } });
+
+  expect(await ok(path)).toMatchObject({ reference: short, supplierReference: 'Vendor-12583' });
+  expect((await ok('/operations/purchases?kind=RECEIPT')).items[0].reference).toBe(short);
+  expect((await ok('/workflows/balances/' + draft.id + '?kind=SUPPLIER')).reference).toBe(short);
+  expect((await ok('/workflows/adjustments/' + returned.id)).sourceReference).toBe(short);
+  expect((await ok('/workflows/adjustments?kind=SUPPLIER_RETURN')).items[0].sourceReference).toBe(short);
+  expect((await report('balances')).items[0].reference).toBe(short);
+  expect((await report('purchases')).items[0].reference).toBe(short);
+  expect((await report('returns')).items[0].source).toBe(short);
+  const movements = await ok('/operations/inventory?view=movements&locationId=' + shop);
+  expect(movements.items).toContainEqual(expect.objectContaining({ type: 'PURCHASE_RECEIPT', reference: short }));
+  expect((await books()).entries).toContainEqual(expect.objectContaining({ source: 'RECEIPT', reference: short }));
+  const source = { businessId, sourceId: draft.id };
+  expect((await db.stockMovement.findFirstOrThrow({ where: source })).reference).toBe(original);
+  expect((await db.journalEntry.findFirstOrThrow({ where: source })).reference).toBe(original);
+  expect((await db.purchaseDocument.findUniqueOrThrow({ where })).reference).toBe(original);
+  expect((await receive(productId, '1', '2')).reference).toBe('RCV-0002');
+  await reconcile();
+});
 
 it.each([
   ['USD', '0.3333', '1.0000', '29.0000'],

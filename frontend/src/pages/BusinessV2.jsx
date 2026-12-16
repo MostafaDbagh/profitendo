@@ -129,6 +129,9 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
   const visible = availableTabs.filter(([key]) => ['dashboard','guidance','billing','contactSupport','security','settings'].includes(key) || (ownerAsCashier && cashierTabs.includes(key)) || !hiddenTabs.includes(key));
   const current = visible.some(([key]) => key === section) ? section : 'dashboard';
   const initialAction = current === section ? params.get('action') : null;
+  // Sales history spans shops. Resolving the default shop must not restart
+  // that request. An explicit shop switch still resets the checkout screen.
+  const locationKey = current === 'inventory' ? activeLocation?.id : current === 'sales' ? locationId : '';
   const Component = { dashboard:Dashboard,guidance:GettingStarted,contactSupport:ContactSupport,security:Security, reports:Reports, returns:Adjustments, counts:Adjustments, damage:Adjustments, payments:Payments, expenses:Payments, sales:Sales, customers:Customers, transfers:Transfers, inventory:Inventory, suppliers:Suppliers, partners:Partners, accounts:ChartAccounts, purchases:Purchases, catalogue: Catalogue, locations: Locations, billing: Subscription, settings: Settings, team: Team, roles: Roles, audit: Audit }[current];
   const ar = lang === 'ar';
   const direction = ar ? 'rtl' : 'ltr';
@@ -188,7 +191,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
         {desktopHeader}
     <PageContainer ref={contentRef} tabIndex={-1} className="flex-1 outline-none lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"><PageLayout as="div"><SubscriptionNotice {...{context,api,lang}} section={current} onSection={setSection}/>{initialAction==='setup'&&<button type="button" className={buttonClass} onClick={()=>setSection('guidance')}>{lang==='ar'?'العودة إلى خطوات البداية':'Back to setup steps'}</button>}{pinLocked && ['payments','expenses','partners','accounts'].includes(current)
       ? <OwnerPinUnlock {...{context,api,c,lang}} onPinStatus={setPinStatus} />
-      : <Component onLocationsChanged={refreshShops} pinLocked={pinLocked} onPinStatus={setPinStatus} visibleTabs={visible.map(([key])=>key)} onSection={setSection} mode={current} initialAction={initialAction} key={`${current}-${['sales','inventory'].includes(current)?activeLocation?.id??'':''}-${context.business.revision}-${initialAction ?? ''}`} {...{ context, api, c, lang, reload, onName }} />}{current==='settings'&&<TabPreferences {...{context,api,c,lang,hiddenTabs,tabOrder,ownerAsCashier}} availableTabs={availableTabs.filter(([key])=>!['guidance','contactSupport'].includes(key))} onTabsSaved={setSavedPreferences}/>}</PageLayout></PageContainer>
+      : <Component onLocationsChanged={refreshShops} pinLocked={pinLocked} onPinStatus={setPinStatus} visibleTabs={visible.map(([key])=>key)} onSection={setSection} mode={current} initialAction={initialAction} key={`${current}-${locationKey ?? ''}-${context.business.revision}-${initialAction ?? ''}`} {...{ context, api, c, lang, reload, onName }} />}{current==='settings'&&<TabPreferences {...{context,api,c,lang,hiddenTabs,tabOrder,ownerAsCashier}} availableTabs={availableTabs.filter(([key])=>!['guidance','contactSupport'].includes(key))} onTabsSaved={setSavedPreferences}/>}</PageLayout></PageContainer>
       </div>
   </div></UpgradeContext.Provider></DraftScope.Provider>;
 }
@@ -203,11 +206,21 @@ export default function BusinessV2() {
   useEffect(() => {
     const controller = new AbortController(); setError(''); setBusinesses(null);
     (async () => {
-      const session = await api('/auth/me', { signal: controller.signal });
+      // Both GETs check the session on the server. Wait for both checks
+      // before rendering anything or allowing writes that need the CSRF token.
+      const [session,rows] = await Promise.all([
+        api('/auth/me', { signal: controller.signal }),
+        api('/businesses', { signal: controller.signal }),
+      ]);
+      if (controller.signal.aborted) return;
       if (session.stage !== 'authenticated') { navigate('/auth-v2', { replace: true }); return; }
-      const rows = await api('/businesses', { signal: controller.signal });
-      if (!controller.signal.aborted) { setBusinesses(rows); setSelected(old => rows.some(b => b.id === old) ? old : rows[0]?.id || ''); }
-    })().catch(e => { if (!controller.signal.aborted) setError(e.message); });
+      setBusinesses(rows);
+      setSelected(old => rows.some(b => b.id === old) ? old : rows[0]?.id || '');
+    })().catch(e => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      setError(e.message);
+    });
     return () => controller.abort();
   }, [api, navigate]);
   const hasBusiness = businesses?.some(business => business.id === selected);

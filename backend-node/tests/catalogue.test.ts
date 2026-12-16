@@ -59,6 +59,22 @@ it('redacts costs in lists, detail and exact scanner lookups, preserving leading
  expect((await get(`/${productId}`,foreign,other)).status).toBe(404);
  expect((await get('/barcode?value=001234567890',foreign,other)).body.product.id).not.toBe(productId);
 });
+it('keeps barcode search tenant scoped and case sensitive and counts pages beyond the last result',async()=>{
+ const term='Ab+0007';
+ const item=await db.product.create({data:{businessId:business,sku:'READ-ONLY',name:'Search target',unit:'PIECE',purchasePrice:'1',sellingPrice:'2'}});
+ await db.productBarcode.create({data:{businessId:business,productId:item.id,value:term}});
+ const path='?search='+encodeURIComponent(term);
+ expect((await get(path,staff)).body).toMatchObject({total:1,items:[{id:item.id}]});
+ expect((await get(path+'&page=2',staff)).body).toMatchObject({total:1,items:[]});
+ expect((await get(path.toLowerCase(),staff)).body.total).toBe(0);
+ expect((await get('?search=read-only',staff)).body.items[0].id).toBe(item.id);
+ expect((await get(path,foreign,other)).body.total).toBe(0);
+ await db.product.update({where:{id:item.id},data:{active:false}});
+ expect((await get(path+'&state=active')).body.total).toBe(0);
+ expect((await get(path+'&state=inactive')).body.items[0].id).toBe(item.id);
+ await db.productBarcode.deleteMany({where:{productId:item.id}});
+ await db.product.delete({where:{id:item.id}});
+});
 it('matches exact SKUs within the tenant and rejects ambiguous codes',async()=>{
  expect((await get('/barcode?value=SKU-0')).status).toBe(404);
  expect((await get('/barcode?value=SKU-01',foreign,other)).body.product.id).not.toBe(productId);

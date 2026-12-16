@@ -26,6 +26,21 @@ async function currencyLocked(tx: Tx, business: {id:string;currencyLockedAt:Date
 
 export class BusinessService {
   constructor(readonly auth: AuthService) {}
+  async setupStatus(ctx: AuthContext, businessId: string) {
+    return this.auth.transaction(async tx => {
+      const { membership } = await requireBusiness(this.auth, tx, ctx, businessId, 'business.view');
+      // Only the owner has unrestricted visibility across all four setup steps.
+      if (membership.role !== 'OWNER') throw new ApiError(403, 'FORBIDDEN', 'Owner access required');
+      const [status] = await tx.$queryRaw<{ shop: boolean; products: boolean; stock: boolean; sale: boolean }[]>`
+        SELECT EXISTS(SELECT FROM locations WHERE business_id=${businessId}::uuid
+                        AND kind='SHOP' AND archived_at IS NULL) AS shop,
+               EXISTS(SELECT FROM products WHERE business_id=${businessId}::uuid AND active) AS products,
+               EXISTS(SELECT FROM purchase_documents WHERE business_id=${businessId}::uuid
+                        AND kind='RECEIPT' AND status='COMPLETED') AS stock,
+               EXISTS(SELECT FROM sales WHERE business_id=${businessId}::uuid AND status='COMPLETED') AS sale`;
+      return status!;
+    });
+  }
   async list(ctx: AuthContext) {
     return this.auth.transaction(async tx => {
       const { user, session } = await this.auth.assertSession(tx, ctx);

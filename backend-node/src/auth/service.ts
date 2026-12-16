@@ -33,7 +33,9 @@ export class AuthService {
           && ['40001', '40P01'].includes(adapter.cause.originalCode ?? ''));
         if (!retryable) throw e;
         if (attempt >= 6) throw new ApiError(503, 'TRANSACTION_BUSY', 'Records are busy. Please retry the operation');
-        await new Promise(resolve => setTimeout(resolve, Math.min(300, 30 * 2 ** attempt) + randomInt(0, 20)));
+        // Spread simultaneous writers over the whole backoff window. A fixed
+        // 20 ms jitter repeatedly put the same cashiers back into contention.
+        await new Promise(resolve => setTimeout(resolve, randomInt(5, Math.min(300, 80 * 2 ** attempt))));
       }
     }
   }

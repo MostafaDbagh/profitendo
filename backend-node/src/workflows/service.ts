@@ -1,3 +1,4 @@
+import { purchaseReference, receiptAliases } from '../operations/purchase-reference.js';
 import {post,postPayment} from '../books/post.js';
 import {businessDateRange} from '../businesses/date-range.js';
 import {lockCash} from '../finance/cash.js';
@@ -15,7 +16,9 @@ import {fail,hash,entitled,permission,isReturn,locationScope,stockSnapshot} from
 import type {AdjustmentInput} from './contracts.js';
 type Doc=Prisma.AdjustmentGetPayload<{include:{lines:true}}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
-const present=(d:Doc,a:Access)=>({...d,clientKey:undefined,requestHash:undefined,total:d.kind==='SUPPLIER_RETURN'&&!a.permissions['catalogue.cost']?undefined:d.total,lines:d.lines.map(({unitCost,costAmount,amount,...l})=>({...l,...(d.kind==='SUPPLIER_RETURN'&&!a.permissions['catalogue.cost']?{}:{amount}),...(a.permissions['catalogue.cost']?{unitCost,costAmount}:{})})),capabilities:{confirm:d.status==='DRAFT'&&a.permissions[permission(d.kind,'approve')]&&(d.kind!=='SUPPLIER_RETURN'||a.permissions['purchasing.manage']),cancel:d.status==='DRAFT'&&a.permissions[permission(d.kind,'delete')]&&(d.actorId===a.user.id&&a.permissions[permission(d.kind,'create')]||a.permissions[permission(d.kind,'approve')])}});
+const present=async(tx:Tx,d:Doc,a:Access)=>({
+ ...d,sourceReference:(await receiptAliases(tx,d.businessId,[d.sourceReference])).get(d.sourceReference)??d.sourceReference,
+ clientKey:undefined,requestHash:undefined,total:d.kind==='SUPPLIER_RETURN'&&!a.permissions['catalogue.cost']?undefined:d.total,lines:d.lines.map(({unitCost,costAmount,amount,...l})=>({...l,...(d.kind==='SUPPLIER_RETURN'&&!a.permissions['catalogue.cost']?{}:{amount}),...(a.permissions['catalogue.cost']?{unitCost,costAmount}:{})})),capabilities:{confirm:d.status==='DRAFT'&&a.permissions[permission(d.kind,'approve')]&&(d.kind!=='SUPPLIER_RETURN'||a.permissions['purchasing.manage']),cancel:d.status==='DRAFT'&&a.permissions[permission(d.kind,'delete')]&&(d.actorId===a.user.id&&a.permissions[permission(d.kind,'create')]||a.permissions[permission(d.kind,'approve')])}});
 // Cumulative proportional credit means the final return receives exactly the
 // original tax-inclusive line amount, without rounding drift over partial returns.
 // Allocate returned tax against cumulative refunded money so it never exceeds
@@ -32,7 +35,7 @@ export class WorkflowService{
   }
   const d=await tx.purchaseDocument.findFirst({where:{id,businessId:bid,kind:'RECEIPT',status:'COMPLETED'},include:{lines:true}});if(!d?.locationId)fail('NOT_FOUND',404);
   await requireLocation(this.auth,tx,ctx,bid,d.locationId,'purchasing.view',false);const digits=currencyDigits(d.currency);
-  return {locationId:d.locationId,reference:d.reference,currency:d.currency,digits,lines:d.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.baseQuantity.toFixed(4),tax:'0.0000',total:lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits),unitCost:l.unitCost.toFixed(4)}))};
+  return {locationId:d.locationId,reference:purchaseReference(d),currency:d.currency,digits,lines:d.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.baseQuantity.toFixed(4),tax:'0.0000',total:lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits),unitCost:l.unitCost.toFixed(4)}))};
  }
  async sourceView(ctx:AuthContext,bid:string,kind:string,id:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,bid,'returns.view');const source=await this.source(tx,ctx,bid,kind,id),a=await requireLocation(this.auth,tx,ctx,bid,source.locationId,'returns.view',false);
@@ -49,17 +52,20 @@ export class WorkflowService{
   if(lock)await tx.$queryRaw`SELECT id FROM adjustments WHERE id=${id}::uuid AND business_id=${bid}::uuid FOR UPDATE`;
   return {doc:lock?await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}):d,access};
  }
- async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{const {doc,access}=await this.doc(tx,ctx,bid,id);return present(doc,access);});}
+ async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{const {doc,access}=await this.doc(tx,ctx,bid,id);return present(tx,doc,access);});}
  async list(ctx:AuthContext,bid:string,query:{kind:string;page:number;locationId?:string;status?:string;supplierId?:string;from?:string;to?:string}){
   const {kind,page,locationId,status,supplierId}=query;
   return this.auth.transaction(async tx=>{const {where,access}=await locationScope(this.auth,tx,ctx,bid,permission(kind,'view'));if(kind==='SUPPLIER_RETURN'&&!access.permissions['purchasing.view'])fail('FORBIDDEN',403);if(locationId)await requireLocation(this.auth,tx,ctx,bid,locationId,permission(kind,'view'),false);let sourceIds:string[]|undefined;if(supplierId){if(kind!=='SUPPLIER_RETURN')fail('VALIDATION_ERROR',422);if(!await tx.supplier.findFirst({where:{id:supplierId,businessId:bid}}))fail('NOT_FOUND',404);sourceIds=(await tx.purchaseDocument.findMany({where:{businessId:bid,supplierId,kind:'RECEIPT'},select:{id:true}})).map(r=>r.id);}
  const createdAt=await businessDateRange(tx,access.business.timezone,query);
- const filter={...where,kind,...(createdAt&&{createdAt}),...(sourceIds?{sourceId:{in:sourceIds}}:{}),...(locationId?{locationId}:{}),...(status?{status}:{})};return {page,pageSize:25,total:await tx.adjustment.count({where:filter}),items:(await tx.adjustment.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]})).map(({clientKey,requestHash,total,...d})=>({...d,...(kind==='SUPPLIER_RETURN'&&!access.permissions['catalogue.cost']?{}:{total})}))};});}
- async create(ctx:AuthContext,bid:string,input:AdjustmentInput,retry=true):Promise<ReturnType<typeof present>>{
+ const filter={...where,kind,...(createdAt&&{createdAt}),...(sourceIds?{sourceId:{in:sourceIds}}:{}),...(locationId?{locationId}:{}),...(status?{status}:{})};
+ const rows=await tx.adjustment.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
+ const aliases=await receiptAliases(tx,bid,rows.map(r=>r.sourceReference));
+ return {page,pageSize:25,total:await tx.adjustment.count({where:filter}),items:rows.map(({clientKey,requestHash,total,...d})=>({...d,sourceReference:aliases.get(d.sourceReference)??d.sourceReference,...(kind==='SUPPLIER_RETURN'&&!access.permissions['catalogue.cost']?{}:{total})}))};});}
+ async create(ctx:AuthContext,bid:string,input:AdjustmentInput,retry=true):Promise<Awaited<ReturnType<typeof present>>>{
   try{return await this.auth.transaction(async tx=>{
    const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,permission(input.kind,'create'),false);if(!a.permissions[permission(input.kind,'view')])fail('FORBIDDEN',403);
    if(input.kind==='SUPPLIER_RETURN'&&!a.permissions['purchasing.view'])fail('FORBIDDEN',403);
-   const prior=await tx.adjustment.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}},include:{lines:true}});if(prior){if(prior.requestHash!==hash(input))fail('IDEMPOTENCY_CONFLICT');return present(prior,a);}
+   const prior=await tx.adjustment.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}},include:{lines:true}});if(prior){if(prior.requestHash!==hash(input))fail('IDEMPOTENCY_CONFLICT');return present(tx,prior,a);}
    if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
    const source=input.sourceId?await this.source(tx,ctx,bid,input.kind,input.sourceId):null;if(source&&source.locationId!==input.locationId)fail('SOURCE_LOCATION_MISMATCH',422);
    const lines=[];let total=0n;const digits=source?.digits??currencyDigits(a.business.baseCurrency);
@@ -74,14 +80,14 @@ export class WorkflowService{
     lines.push({businessId:bid,productId:p.id,sourceLineId:entry.sourceLineId??null,name:origin?.name??p.name,sku:origin?.sku??p.sku,unit:origin?.unit??p.unit,quantity:entry.quantity,condition:entry.condition,expected,snapshotToken,delta:fixed(delta),amount,tax,unitCost:origin?.unitCost??p.purchasePrice.toFixed(4)});
    }
    const id=randomUUID();await tx.adjustment.create({data:{id,businessId:bid,locationId:input.locationId,kind:input.kind,sourceId:input.sourceId??null,sourceReference:source?.reference??'',reference:`${input.kind}-${id.slice(0,8).toUpperCase()}`,locationName:a.location.name,clientKey:input.clientKey,requestHash:hash(input),reason:input.reason,currency:source?.currency??a.business.baseCurrency,currencyDigits:digits,total:checked(total),actorId:ctx.user.id,actorName:ctx.user.name}});
-   await tx.adjustmentLine.createMany({data:lines.map(l=>({...l,documentId:id}))});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'adjustment.created',targetId:id,changes:{kind:input.kind}}});return present(await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
+   await tx.adjustmentLine.createMany({data:lines.map(l=>({...l,documentId:id}))});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'adjustment.created',targetId:id,changes:{kind:input.kind}}});return present(tx,await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
   });}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.create(ctx,bid,input,false);throw e;}
  }
  async transition(ctx:AuthContext,bid:string,id:string,input:{revision:number;action:'confirm'|'cancel'}){return this.auth.transaction(async tx=>{
   const {doc:d,access:a}=await this.doc(tx,ctx,bid,id,true);
   if(input.action==='cancel'&&!a.permissions[permission(d.kind,'delete')])fail('FORBIDDEN',403);
   if(input.action==='confirm'){await requireLocation(this.auth,tx,ctx,bid,d.locationId,permission(d.kind,'approve'),false);if(d.kind==='SUPPLIER_RETURN'&&!a.permissions['purchasing.manage'])fail('FORBIDDEN',403);}else if(!(d.actorId===a.user.id&&a.permissions[permission(d.kind,'create')]||a.permissions[permission(d.kind,'approve')]))fail('FORBIDDEN',403);
-  if(input.action==='confirm'&&d.status==='COMPLETED'||input.action==='cancel'&&d.status==='CANCELLED')return present(d,a);
+  if(input.action==='confirm'&&d.status==='COMPLETED'||input.action==='cancel'&&d.status==='CANCELLED')return present(tx,d,a);
   if(d.status!=='DRAFT')fail('DOCUMENT_STATE');if(d.revision!==input.revision)fail('REVISION_CONFLICT');
   if(input.action==='confirm'){
    if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
@@ -143,6 +149,6 @@ export class WorkflowService{
    await tx.adjustment.update({where:{id},data:{total:checked(total),status:'COMPLETED',revision:{increment:1},completedBy:ctx.user.id,completedName:ctx.user.name,completedAt}});
    if(d.kind==='CUSTOMER_RETURN'&&d.sourceId)await reverseReturnedVisit(tx,bid,d.sourceId);
   }else await tx.adjustment.update({where:{id},data:{status:'CANCELLED',revision:{increment:1}}});
-  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:`adjustment.${input.action}`,targetId:id,changes:{kind:d.kind}}});return present(await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
+  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:`adjustment.${input.action}`,targetId:id,changes:{kind:d.kind}}});return present(tx,await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
  });}
 }

@@ -434,4 +434,5 @@ test.each(['close','saleEdit'])('opens a separate payment review, returns via %s
  expect(writes[3][1].body).toMatchObject({expectedTotal:'4',revision:2,confirm:true,customerDetails:{customerName:'Sara',notes:'Delivery'}});
  expect(button('printReceipt')).toBeDefined();
  expect(host.querySelector('#sale-basket-heading, #sale-products-heading, #sale-method')).toBeNull();
+ expect(api.mock.calls.some(([url])=>url.startsWith('/businesses/b/sales?'))).toBe(false);
 });

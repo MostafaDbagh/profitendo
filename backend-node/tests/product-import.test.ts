@@ -70,6 +70,28 @@ it('rechecks changed catalogue identifiers and rolls back the entire batch',asyn
  expect(await db.product.count({where:{businessId:business,sku:'NEW-1'}})).toBe(0);
  await db.product.delete({where:{id:created.id}});await write(`/${res.body.id}/discard`,{});
 });
+it('rolls back every imported product and audit row when a barcode is claimed after preview', async () => {
+  const tester = await actor('OWNER');
+  const res = await write('/preview', await file([productRow('LATE-01', '000L1'), productRow('LATE-02', '000L2')]), tester);
+  expect(res.body.issues).toEqual([]);
+  const concurrent = await db.product.create({ data: {
+    businessId: business, sku: 'CLAIMED', name: 'New product', unit: 'PIECE', purchasePrice: '1', sellingPrice: '2',
+  } });
+  await db.productBarcode.create({ data: { businessId: business, productId: concurrent.id, value: '000L2' } });
+  const path = `/${res.body.id}/commit`;
+  const rejected = await write(path, { confirm: true }, tester);
+  expect(rejected.body.error.code).toBe('IMPORT_CONFLICT');
+  const where = { businessId: business, sku: { in: ['LATE-01', 'LATE-02'] } };
+  expect(await db.product.count({ where })).toBe(0);
+  expect(await db.productBarcode.count({ where: { businessId: business, value: '000L1' } })).toBe(0);
+  const audit = { businessId: business, action: 'product.created', changes: { path: ['importId'], equals: res.body.id } };
+  expect(await db.authAudit.count({ where: audit })).toBe(0);
+  await db.productBarcode.deleteMany({ where: { businessId: business, productId: concurrent.id } });
+  await db.product.delete({ where: { id: concurrent.id } });
+  expect((await write(path, { confirm: true }, tester)).status).toBe(200);
+  expect(await db.product.count({ where })).toBe(2);
+  expect(await db.authAudit.count({ where: audit })).toBe(2);
+});
 it('binds previews to the uploader, tenant, current permissions and expiry',async()=>{
  const res=await preview([productRow('PRIVATE','PRIV')]);
  expect((await write(`/${res.body.id}/commit`,{confirm:true},manager)).status).toBe(404);
@@ -87,7 +109,7 @@ it('rejects a changed business currency and commits a 500-row batch without part
  expect((await write(`/${res.body.id}/commit`,{confirm:true},foreign,'post',other)).body.error.code).toBe('IMPORT_CURRENCY_CHANGED');
  await db.business.update({where:{id:other},data:{baseCurrency:'USD'}});
  const bulk=await write('/preview',await file(Array.from({length:500},(_,i)=>productRow(`BULK-${i}`,`B-${i}`))),foreign,'post',other);expect(bulk.status).toBe(201);
- const result=await write(`/${bulk.body.id}/commit`,{confirm:true},foreign,'post',other);expect(result.status).toBe(200);expect(result.body.count).toBe(500);
+ const result=await write(`/${bulk.body.id}/commit`,{confirm:true},foreign,'post',other);expect(result.status,result.text).toBe(200);expect(result.body.count).toBe(500);
  expect(await db.product.count({where:{businessId:other}})).toBe(500);expect(await db.productBarcode.count({where:{businessId:other}})).toBe(500);
  expect(await db.authAudit.count({where:{businessId:other,action:'product.created'}})).toBe(500);
 });

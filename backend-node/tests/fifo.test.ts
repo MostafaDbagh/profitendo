@@ -236,3 +236,102 @@ it('fully depletes the actual remaining FIFO value after precision changes betwe
   expect(layer.remainingCost.toFixed(4)).toBe('0.0000');
  }finally{await db.business.update({where:{id:business},data:{baseCurrency:currency}});}
 });
+
+it('keeps pack and single costs separate across batches, products, checkout replay and a return', async () => {
+  const a = await funded('2'), b = await funded('3'); // Oldest units cost $2 each.
+  const receive = (productId: string, delta: string, unitCost: string) =>
+    auth.transaction(tx => postStock(tx, {
+      businessId: business, locationId: source, productId, delta, unitCost, type: 'TEST_RECEIPT',
+      sourceId: randomUUID(), sourceLineId: randomUUID(), actorId: owner.user.id, reference: 'Second batch', notes: '',
+    }));
+  await receive(a, '5', '4');
+  await receive(b, '4', '1.45');
+  const pack = await db.productPack.create({ data: { businessId: business, productId: a, name: 'Triple', baseQuantity: '3' } });
+  const sale = await draft({ lines: [
+    { productId: a, quantity: '1' },
+    { productId: b, quantity: '4.5' },
+    { productId: a, packId: pack.id, quantity: '1' },
+  ] });
+  const payment = checkoutBody(sale);
+  for (let i = 0; i < 2; i++) {
+    const paid = await checkout(sale, payment);
+    expect(paid.status, paid.text).toBe(200);
+  }
+  const lines = await db.saleLine.findMany({ where: { businessId: business, saleId: sale.id }, orderBy: { id: 'asc' } });
+  const firstProduct = lines.filter(l => l.productId === a);
+  // Line IDs determine whether the three-pack or the single gets the first $2 unit.
+  expect(firstProduct.map(l => l.costAmount!.toFixed(2))).toEqual(
+    firstProduct[0]!.packId ? ['8.00', '4.00'] : ['2.00', '10.00'],
+  );
+  expect(lines.find(l => l.productId === b)!.costAmount!.toFixed(2)).toBe('8.18');
+  const posted = { businessId: business, sourceId: sale.id };
+  const movements = await db.stockMovement.findMany({ where: posted });
+  expect(movements).toHaveLength(3);
+  for (const line of lines) {
+    expect(movements.find(m => m.sourceLineId === line.id)!.costAmount!.toFixed(4)).toBe(line.costAmount!.toFixed(4));
+  }
+  const journal = await db.journalEntry.findFirstOrThrow({ where: posted, include: { lines: true } });
+  expect(journal.lines.find(l => l.purpose === 'cost')!.amount.toFixed(2)).toBe('20.18');
+  const remaining = async (productId: string) => {
+    const rows = await db.fifoLayer.findMany({
+      where: { businessId: business, locationId: source, productId, remaining: { gt: 0 } },
+      orderBy: [{ acquiredAt: 'asc' }, { originOrder: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map(row => [row.remaining.toFixed(4), row.remainingCost.toFixed(4)]);
+  };
+  expect(await stock(source, a)).toBe('3.0000');
+  expect(await remaining(a)).toEqual([['3.0000', '12.0000']]);
+  expect(await stock(source, b)).toBe('2.5000');
+  expect(await remaining(b)).toEqual([['2.5000', '3.6200']]);
+
+  const returned = await apiPost('/workflows/adjustments', {
+    clientKey: randomUUID(), kind: 'CUSTOMER_RETURN', locationId: source, sourceId: sale.id,
+    reason: 'One unit from the pack', lines: [{
+      productId: a, sourceLineId: firstProduct.find(l => l.packId === pack.id)!.id, quantity: '1', condition: 'RESTOCK',
+    }],
+  });
+  expect(returned.status, returned.text).toBe(201);
+  for (let i = 0; i < 2; i++) {
+    const result = await apiPost('/workflows/adjustments/' + returned.body.id + '/status', {
+      revision: 0, action: 'confirm', confirm: true,
+    });
+    expect(result.status, result.text).toBe(200);
+    expect(result.body.lines[0].costAmount).toBe('2');
+  }
+  expect(await stock(source, a)).toBe('4.0000');
+  expect(await remaining(a)).toEqual([['1.0000', '2.0000'], ['3.0000', '12.0000']]);
+  expect(await remaining(b)).toEqual([['2.5000', '3.6200']]);
+});
+
+it('continues a checkout past 512 same-time FIFO layers and leaves the newest layer intact', async () => {
+  const item = await db.product.create({ data: {
+    businessId: business, sku: 'FIFO-BOUNDARY', name: 'Many layers', unit: 'PIECE', purchasePrice: '99', sellingPrice: '10',
+  } });
+  const key = { businessId: business, locationId: source, productId: item.id };
+  const acquiredAt = new Date();
+  const layer = (quantity: string, unitCost: string, totalCost: string) => ({
+    ...key, quantity, remaining: quantity, totalCost, remainingCost: totalCost, unitCost, acquiredAt, originId: randomUUID(),
+  });
+  const boundary = layer('3', '2.50', '7.50'), last = layer('5', '7.30', '36.50');
+  await db.stockBalance.create({ data: { ...key, onHand: '520' } });
+  await db.fifoLayer.createMany({ data: [
+    ...Array.from({ length: 512 }, () => layer('1', '0.01', '0.01')), boundary, last,
+  ] });
+  const sale = await draft({ lines: [{ productId: item.id, quantity: '514' }] });
+  const input = checkoutBody(sale);
+  for (let i = 0; i < 2; i++) {
+    const paid = await checkout(sale, input);
+    expect(paid.status, paid.text).toBe(200);
+  }
+  const move = await db.stockMovement.findFirstOrThrow({ where: { ...key, sourceId: sale.id } });
+  expect(move.costAmount!.toFixed(2)).toBe('10.12');
+  expect(move.costLayers).toHaveLength(513);
+  expect((move.costLayers as Array<{ originId: string }>).at(-1)).toMatchObject({
+    originId: boundary.originId, quantity: '2.0000', amount: '5.0000',
+  });
+  expect(await stock(source, item.id)).toBe('6.0000');
+  const unsold = await db.fifoLayer.findMany({ where: { ...key, remaining: { gt: 0 } }, orderBy: { originOrder: 'asc' } });
+  expect(unsold.map(l => [l.originId, l.remaining.toFixed(4), l.remainingCost.toFixed(4)])).toEqual([
+    [boundary.originId, '1.0000', '2.5000'], [last.originId, '5.0000', '36.5000'],
+  ]);
+});

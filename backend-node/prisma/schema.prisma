@@ -61,6 +61,7 @@ model AuthUser {
 }
 model Business {
   journal JournalEntry[]
+  purchaseReferenceCounters PurchaseReferenceCounter[]
   booksClosedThrough String? @map("books_closed_through")
   booksStartedAt DateTime @default(now()) @map("books_started_at") @db.Timestamptz(3)
   booksNeedsOpening Boolean @default(false) @map("books_needs_opening")
@@ -545,6 +546,14 @@ model StockMovement {
   @@index([businessId,locationId,productId])
   @@map("stock_movements")
 }
+model PurchaseReferenceCounter {
+  businessId String @map("business_id") @db.Uuid
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind String
+  lastNumber BigInt @map("last_number")
+  @@id([businessId, kind])
+  @@map("purchase_reference_counters")
+}
 model PurchaseDocument {
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid
@@ -552,6 +561,7 @@ model PurchaseDocument {
   supplierId String? @map("supplier_id") @db.Uuid
   kind String
   reference String
+  shortReference String? @map("short_reference")
   clientKey String @map("client_key") @db.Uuid
   requestHash String @map("request_hash")
   status String @default("DRAFT")

@@ -50,9 +50,7 @@ export function createApp(config: Pick<Config, 'CORS_ORIGINS'> & Partial<Pick<Co
     app.use(async(req,res,next)=>{
       const heavy=req.path.startsWith('/api/')&&(/\/(reports|insights|product-imports)(\/|$)/.test(req.path)||req.query.export==='true');
       if(!heavy)return next();
-      const token=http.getToken(req);
-      if(!token)throw new ApiError(401,'UNAUTHENTICATED','Sign in first');
-      const context=await auth.authenticate(token);
+      const context=await http.authenticateRequest(req,res);
       try{await auth.limit('heavy-api-user',context.user.id,30,60);}
       catch(error){res.setHeader('Retry-After','60');throw error;}
       next();

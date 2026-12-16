@@ -75,6 +75,45 @@ it('isolates suppliers, validates contacts, revision checks edits and preserves 
  expect((await write('/suppliers',{code:'NEW',name:'Duplicate'})).body.error.code).toBe('SUPPLIER_CODE_EXISTS');
  expect((await write(`/suppliers/${supplier}`,{revision:0,name:'Wrong tenant'},foreign,'patch',other)).status).toBe(404);
 });
+it('numbers planned and stocked orders together, independently of receipts and other businesses',async()=>{
+ const plan={clientKey:randomUUID(),kind:'ORDER',documentDate:'2026-11-11',plannedItems:[{name:'Paper bags',quantity:'10'}]};
+ const planned=await write('/purchases',plan);
+ expect(planned.status,planned.text).toBe(201);
+ expect(planned.body.reference).toBe('PO-0001');
+ expect((await write('/purchases',plan)).body).toMatchObject({id:planned.body.id,reference:'PO-0001'});
+ const receipt=await draft({supplierReference:'Supplier/2026-003581'});
+ expect(receipt).toMatchObject({reference:'RCV-0001',supplierReference:'Supplier/2026-003581'});
+ expect((await draft({kind:'ORDER'})).reference).toBe('PO-0002');
+
+ const otherPlan=await write('/purchases',plan,foreign,'post',other);
+ expect(otherPlan.status,otherPlan.text).toBe(201);
+ expect(otherPlan.body.reference).toBe('PO-0001');
+ expect(otherPlan.body.id).not.toBe(planned.body.id);
+ const site=await db.location.create({data:{businessId:other,code:'MAIN',name:'Other warehouse',kind:'WAREHOUSE'}});
+ const item=await db.product.create({data:{businessId:other,sku:'MILK',name:'Milk',unit:'PIECE',purchasePrice:'1',sellingPrice:'2'}});
+ const otherReceipt=await write('/purchases',input({locationId:site.id,supplierId:null,lines:[{productId:item.id,quantity:'1'}]}),foreign,'post',other);
+ expect(otherReceipt.status,otherReceipt.text).toBe(201);
+ expect(otherReceipt.body.reference).toBe('RCV-0001');
+ expect(otherReceipt.body.id).not.toBe(receipt.id);
+});
+it('allocates distinct consecutive receipt numbers under concurrent submissions and reuses them on replay',async()=>{
+ const first=await draft();
+ expect(first.reference).toMatch(/^RCV-\d{4}$/);
+ const next=Number(first.reference.slice(4))+1;
+ const expected=(index:number)=>'RCV-'+String(index).padStart(4,'0');
+ const requests=[input({supplierReference:'INV-034'}),input({supplierReference:'INV-034'})];
+ const responses=await Promise.all(requests.map(body=>write('/purchases',body)));
+ expect(responses.map(r=>r.status)).toEqual([201,201]);
+ expect(responses.map(r=>r.body.reference).sort()).toEqual([expected(next),expected(next+1)]);
+ expect(responses[0]!.body.id).not.toBe(responses[1]!.body.id);
+ for(const [i,body] of requests.entries()){
+  const {id,reference}=responses[i]!.body;
+  const replay=await write('/purchases',body);
+  expect(replay.status,replay.text).toBe(201);
+  expect(replay.body).toMatchObject({id,reference,supplierReference:'INV-034'});
+ }
+ expect((await draft()).reference).toBe(expected(next+2));
+});
 it('requires CSRF, location assignments and cost permission; never exposes draft costs to warehouse staff',async()=>{
  expect((await request(app).post(`/api/businesses/${business}/operations/purchases`).set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).send(input())).status).toBe(403);
  expect((await write('/purchases',input({locationId:hiddenLocation,lines:[{productId:product,quantity:'1'}]}),staff)).status).toBe(404);
@@ -147,6 +186,21 @@ it('prevents concurrent overselling in the internal stock engine and keeps histo
  await expect(db.stockMovement.delete({where:{id:movement.id}})).rejects.toThrow();
  const view=await get(`/inventory?locationId=${location}&view=movements`,staff);expect(view.status).toBe(200);
  expect(view.text).not.toContain('unitCost');
+});
+it('finds stock and movements by exact barcode without leaking hidden locations or cost',async()=>{
+ const barcode=await db.productBarcode.create({data:{businessId:business,productId:secondProduct,value:'00+MiXeD'}});
+ try{
+  for(const view of ['balances','movements']){
+   const path='/inventory?view='+view+'&search='+encodeURIComponent(barcode.value);
+   const stock=await get(path+'&locationId='+location,staff);
+   expect(stock.status).toBe(200);
+   expect(stock.body.total).toBeGreaterThan(0);
+   expect(stock.body.items.every((row:{productId:string})=>row.productId===secondProduct)).toBe(true);
+   expect(stock.text).not.toContain('unitCost');
+   expect((await get(path+'&locationId='+hiddenLocation,staff)).status).toBe(404);
+   expect((await get(path+'&locationId='+location,foreign,other)).status).toBe(404);
+  }
+ }finally{await db.productBarcode.delete({where:{id:barcode.id}});}
 });
 it('validates quantities, product uniqueness and cross-tenant references without writes',async()=>{
  const before=await db.purchaseDocument.count({where:{businessId:business}});
@@ -384,6 +438,10 @@ it('values all on-hand stock in the selected location across pages and product s
   expect(result.body.stockValuation).toEqual({currency:'USD',total:'26.26'});
   expect(result.body.items.every((r:{stockValue:string;unitCost:string})=>r.stockValue==='1.01'&&Number(r.unitCost)===2.01)).toBe(true);
  }
+ // This search spans more than one page of candidate products.
+ const broad=await get(path+'&search=value-&page=2');
+ expect(broad.body).toMatchObject({total:26,items:[{productId:products[25]!.id}]});
+ expect((await get(path+'&search=value-&page=3')).body).toMatchObject({total:26,items:[]});
  const [item]=(await get(path+'&page=2')).body.items;
  const update=()=>request(app).patch(`/api/businesses/${business}/products/${item.productId}`)
   .set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token))

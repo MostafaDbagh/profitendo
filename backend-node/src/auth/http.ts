@@ -8,10 +8,17 @@ export function authHttp(auth: AuthService) {
     return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : undefined;
   };
   const ctx = (res: Response) => res.locals.auth as AuthContext;
-  const attach: RequestHandler = async (req, res, next) => {
+  const authenticateRequest = async (req: Request, res: Response) => {
     const token = getToken(req);
     if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in first');
-    res.locals.auth = await auth.authenticate(token); next();
+    // The heavy-request budget runs before the router. Reuse its authentication
+    // on this response only. Services still recheck access in their transaction.
+    if (ctx(res)?.token !== token) res.locals.auth = await auth.authenticate(token);
+    return ctx(res);
+  };
+  const attach: RequestHandler = async (req, res, next) => {
+    await authenticateRequest(req, res);
+    next();
   };
   const csrf: RequestHandler = (req, res, next) => {
     if (!equal(req.get('X-CSRF-Token') ?? '', csrfFor(auth.settings.key, ctx(res).token))) {
@@ -31,5 +38,5 @@ export function authHttp(auth: AuthService) {
     }
     next();
   };
-  return { getToken, ctx, attach, csrf, full, origin };
+  return { getToken, ctx, authenticateRequest, attach, csrf, full, origin };
 }

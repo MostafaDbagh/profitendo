@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { beforeAll, afterAll, it, expect } from 'vitest';
+import { beforeAll, afterAll, it, expect, vi } from 'vitest';
 import request from 'supertest';
 import { pino } from 'pino';
 import { createDatabase } from '../src/database.js';
@@ -302,6 +302,19 @@ it('shows product sale frequency, scoped available stock, low stock and filtered
  const csv=await insights('export=true&search=Insight%20test%20product');expect(csv.body.csv).toContain('Insight test product');expect(csv.body.csv.split('\r\n')[0]).toContain('"Completed invoices"');
  expect((await insights('',foreign)).status).toBe(403);expect((await insights('',admin)).status).toBe(403);
  const restricted=await insights('search=Insight%20test%20product',unassigned);expect(restricted.status).toBe(200);expect(restricted.body.items[0].saleCount??0).toBe(0);expect(restricted.body.items[0].available??'0.0000').toBe('0.0000');
+});
+it('authenticates a report once per request and rejects a revoked session on the next request',async()=>{
+ const viewer=await actor('OWNER');
+ const authenticate=vi.spyOn(auth,'authenticate');
+ try {
+  const path=`/api/businesses/${business}/products/insights`;
+  const read=()=>request(app).get(path).set('Cookie',cookie(viewer));
+  expect((await read()).status).toBe(200);
+  expect(authenticate).toHaveBeenCalledTimes(1);
+  await db.authSession.delete({where:{id:viewer.session.id}});
+  expect((await read()).status).toBe(401);
+  expect(authenticate).toHaveBeenCalledTimes(2);
+ }finally{authenticate.mockRestore();}
 });
 it('shares the heavy report budget across API instances and keeps other users isolated',async()=>{
  const limited=await actor('OWNER');
