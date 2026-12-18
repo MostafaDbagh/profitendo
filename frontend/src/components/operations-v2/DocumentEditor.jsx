@@ -8,7 +8,6 @@ import SupplierForm from './SupplierForm';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { ArrowRight, Plus, ShoppingBag, ShoppingBasket, Trash2, X } from 'lucide-react';
-import ProductEntryHelp from './ProductEntryHelp';
 import ProductSearch from './ProductSearch';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import { unitLabel } from '../catalogue-v2/units';
@@ -30,7 +29,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [clientKey,setClientKey]=useState(()=>crypto.randomUUID()),[location,setLocation]=useState(source?.locationId?{id:source.locationId,name:source.locationName}:null),[supplier,setSupplier]=useState(source?.supplierId?{id:source.supplierId,name:source.supplierName}:null);
  const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
  const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
- const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [addingSupplier,setAddingSupplier]=useState(false);
  const [importing,setImporting]=useState(false);
  useEffect(()=>{onBusyChange?.(busy||scanning||importing);return ()=>onBusyChange?.(false);},[busy,scanning,importing,onBusyChange]);
@@ -49,9 +48,12 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   })));
  });
  function add(product){
-  setError('');setNotice('lineAdded');
-  setLines(old=>{if(old.some(line=>line.productId===product.id))return old;
-   return [...old,{productId:product.id,name:product.name,sku:product.sku,unit:product.unit,quantity:'1',unitCost:formatUnitCost(product.purchasePrice)}];});
+  setError('');
+  setLines(old=>{
+   const existing=old.find(line=>line.productId===product.id);
+   if(existing)return [existing,...old.filter(line=>line!==existing)];
+   return [{productId:product.id,name:product.name,sku:product.sku,unit:product.unit,quantity:'1',unitCost:formatUnitCost(product.purchasePrice)},...old];
+  });
   setFocusProduct(product.id);
  }
  function addPlannedProduct(item, product) {
@@ -60,11 +62,11 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    return;
   }
   setError('');
-  setLines(current => [...current, {
+  setLines(current => [{
    productId: product.id, plannedItemId: item.id, name: product.name, sku: product.sku, unit: product.unit,
    quantity: formatQuantity(fixed(scaled(item.quantity) - scaled(item.receivedQuantity))),
    unitCost: formatUnitCost(product.purchasePrice),
-  }]);
+  }, ...current]);
   setFocusProduct(product.id);
  }
  async function lookup(barcode,searchInstead){
@@ -82,9 +84,9 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  function edit(index,key,value){setLines(old=>old.map((l,i)=>i===index?{...l,[key]:value}:l));}
  function importLines(items) {
   setLines(previous=>[
-   ...previous,
    ...items.filter(item=>!previous.some(line=>line.productId===item.productId))
     .map(item=>({...item,unitCost:formatUnitCost(item.unitCost)})),
+   ...previous,
   ]);
  }
  async function save(e){e.preventDefault();if(busy||scanning||importing)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
@@ -130,7 +132,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
     <span aria-hidden="true" className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
      <ShoppingBag className="h-6 w-6"/><Plus className="absolute bottom-1.5 right-1.5 h-3.5 w-3.5 rounded-full bg-emerald-700 p-0.5 text-white ring-2 ring-emerald-50" strokeWidth={3}/>
     </span>
-    {lang==='ar'?'إضافة شراء':'Add purchase'}
+    {lang==='ar'?'إضافة أصناف شراء':'Add purchase items'}
    </h2>
    <div className="col-span-full row-start-2 flex flex-wrap gap-2 [&>*]:flex-auto md:col-span-1 md:col-start-2 md:row-start-1 md:[&>*]:flex-none">
     {importButtons}
@@ -181,13 +183,11 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  {!seed&&!plannedReceipt&&<div className="space-y-3">
  <ProductSearch {...{api,root,c,lang,context}} disabled={busy||importing} inputRef={productSearchRef}
   value={scan} onTextChange={setScan} onScan={lookup} onSelect={product=>{scannedProduct.current=null;add(product);}}
-  label={lang==='ar'?'امسح الباركود أو ابحث عن منتج':'Scan barcode or search products'}
+  label={lang==='ar'?'إضافة صنف':'Add item'}
   placeholder={lang==='ar'?'امسح الباركود أو اكتب الاسم أو الرمز':'Scan barcode or type a name or SKU'}/>
- <ProductEntryHelp compact lang={lang} canCreate={context.permissions['catalogue.create']&&cost}/>
  </div>}
- {notice&&<p role="status" className="text-sm text-emerald-700">{c(notice)}</p>}<LocalDraftNotice {...{draft,lang}} busy={busy||importing}/><Feedback {...{error,c}}/>
+ <LocalDraftNotice {...{draft,lang}} busy={busy||importing}/><Feedback {...{error,c}}/>
  <form id={formId} onSubmit={save} className="space-y-5">
- {lines.length>0&&<p className="text-xs text-slate-500">{c('quantitiesBase')} · {context.business.baseCurrency}</p>}
  {lines.length>0?<ul className="space-y-3">
   {lines.map((line,index)=><li key={line.productId} data-cost={cost?'visible':'hidden'} className="receipt-line grid items-start gap-x-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
    <div className="receipt-line-product min-w-0">

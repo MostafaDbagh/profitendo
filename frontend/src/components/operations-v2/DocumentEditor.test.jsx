@@ -104,7 +104,8 @@ test('inline product search adds a result and focuses quantity without opening a
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   act(()=>host.querySelector('ul button').click());
   expect(host.textContent).toContain(added.name);
-  expect(document.activeElement.id).toBe('line-quantity-1');
+  expect(document.activeElement.id).toBe('line-quantity-0');
+  expect([...host.querySelectorAll('.receipt-line h4')].map(el=>el.textContent)).toEqual([added.name,product.name]);
   expect(search.value).toBe('');
  } finally { jest.useRealTimers(); }
 });
@@ -184,8 +185,38 @@ test.each(['en','ar'])('CSV recovery uses the real product form and preserves pu
  await act(async()=>host.querySelector('#product-name').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(host.querySelector('#line-quantity-0').value).toBe('1');
  await act(async()=>button(lang==='ar'?'تأكيد الاستيراد':'Confirm import').click());
- expect(host.querySelector("#line-quantity-1").value).toBe("3");
+ expect(host.querySelector("#line-quantity-0").value).toBe("3");
+ expect(host.querySelector("#line-quantity-1").value).toBe("1");
  const writes=api.mock.calls.filter(([,options])=>options?.method);
  expect(writes).toHaveLength(1);expect(writes[0][0]).toBe('/businesses/business/products');
  expect(writes[0][1].body).toMatchObject({name:'Safi milk',sku:'safi',unit:'LITRE',purchasePrice:'100'});
+});
+
+test.each(['ar','en'])('purchase scanner puts the selected item first without resetting earlier edits (%s)',async lang=>{
+ const tea={...product,id:'tea',sku:'TEA',name:'Tea'};
+ api.mockImplementation(async path=>path.includes('/products/barcode?')
+  ? {product:path.endsWith('TEA')?tea:product}
+  : {items:[],page:1,pageSize:25,total:0});
+ await render(lang,{},{document:null});
+ const scanner=host.querySelector('#receipt-scan');
+ expect(host.querySelector('header h2').textContent).toBe(lang==='ar'?'إضافة أصناف شراء':'Add purchase items');
+ expect(scanner.labels[0].textContent).toBe(lang==='ar'?'إضافة صنف':'Add item');
+ const scan=async sku=>{
+  act(()=>fill(scanner,sku));
+  await act(async()=>scanner.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(document.activeElement.id).toBe('line-quantity-0');
+ };
+ await scan('MILK');
+ act(()=>fill(host.querySelector('#line-quantity-0'),'7'));
+ act(()=>fill(host.querySelector('#line-cost-0'),'4.25'));
+ await scan('TEA');
+ const names=()=>[...host.querySelectorAll('.receipt-line h4')].map(el=>el.textContent);
+ expect(names()).toEqual(['Tea','Milk']);
+ await scan('MILK');
+ expect(names()).toEqual(['Milk','Tea']);
+ expect(host.querySelector('#line-quantity-0').value).toBe('7');
+ expect(host.querySelector('#line-cost-0').value).toBe('4.25');
+ expect(host.querySelector('[data-testid="product-entry-help"]')).toBeNull();
+ expect(host.textContent).not.toContain(operationsCopy[lang].lineAdded);
+ expect(host.textContent).not.toContain(operationsCopy[lang].quantitiesBase);
 });
