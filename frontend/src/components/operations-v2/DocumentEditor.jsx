@@ -152,7 +152,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
     {c(term==='CASH'?'purchaseCash':'purchaseCredit')}
    </label>)}
   </div>
-  <p className="text-xs leading-5 text-slate-500">{c(paymentTerms==='CASH'?'purchaseCashHint':'purchaseCreditHint')}</p>
+  {paymentTerms==='CASH'&&<p className="text-xs leading-5 text-slate-500">{c('purchaseCashHint')}</p>}
  </fieldset>;
  return <PageLayout className="mx-auto w-full max-w-screen-2xl">
  {!addingPurchase&&<header className="flex flex-wrap items-center justify-between gap-3">

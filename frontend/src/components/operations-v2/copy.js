@@ -2,7 +2,6 @@ export const operationsCopy={
  en:{
  paymentTerms:'Payment terms',purchaseCash:'Cash',purchaseCredit:'On credit',
  purchaseCashHint:'Confirming pays the full invoice from the cash drawer.',
- purchaseCreditHint:'The invoice stays payable until you record a supplier payment.',
  exportDocumentCsv:'Export document CSV',documentCurrency:'Document currency',packName:'Pack',unitsPerPack:'Base units per pack',
  recordSearchPlaceholder:'Search by name or code',invoiceTotal:'Invoice total after rounding each line',editDocument:'Edit draft',
  inventory:'Inventory',inventoryHint:'Stock is tracked separately at every warehouse and shop. Only confirmed receiving adds quantities.',
@@ -28,7 +27,6 @@ export const operationsCopy={
  ar:{
  paymentTerms:'طريقة الدفع',purchaseCash:'نقدي',purchaseCredit:'آجل',
  purchaseCashHint:'عند التأكيد، يُخصم كامل مبلغ الفاتورة من الصندوق.',
- purchaseCreditHint:'يبقى المبلغ مستحقاً للمورد حتى تسجّل دفعة له.',
  exportDocumentCsv:'تصدير المستند CSV',documentCurrency:'عملة المستند',packName:'العبوة',unitsPerPack:'عدد الوحدات الأساسية في العبوة',
  recordSearchPlaceholder:'ابحث بالاسم أو الرمز',invoiceTotal:'إجمالي الفاتورة بعد تقريب كل بند',editDocument:'تعديل المسودة',
  inventory:'المخزون',inventoryHint:'يُتابع المخزون بشكل مستقل لكل مستودع ومتجر. تُضاف الكميات فقط بعد تأكيد الاستلام.',
