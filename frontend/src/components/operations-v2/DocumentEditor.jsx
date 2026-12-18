@@ -105,7 +105,10 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    documentDate:date,supplierReference:reference,notes,
    lines:items.map(({productId,quantity,unitCost})=>({productId,quantity,...(cost?{unitCost}:{})})),
   }});
+  // A retried import can return the current version of a previously edited draft.
+  if(receipt.paymentTerms!==paymentTerms)throw Error('REVISION_CONFLICT');
   if(receipt.status!=='COMPLETED'){
+   if(receipt.status!=='DRAFT'||receipt.revision!==0)throw Error('REVISION_CONFLICT');
    const posted=await api(`${path}/${receipt.id}/status`,{method:'POST',body:{revision:receipt.revision,action:'receive',confirm:true}});
    if(posted.status!=='COMPLETED')throw Error('IMPORT_UNCONFIRMED');
   }

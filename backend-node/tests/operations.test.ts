@@ -549,3 +549,35 @@ it('rolls stock and journal back when the cash settlement fails',async()=>{
  expect(await db.journalEntry.count({where})).toBe(0);
  expect((await get('/purchases/'+receipt.id)).body.status).toBe('DRAFT');
 });
+
+it('receives credit stock once without cash and settles only the remaining supplier debt',async()=>{
+ const stock=async()=>Number((await db.stockBalance.findFirst({where:{businessId:business,locationId:location,productId:product}}))?.onHand??0);
+ const before=await stock();
+ const receipt=await draft({paymentTerms:'CREDIT',lines:[{productId:product,quantity:'144',unitCost:'0.52'}]});
+ const where={businessId:business,sourceId:receipt.id};
+ expect((await get('/purchases/'+receipt.id)).body).toMatchObject({status:'DRAFT',supplierId:supplier,paymentTerms:'CREDIT',invoiceTotal:'74.8800'});
+ expect(await stock()).toBe(before);
+ for(const response of await Promise.all([receiveDirect(receipt),receiveDirect(receipt)])){
+  expect(response.status,response.text).toBe(200);
+  expect(response.body).toMatchObject({status:'COMPLETED',paymentTerms:'CREDIT'});
+ }
+ expect(await stock()).toBe(before+144);
+ expect(await db.stockMovement.count({where})).toBe(1);
+ expect(await db.moneyEntry.count({where})).toBe(0);
+ const entry=await db.journalEntry.findFirstOrThrow({where,include:{lines:true}});
+ expect(entry.lines.some(line=>line.purpose==='cash')).toBe(false);
+ expect(entry.lines.find(line=>line.purpose==='supplier')?.amount.toFixed(2)).toBe('-74.88');
+ const root='/api/businesses/'+business+'/workflows';
+ const balance=async()=> (await request(app).get(root+'/balances/'+receipt.id+'?kind=SUPPLIER').set('Cookie',cookie(owner)).expect(200)).body;
+ const pay=(amount:string)=>request(app).post(root+'/payments').set('Cookie',cookie(owner)).set('Origin',settings.appOrigin)
+  .set('X-CSRF-Token',csrfFor(settings.key,owner.token)).send({clientKey:randomUUID(),locationId:location,sourceId:receipt.id,
+   kind:'SUPPLIER_PAYMENT',method:'CASH',amount,reason:'Pay credit receipt',confirm:true});
+ expect(await balance()).toMatchObject({paid:'0.0000',outstanding:'74.8800'});
+ await pay('20').expect(201);
+ expect(await balance()).toMatchObject({paid:'20.0000',outstanding:'54.8800'});
+ expect((await pay('54.89')).body.error.code).toBe('PAYMENT_EXCEEDS_BALANCE');
+ await pay('54.88').expect(201);
+ expect(await balance()).toMatchObject({paid:'74.8800',outstanding:'0.0000'});
+ expect(await db.moneyEntry.count({where})).toBe(2);
+ expect(await stock()).toBe(before+144);
+});

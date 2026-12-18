@@ -255,3 +255,15 @@ test.each(['ar','en'])('saves cash terms when editing a credit receipt (%s)',asy
  await act(async()=>host.querySelector('#document-date').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api).toHaveBeenCalledWith(expect.stringContaining('/purchases/receipt'),expect.objectContaining({method:'PATCH',body:expect.objectContaining({paymentTerms:'CASH'})}));
 });
+
+test.each(['ar','en'])('switching back to credit saves CREDIT without a payment (%s)',async lang=>{
+ await render(lang,{}, {document:{...doc,paymentTerms:'CASH'}});
+ const credit=host.querySelector('input[value="CREDIT"]');
+ expect(credit.closest('label').textContent).toBe(operationsCopy[lang].purchaseCredit);
+ await act(async()=>credit.click());
+ expect(credit.checked).toBe(true);
+ expect(host.textContent).not.toContain(operationsCopy[lang].purchaseCashHint);
+ await act(async()=>host.querySelector('#document-date').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const writes=api.mock.calls.filter(([,options])=>options?.method);
+ expect(writes).toEqual([[expect.stringContaining('/purchases/receipt'),expect.objectContaining({method:'PATCH',body:expect.objectContaining({paymentTerms:'CREDIT'})})]]);
+});
