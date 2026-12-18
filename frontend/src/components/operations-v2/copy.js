@@ -1,5 +1,9 @@
 export const operationsCopy={
- en:{exportDocumentCsv:'Export document CSV',documentCurrency:'Document currency',packName:'Pack',unitsPerPack:'Base units per pack',
+ en:{
+ paymentTerms:'Payment terms',purchaseCash:'Cash',purchaseCredit:'On credit',
+ purchaseCashHint:'Confirming pays the full invoice from the cash drawer.',
+ purchaseCreditHint:'The invoice stays payable until you record a supplier payment.',
+ exportDocumentCsv:'Export document CSV',documentCurrency:'Document currency',packName:'Pack',unitsPerPack:'Base units per pack',
  recordSearchPlaceholder:'Search by name or code',invoiceTotal:'Invoice total after rounding each line',editDocument:'Edit draft',
  inventory:'Inventory',inventoryHint:'Stock is tracked separately at every warehouse and shop. Only confirmed receiving adds quantities.',
  suppliers:'Suppliers',suppliersHint:'Keep supplier contacts and purchase history together.',purchases:'Purchasing & receiving',purchasesHint:'Order goods for later, or receive goods that have arrived.',
@@ -21,7 +25,11 @@ export const operationsCopy={
  SUPPLIER_CODE_EXISTS:'This supplier code already exists, including inactive suppliers.',SUPPLIER_INACTIVE:'Choose an active supplier before submitting or confirming.',LOCATION_IN_USE:'This location still has stock or open purchase documents. Clear them before archiving.',DOCUMENT_STATE:'This action is no longer available. Reload the document.',ORDER_MISMATCH:'The receipt supplier and location must match the purchase order.',ORDER_QUANTITY_EXCEEDED:'A quantity exceeds what remains on the purchase order. Reload the order and check quantities.',OPEN_RECEIPTS:'Cancel the order’s outstanding draft or pending receipts first.',IDEMPOTENCY_CONFLICT:'This request was already used with different details. Return to the list and open the saved invoice.',INSUFFICIENT_STOCK:'There is not enough available stock.',QUANTITY_PRECISION:'This quantity needs more than four decimal places. Enter a representable quantity.',QUANTITY_OVERFLOW:'The quantity is too large.',INVALID_QUANTITY:'Enter a valid positive quantity.',PACK_NOT_FOUND:'This pack is unavailable.',
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
- ar:{exportDocumentCsv:'تصدير المستند CSV',documentCurrency:'عملة المستند',packName:'العبوة',unitsPerPack:'عدد الوحدات الأساسية في العبوة',
+ ar:{
+ paymentTerms:'طريقة الدفع',purchaseCash:'نقدي',purchaseCredit:'آجل',
+ purchaseCashHint:'عند التأكيد، يُخصم كامل مبلغ الفاتورة من الصندوق.',
+ purchaseCreditHint:'يبقى المبلغ مستحقاً للمورد حتى تسجّل دفعة له.',
+ exportDocumentCsv:'تصدير المستند CSV',documentCurrency:'عملة المستند',packName:'العبوة',unitsPerPack:'عدد الوحدات الأساسية في العبوة',
  recordSearchPlaceholder:'ابحث بالاسم أو الرمز',invoiceTotal:'إجمالي الفاتورة بعد تقريب كل بند',editDocument:'تعديل المسودة',
  inventory:'المخزون',inventoryHint:'يُتابع المخزون بشكل مستقل لكل مستودع ومتجر. تُضاف الكميات فقط بعد تأكيد الاستلام.',
  suppliers:'الموردون',suppliersHint:'بيانات الموردين وسجل مشترياتك منهم.',purchases:'الشراء والاستلام',purchasesHint:'اطلب بضاعة لاحقاً، أو سجّل بضاعة وصلت بالفعل.',

@@ -50,7 +50,9 @@ export class FinanceService{
   const filter={...where,...category,...(createdAt&&{createdAt}),...(kind?{kind}:{}),...(locationId?{locationId}:{}),...(!kind&&(!access.permissions['catalogue.cost']||!access.permissions['purchasing.view'])?{kind:{notIn:['SUPPLIER_PAYMENT','SUPPLIER_REFUND']}}:{})};
   return {page,pageSize:25,total:await tx.moneyEntry.count({where:filter}),items:(await tx.moneyEntry.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],include:{location:{select:{name:true}},reversedBy:{select:{id:true,reason:true,actorName:true,createdAt:true}},reversalOf:{select:{id:true,reason:true,actorName:true,createdAt:true}}}})).map(({clientKey,requestHash,...e})=>e)};
  });}
- async create(ctx:AuthContext,bid:string,input:PaymentInput,retry=true):Promise<{id:string}>{try{return await this.auth.transaction(async tx=>{
+ async create(ctx:AuthContext,bid:string,input:PaymentInput,retry=true):Promise<{id:string}>{try{return await this.auth.transaction(tx=>this.createInTransaction(tx,ctx,bid,input));}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.create(ctx,bid,input,false);throw e;}}
+ // Receipt confirmation must commit stock, the payable and its cash settlement together.
+ async createInTransaction(tx:Tx,ctx:AuthContext,bid:string,input:PaymentInput){
   const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,'payments.manage',false);if(!a.permissions['payments.view'])fail('FORBIDDEN',403);
   if(input.kind.startsWith('SUPPLIER')&&(!a.permissions['catalogue.cost']||!a.permissions['purchasing.manage']))fail('FORBIDDEN',403);
   const requestHash=hash(input),prior=await tx.moneyEntry.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}}});if(prior){if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return {id:prior.id};}
@@ -62,7 +64,7 @@ export class FinanceService{
   const entry=await tx.moneyEntry.create({data:{id:randomUUID(),businessId:bid,locationId:input.locationId,kind:input.kind,expenseCategory:input.expenseCategory,createdAt:postedAt,sourceId:input.sourceId??null,clientKey:input.clientKey,requestHash,method:input.method,amount:input.amount,currency:a.business.baseCurrency,reference:input.reference,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name}});
   await postPayment(tx,entry);
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'payment.recorded',targetId:entry.id,changes:{kind:input.kind}}});return {id:entry.id};
- });}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.create(ctx,bid,input,false);throw e;}}
+ }
  async reverse(ctx:AuthContext,bid:string,id:string,input:ReversalInput,retry=true):Promise<{id:string}>{try{return await this.auth.transaction(async tx=>{
   const original=await tx.moneyEntry.findFirst({where:{businessId:bid,id}});if(!original)fail('NOT_FOUND',404);
   const a=await requireLocation(this.auth,tx,ctx,bid,original.locationId,'payments.reverse',false);

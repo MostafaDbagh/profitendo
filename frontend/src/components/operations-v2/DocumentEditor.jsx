@@ -27,6 +27,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const formId=useId(),productSearchRef=useRef(null);
  const cost=context.permissions['catalogue.cost'],root=`/businesses/${context.business.id}`,source=doc||seed;
  const [clientKey,setClientKey]=useState(()=>crypto.randomUUID()),[location,setLocation]=useState(source?.locationId?{id:source.locationId,name:source.locationName}:null),[supplier,setSupplier]=useState(source?.supplierId?{id:source.supplierId,name:source.supplierName}:null);
+ const [paymentTerms,setPaymentTerms]=useState(doc?.paymentTerms||'CREDIT');
  const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
  const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
  const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -38,15 +39,16 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [focusProduct,setFocusProduct]=useState('');
  const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
- const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,date,reference,notes,lines,scan},saved=>{
+ const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,paymentTerms,date,reference,notes,lines,scan},saved=>{
   setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);
+  setPaymentTerms(saved.paymentTerms||doc?.paymentTerms||'CREDIT');
   setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setScan(saved.scan);
   setLines(saved.lines.map(line=>({
    ...line,quantity:formatQuantity(line.quantity),
    // Older drafts may contain a padded database cost. Keep shorter edits such as "0.00" editable.
    unitCost:/\.\d{4}$/.test(line.unitCost)?formatUnitCost(line.unitCost):(line.unitCost??''),
   })));
- });
+ },undefined,{paymentTerms:doc?.paymentTerms||'CREDIT'});
  function add(product){
   setError('');
   setLines(old=>{
@@ -90,7 +92,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   ]);
  }
  async function save(e){e.preventDefault();if(busy||scanning||importing)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
-  try{const common={documentDate:date,supplierReference:reference,notes,lines:lines.map(l=>({productId:l.productId,quantity:l.quantity,...(l.plannedItemId?{plannedItemId:l.plannedItemId}:{}),...(cost?{unitCost:l.unitCost}:{} )}))};
+  try{const common={...(kind==='RECEIPT'?{paymentTerms}:{}),documentDate:date,supplierReference:reference,notes,lines:lines.map(l=>({productId:l.productId,quantity:l.quantity,...(l.plannedItemId?{plannedItemId:l.plannedItemId}:{}),...(cost?{unitCost:l.unitCost}:{} )}))};
    const result=await api(doc?`${root}/operations/purchases/${doc.id}`:`${root}/operations/purchases`,{method:doc?'PATCH':'POST',body:doc?{...common,revision:doc.revision}:{...common,clientKey,kind,locationId:location?.id,supplierId:supplier?.id,...(seed?{orderId:seed.id}:{})}});
    draft.clear();done(result);
   }catch(e){setError(e.message);}finally{setBusy(false);}
@@ -99,7 +101,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   if(!location?.id)throw Error('IMPORT_LOCATION');
   const path=`${root}/operations/purchases`;
   const receipt=await api(path,{method:'POST',body:{
-   clientKey:importKey,kind:'RECEIPT',locationId:location.id,supplierId:supplier?.id,
+   clientKey:importKey,paymentTerms,kind:'RECEIPT',locationId:location.id,supplierId:supplier?.id,
    documentDate:date,supplierReference:reference,notes,
    lines:items.map(({productId,quantity,unitCost})=>({productId,quantity,...(cost?{unitCost}:{})})),
   }});
@@ -142,12 +144,22 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    </button>
   </header>;
  }
+ const paymentField=(group,disabled)=>kind==='RECEIPT'&&<fieldset disabled={disabled} className="min-w-0 space-y-2">
+  <legend className="text-sm font-medium text-slate-700">{c('paymentTerms')}</legend>
+  <div className="grid grid-cols-2 gap-2">
+   {['CASH','CREDIT'].map(term=><label key={term} className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border text-sm font-semibold focus-within:ring-2 focus-within:ring-emerald-500 ${paymentTerms===term?'border-emerald-500 bg-emerald-50 text-emerald-800':'border-slate-200 bg-white text-slate-700'}`}>
+    <input type="radio" name={formId+group} value={term} checked={paymentTerms===term} onChange={()=>setPaymentTerms(term)} className="accent-emerald-600"/>
+    {c(term==='CASH'?'purchaseCash':'purchaseCredit')}
+   </label>)}
+  </div>
+  <p className="text-xs leading-5 text-slate-500">{c(paymentTerms==='CASH'?'purchaseCashHint':'purchaseCreditHint')}</p>
+ </fieldset>;
  return <PageLayout className="mx-auto w-full max-w-screen-2xl">
  {!addingPurchase&&<header className="flex flex-wrap items-center justify-between gap-3">
   {!embedded&&<PageHeader title={c(kind==='ORDER'?'newOrder':'newReceipt')}/>}
   {navigationAction}
  </header>}
- {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
+ {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} paymentField={paymentField('importTerms',busy)} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
  <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,12fr)_minmax(0,7fr)]">
  <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:order-last lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
@@ -158,6 +170,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    className="rounded text-sm font-semibold text-emerald-700 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
    onClick={e=>{trigger.current=e.currentTarget;setAddingSupplier(true);}}>{c('addSupplier')}</button>}/>
  </div>
+ {paymentField('terms',busy||importing)}
  <Field id="document-date" form={formId} label={c('documentDate')} type="date" className={`${inputClass} min-h-11`}
   value={date} disabled={busy||importing} required onChange={e=>setDate(e.target.value)}/>
  <Field id="supplier-reference" wrapperClassName="min-w-0 sm:col-start-1" form={formId} label={c('supplierReference')} placeholder={c('supplierReferencePlaceholder')}
@@ -179,7 +192,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </div>)}
  </div>}
  <section className={`${panelClass} space-y-4`}>
- <h3 className="font-bold text-slate-900">{lang==='ar'?'إضافة أصناف الشراء':'Add purchase items'}</h3>
+ {!addingPurchase&&<h3 className="font-bold text-slate-900">{lang==='ar'?'إضافة أصناف الشراء':'Add purchase items'}</h3>}
  {!seed&&!plannedReceipt&&<div className="space-y-3">
  <ProductSearch {...{api,root,c,lang,context}} disabled={busy||importing} inputRef={productSearchRef}
   value={scan} onTextChange={setScan} onScan={lookup} onSelect={product=>{scannedProduct.current=null;add(product);}}

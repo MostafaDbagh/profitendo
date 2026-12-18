@@ -1,3 +1,4 @@
+import {FinanceService} from '../finance/service.js';
 import { nextPurchaseReference, purchaseReference } from './purchase-reference.js';
 import {post} from '../books/post.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -231,7 +232,8 @@ export class PurchasingService{
     if(!doc.lines.some(old=>old.productId===line.productId)&&input.lines.find(l=>l.productId===line.productId)?.unitCost===undefined)
      line.unitCost=order.lines.find(l=>l.productId===line.productId)!.unitCost.toFixed(4);
    }
-   const changed=await tx.purchaseDocument.updateMany({where:{id,businessId,revision:input.revision,status:'DRAFT'},data:{documentDate:new Date(input.documentDate),notes:input.notes,supplierReference:input.supplierReference,revision:{increment:1}}});
+   if(input.paymentTerms&&doc.kind!=='RECEIPT')throw stateError();
+   const changed=await tx.purchaseDocument.updateMany({where:{id,businessId,revision:input.revision,status:'DRAFT'},data:{paymentTerms:input.paymentTerms,documentDate:new Date(input.documentDate),notes:input.notes,supplierReference:input.supplierReference,revision:{increment:1}}});
    if(!changed.count)throw conflict();
    await tx.purchaseLine.deleteMany({where:{businessId,documentId:id}});
    await tx.purchaseLine.createMany({data:lines.map(l=>({...l,documentId:id}))});
@@ -301,6 +303,13 @@ export class PurchasingService{
       currency:doc.currency,actorId:ctx.user.id,postedAt:completedAt},{inventory,variance:amount-inventory,supplier:-amount});
    }
    await tx.purchaseDocument.update({where:{id},data:{status,revision:{increment:1},...(status==='COMPLETED'?{completedAt,completedBy:ctx.user.id,completedName:ctx.user.name}:{})}});
+   if(status==='COMPLETED'&&doc.paymentTerms==='CASH'&&amount>0n){
+    await new FinanceService(this.auth).createInTransaction(tx,ctx,businessId,{
+     clientKey:randomUUID(),kind:'SUPPLIER_PAYMENT',method:'CASH',sourceId:id,
+     locationId:doc.locationId!,amount:fixed(amount),reference:purchaseReference(doc),
+     reason:'Cash purchase · '+purchaseReference(doc),confirm:true,
+    });
+   }
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.status_changed',targetId:id,changes:{from:doc.status,to:status}}});
    return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
   });

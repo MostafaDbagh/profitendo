@@ -54,7 +54,7 @@ const groupTones={
  duplicates:'bg-amber-50 text-amber-800',
  issues:'bg-red-50 text-red-800'
 };
-export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c,renderToolbar}){
+export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c,paymentField,renderToolbar}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
  const [adding,setAdding]=useState(new Set());
@@ -418,6 +418,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
     {current&&!creating&&<div className="space-y-2 rounded-lg border border-slate-200 p-3"><p>{ar?'مطابقة السطر':'Match row'} {current.sourceRow}</p><ProductSearch {...{api,root,c,lang}} disabled={disabled||busy} onSelect={match}/><button type="button" className={buttonClass} onClick={()=>setActive(null)}>{ar?'إغلاق المطابقة':'Close matching'}</button></div>}
 
    </>}
+   {postStock&&!busy&&canConfirm(rows)&&paymentField}
    <div className="flex items-center gap-2">
     {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
     {!preview&&canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{postStock?(ar?'تأكيد الاستيراد وإضافة المخزون':'Confirm import and receive stock'):(ar?'تأكيد الاستيراد':'Confirm import')}</button>}

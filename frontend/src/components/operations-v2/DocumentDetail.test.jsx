@@ -27,13 +27,15 @@ async function render(overrides={},lang='en'){
 const button=(label,within=host)=>[...within.querySelectorAll('button')].find(el=>el.textContent===label);
 const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
 test.each(['en','ar'])('exports the open receipt with its reference, escaped line data and authorized totals (%s)',async lang=>{
- doc={...doc,status:'COMPLETED',notes:'=note',lines:[{...doc.lines[0],name:'Milk, "fresh"',barcodes:['001234','005678']}]};
+ doc={...doc,status:'COMPLETED',paymentTerms:'CREDIT',notes:'=note',lines:[{...doc.lines[0],name:'Milk, "fresh"',barcodes:['001234','005678']}]};
  await render({},lang);
  button(operationsCopy[lang].exportDocumentCsv).click();
  const [{filename,csv}]=downloadCsv.mock.calls[0];
  expect(filename).toBe('REC-1.csv');
  expect(csv).toContain('"REC-1"');
  expect(csv).toContain(operationsCopy[lang].COMPLETED);
+ expect(csv).toContain(operationsCopy[lang].purchaseCredit);
+ expect(host.textContent).toContain(operationsCopy[lang].purchaseCredit);
  expect(csv).toContain('"Milk, ""fresh""","MILK","001234 / 005678"');
  expect(csv).toContain("'=note");
  expect(csv).toContain('"USD"');

@@ -19,8 +19,11 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  const canConfirm=Boolean(context.permissions['receiving.confirm']);
  const posting=action==='receive'||action==='confirm';
  const planned=doc?.kind==='ORDER'&&!doc.locationId;
+ const cash=doc?.paymentTerms==='CASH';
+ const terms=doc?.paymentTerms&&c(cash?'purchaseCash':'purchaseCredit');
  const fields = doc ? [
    ['selectedSupplier', doc.supplierName],
+   ...(terms ? [['paymentTerms',terms]] : []),
    ...(planned ? [] : [['selectedLocation', doc.locationName], ['supplierReference', doc.supplierReference]]),
    [planned ? 'orderDate' : 'documentDate', doc.documentDate], ['createdBy', doc.actorName],
    ...(doc.completedAt ? [['completedBy', doc.completedName], ['completedAt',
@@ -48,6 +51,8 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  {doc.notes&&<div className={panelClass}><h3 className="text-sm font-semibold">{c('notes')}</h3><p className="text-sm mt-2 whitespace-pre-wrap break-words">{doc.notes}</p></div>}
  {doc.status==='COMPLETED'&&<p className="text-sm text-slate-500">{c('viewReceiptHint')}</p>}
  </>}
- {action&&<Modal {...{c,lang,busy}} returnFocus={trigger.current} title={c(posting?'receiptConfirmTitle':'confirmAction')} description={c(posting?'confirmReceiptHint':action==='cancel'?'cancelDocumentHint':action==='reopen'?'reopenHint':'submitHint')} close={()=>setAction('')}><Feedback error={failure} c={c} retry={()=>{setAction('');setFailure('');reload();}}/>{posting&&doc&&<div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm space-y-1"><p>{c('selectedSupplier')}: {doc.supplierName}</p><p>{c('selectedLocation')}: {doc.locationName}</p>{doc.lines.map(line=><p key={line.id} className="break-words">{line.name}: <bdi>{formatQuantity(line.baseQuantity)}</bdi> {unitLabel(line.unit,c)}</p>)}</div>}<div className="flex flex-wrap gap-2"><button className={primaryClass} disabled={busy} onClick={()=>change()}>{c(busy?'saving':posting?'receiveNow':'confirm')}</button><button className={buttonClass} disabled={busy} onClick={()=>setAction('')}>{c('close')}</button></div></Modal>}
+ {action&&<Modal {...{c,lang,busy}} returnFocus={trigger.current} title={c(posting?'receiptConfirmTitle':'confirmAction')} description={c(posting?'confirmReceiptHint':action==='cancel'?'cancelDocumentHint':action==='reopen'?'reopenHint':'submitHint')} close={()=>setAction('')}><Feedback error={failure} c={c} retry={()=>{setAction('');setFailure('');reload();}}/>{posting&&doc&&<div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm space-y-1"><p>{c('selectedSupplier')}: {doc.supplierName}</p><p>{c('selectedLocation')}: {doc.locationName}</p> {terms&&<p className="font-semibold">{terms} · {c(cash?'purchaseCashHint':'purchaseCreditHint')}</p>}
+ {terms&&context.permissions['catalogue.cost']&&doc.invoiceTotal!=null&&<p>{c('totalValue')}: <bdi dir="ltr">{formatPurchaseAmount(doc.invoiceTotal,doc.currency)} {doc.currency}</bdi></p>}
+ {doc.lines.map(line=><p key={line.id} className="break-words">{line.name}: <bdi>{formatQuantity(line.baseQuantity)}</bdi> {unitLabel(line.unit,c)}</p>)}</div>}<div className="flex flex-wrap gap-2"><button className={primaryClass} disabled={busy} onClick={()=>change()}>{c(busy?'saving':posting?'receiveNow':'confirm')}</button><button className={buttonClass} disabled={busy} onClick={()=>setAction('')}>{c('close')}</button></div></Modal>}
  </section>;
 }

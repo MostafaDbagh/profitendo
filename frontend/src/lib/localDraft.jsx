@@ -9,12 +9,12 @@ const prefix = 'profitendo:entry:v1:';
 
 // Only explicitly selected business fields belong here. Never store credentials,
 // confirmation flags, File objects, or a pending financial action.
-export function useLocalDraft(name, values, restore, isEmpty) {
+export function useLocalDraft(name, values, restore, isEmpty, defaults) {
   const scope = useContext(DraftScope);
   const key = name && scope?.membershipId ? prefix + JSON.stringify([scope.business.id, scope.membershipId, scope.permissions, name]) : null;
   const serialized = useMemo(() => JSON.stringify(values), [values]);
   const latest = useRef({values, restore});
-  latest.current = {values, restore};
+  latest.current = {values, restore, defaults};
   const state = useRef(null);
   const [status, setStatus] = useState('idle');
   const [restored, setRestored] = useState(false);
@@ -31,6 +31,10 @@ export function useLocalDraft(name, values, restore, isEmpty) {
       state.current.stored = raw;
       if (raw) {
         const entry = JSON.parse(raw);
+        // Callers can supply defaults for fields added after a draft was saved.
+        if (latest.current.defaults && entry.values && typeof entry.values === 'object') {
+          entry.values = {...latest.current.defaults, ...entry.values};
+        }
         if (entry.version !== 1 || !entry.values || typeof entry.values !== 'object' ||
             Object.keys(latest.current.values).some(field => !(field in entry.values))) throw new Error('Invalid draft');
         if (isEmpty?.(entry.values)) return;

@@ -201,6 +201,7 @@ test.each(['ar','en'])('purchase scanner puts the selected item first without re
  await render(lang,{},{document:null});
  const scanner=host.querySelector('#receipt-scan');
  expect(host.querySelector('header h2').textContent).toBe(lang==='ar'?'إضافة أصناف شراء':'Add purchase items');
+ expect(scanner.closest('section').querySelector('h3')).toBeNull();
  expect(scanner.labels[0].textContent).toBe(lang==='ar'?'إضافة صنف':'Add item');
  const scan=async sku=>{
   act(()=>fill(scanner,sku));
@@ -244,4 +245,13 @@ test.each([false,true])('only the purchase draft has a popup when a previous imp
   localStorage.removeItem(purchase);
   localStorage.removeItem(review);
  }
+});
+
+test.each(['ar','en'])('saves cash terms when editing a credit receipt (%s)',async lang=>{
+ await render(lang,{}, {document:{...doc,paymentTerms:'CREDIT'}});
+ expect(host.querySelector('input[value="CREDIT"]').checked).toBe(true);
+ await act(async()=>host.querySelector('input[value="CASH"]').click());
+ expect(host.textContent).toContain(operationsCopy[lang].purchaseCashHint);
+ await act(async()=>host.querySelector('#document-date').form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api).toHaveBeenCalledWith(expect.stringContaining('/purchases/receipt'),expect.objectContaining({method:'PATCH',body:expect.objectContaining({paymentTerms:'CASH'})}));
 });

@@ -1,3 +1,4 @@
+import {supplierBalance} from '../src/finance/service.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import request from 'supertest';
@@ -47,6 +48,9 @@ afterAll(async()=>{
  // solely within this cleanup transaction; rollback restores it on any failure.
  await db.$transaction(async tx=>{
   await tx.$executeRawUnsafe('ALTER TABLE stock_movements DISABLE TRIGGER stock_history_immutable');
+  await tx.$executeRawUnsafe('ALTER TABLE money_entries DISABLE TRIGGER money_entries_immutable');
+  await tx.moneyEntry.deleteMany({where:{businessId:{in:bids}}});
+  await tx.$executeRawUnsafe('ALTER TABLE money_entries ENABLE TRIGGER money_entries_immutable');
   await tx.stockMovement.deleteMany({where:{businessId:{in:bids}}});
   await tx.$executeRawUnsafe('ALTER TABLE stock_movements ENABLE TRIGGER stock_history_immutable');
  });
@@ -518,4 +522,30 @@ it('checks the sum of rounded order prices before approving a linked receipt',as
  expect((await get('/purchases/'+order.id)).body.status).toBe('RECEIVED');
  expect(await db.stockMovement.count({where})).toBe(2);
  expect(await db.journalEntry.count({where})).toBe(1);
+});
+
+it('keeps credit outstanding and settles a cash receipt once, only at confirmation',async()=>{
+ const credit=await draft({paymentTerms:'CREDIT'});
+ expect((await receiveDirect(credit)).body.paymentTerms).toBe('CREDIT');
+ const balance=(id:string)=>auth.transaction(tx=>supplierBalance(tx,business,id));
+ expect((await balance(credit.id)).outstanding).toBe(61700n);
+ const receipt=await draft({paymentTerms:'CREDIT'});
+ const edited=await write('/purchases/'+receipt.id,{revision:receipt.revision,documentDate:receipt.documentDate,
+  lines:input().lines,paymentTerms:'CASH'},owner,'patch');
+ expect(edited.body.paymentTerms).toBe('CASH');
+ const pending=await submit(edited.body);
+ const where={businessId:business,sourceId:receipt.id};
+ expect(await db.moneyEntry.count({where})).toBe(0);
+ for(const result of await Promise.all([confirm(pending),confirm(pending)]))expect(result.status,result.text).toBe(200);
+ expect(await db.moneyEntry.findMany({where})).toMatchObject([{kind:'SUPPLIER_PAYMENT',method:'CASH'}]);
+ expect(await balance(receipt.id)).toMatchObject({outstanding:0n,paid:61700n});
+});
+it('rolls stock and journal back when the cash settlement fails',async()=>{
+ const receipt=await draft({paymentTerms:'CASH'});
+ await db.purchaseDocument.update({where:{id:receipt.id},data:{currency:'AED'}});
+ expect((await receiveDirect(receipt)).body.error.code).toBe('PAYMENT_CURRENCY_MISMATCH');
+ const where={businessId:business,sourceId:receipt.id};
+ expect(await db.stockMovement.count({where})).toBe(0);
+ expect(await db.journalEntry.count({where})).toBe(0);
+ expect((await get('/purchases/'+receipt.id)).body.status).toBe('DRAFT');
 });

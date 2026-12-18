@@ -571,6 +571,7 @@ model PurchaseDocument {
   locationName String @map("location_name")
   currency String
   documentDate DateTime @map("document_date") @db.Date
+  paymentTerms      String? @map("payment_terms")
   supplierReference String @default("") @map("supplier_reference")
   notes String @default("")
   actorId String @map("actor_id") @db.Uuid
