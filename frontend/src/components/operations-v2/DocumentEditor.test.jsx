@@ -1,3 +1,4 @@
+import {DraftScope,DraftNotifications} from "../../lib/localDraft";
 import {feedbackCopy} from '../business-v2/feedbackCopy';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -219,4 +220,28 @@ test.each(['ar','en'])('purchase scanner puts the selected item first without re
  expect(host.querySelector('[data-testid="product-entry-help"]')).toBeNull();
  expect(host.textContent).not.toContain(operationsCopy[lang].lineAdded);
  expect(host.textContent).not.toContain(operationsCopy[lang].quantitiesBase);
+});
+
+test.each([false,true])('only the purchase draft has a popup when a previous import exists (has file: %s)',async hasFile=>{
+ const context={business:{id:'business',baseCurrency:'USD'},membershipId:'member',permissions:{'catalogue.cost':true},lang:'ar'};
+ const seed=(name,values)=>{
+  const key='profitendo:entry:v1:'+JSON.stringify(['business','member',context.permissions,name]);
+  localStorage.setItem(key,JSON.stringify({version:1,values}));
+  return key;
+ };
+ const purchase=seed('purchase:RECEIPT:new:0',{clientKey:'p',location:null,supplier:null,date:'2026-11-30',reference:'INV-42',notes:'',lines:[],scan:''});
+ const sheets=hasFile?[{name:'CSV',grid:[['sku','quantity'],['MILK','2']]}]:[];
+ const review=seed('receipt-import-review',{sheets,sheet:0,mapping:hasFile?['sku','quantity']:[],rows:[],mode:'skip',hasHeaders:true,importKey:'i'});
+ api.mockResolvedValue({items:[],total:0});
+ try{
+  await act(async()=>root.render(<LanguageProvider><DraftScope.Provider value={context}><DraftNotifications>
+   <DocumentEditor {...{context,api,done}} lang="ar" embedded kind="RECEIPT" close={()=>{}} c={key=>businessCopy.ar[key]||key}/>
+  </DraftNotifications></DraftScope.Provider></LanguageProvider>));
+  expect(host.querySelectorAll('[data-testid="local-draft-notice"]')).toHaveLength(1);
+  expect(host.textContent.includes('تمت استعادة مسودة الاستيراد')).toBe(hasFile);
+  expect([...host.querySelectorAll('input')].some(input=>input.value==='INV-42')).toBe(true);
+ }finally{
+  localStorage.removeItem(purchase);
+  localStorage.removeItem(review);
+ }
 });

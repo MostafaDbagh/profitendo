@@ -9,7 +9,7 @@ const prefix = 'profitendo:entry:v1:';
 
 // Only explicitly selected business fields belong here. Never store credentials,
 // confirmation flags, File objects, or a pending financial action.
-export function useLocalDraft(name, values, restore) {
+export function useLocalDraft(name, values, restore, isEmpty) {
   const scope = useContext(DraftScope);
   const key = name && scope?.membershipId ? prefix + JSON.stringify([scope.business.id, scope.membershipId, scope.permissions, name]) : null;
   const serialized = useMemo(() => JSON.stringify(values), [values]);
@@ -33,19 +33,20 @@ export function useLocalDraft(name, values, restore) {
         const entry = JSON.parse(raw);
         if (entry.version !== 1 || !entry.values || typeof entry.values !== 'object' ||
             Object.keys(latest.current.values).some(field => !(field in entry.values))) throw new Error('Invalid draft');
+        if (isEmpty?.(entry.values)) return;
         latest.current.restore(entry.values);
         state.current.last = JSON.stringify(entry.values);
         setRestored(true);
         setStatus('saved');
       }
     } catch { state.current.blocked = true; setStatus('error'); }
-  }, [key]);
+  }, [key, isEmpty]);
 
   useLayoutEffect(() => {
     const current = state.current;
     if (!key || current.key !== key) return;
     if (current.skip) { current.skip = false; return; }
-    if (current.blocked || serialized === current.last) return;
+    if (current.blocked || serialized === current.last || isEmpty?.(latest.current.values)) return;
     try {
       // A second tab must not silently replace another tab's work.
       if (localStorage.getItem(key) !== current.stored) {
@@ -57,7 +58,7 @@ export function useLocalDraft(name, values, restore) {
       current.last = serialized;
       setStatus('saved');
     } catch { setStatus('error'); }
-  }, [key, serialized]);
+  }, [key, serialized, isEmpty]);
 
   useEffect(() => {
     const network = () => setOnline(navigator.onLine);
@@ -117,7 +118,7 @@ export function useLocalDraft(name, values, restore) {
 export function DraftNotifications({children, dialog = false}) {
   const [target, setTarget] = useState(null);
   const placement = dialog
-    ? 'sticky bottom-0 z-10 h-0 justify-end'
+    ? 'min-w-0'
     : 'fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md sm:bottom-6';
   return <DraftNoticeTarget.Provider value={target}>
     {children}

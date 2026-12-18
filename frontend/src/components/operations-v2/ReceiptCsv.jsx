@@ -3,7 +3,7 @@ import {useId,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,ChevronDown,Copy,Download,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
 import {Modal,buttonClass,primaryClass} from '../business-v2/UI';
 import {inputClass} from '../auth-v2/Fields';
-import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
+import {useLocalDraft} from '../../lib/localDraft';
 import {formatQuantity} from '../../lib/quantity';
 import ReceiptTableScroll from './ReceiptTableScroll';
 import ProductSearch from './ProductSearch';
@@ -11,6 +11,8 @@ import ProductForm from '../catalogue-v2/ProductForm';
 import {readReceiptWorkbook} from './readReceiptWorkbook';
 import {downloadReceiptTemplate} from './downloadReceiptTemplate';
 import {importFields,fieldLabels,detectMapping,readCsvGrid,mappedRows,receiptBatches,inspectRows,classifyMatches,canApply,readyLines,unitCode,decimal} from './receiptImport';
+// Reset rotates the import key even when no file remains to review.
+const emptyImport = values => values.sheets?.length === 0 && values.rows?.length === 0;
 const maxImportBytes = 50_000_000;
 const messages={
  TEMPLATE:['تعذّر تنزيل قالب Excel. أعد المحاولة.','Could not download the Excel template. Try again.'],
@@ -85,7 +87,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  const [completed,setCompleted]=useState(null);
  const [hasHeaders,setHasHeaders]=useState(true);
  const draftValues=useMemo(()=>({sheets,sheet,mapping,rows:verifiedRows,hasHeaders,mode,importKey}),[sheets,sheet,mapping,verifiedRows,hasHeaders,mode,importKey]);
- const draft=useLocalDraft('receipt-import-review',draftValues,saved=>{if(saved.importKey)setImportKey(saved.importKey);setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);});
+ const draft=useLocalDraft('receipt-import-review',draftValues,saved=>{if(saved.importKey)setImportKey(saved.importKey);setMode(saved.mode||'skip');setHasHeaders(saved.hasHeaders??true);setSheets(saved.sheets);setSheet(saved.sheet);setMapping(saved.mapping);setRows(saved.rows);},emptyImport);
  const text=key=>(messages[key]||messages.LOOKUP)[ar?0:1];
  const fields=importFields.filter(key=>cost||!['unitCost','sellingPrice'].includes(key));
  const reviewFields=fields.filter(key=>!['invoice','supplier'].includes(key));
@@ -287,6 +289,9 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  }
  function match(product){if(product.active===false)return;setRows(previous=>previous.map((row,i)=>i===active?{...row,product,sku:product.sku,name:product.name,status:null}:row));setActive(null);}
  const current=active==null?null:rows[active];
+ const importWarning=['error','conflict'].includes(draft.status)
+  ? <p role="alert" className="text-sm text-amber-800">{ar?'تعذّر حفظ مسودة الاستيراد. احتفظ بالملف الأصلي.':'Could not save the import draft. Keep the original file.'}</p>
+  : null;
  const feedback=<> {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm text-emerald-700">{notice}</p>}</>;
  const importButtons=<><button ref={trigger} type="button" className={renderToolbar?primaryClass:buttonClass} disabled={disabled||busy} onClick={()=>file.current.click()}>
   <Upload className="h-4 w-4" aria-hidden="true"/>
@@ -299,9 +304,10 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
  return <div className="space-y-3">
   {renderToolbar?renderToolbar(importButtons):<div className="flex flex-wrap gap-2">{importButtons}</div>}
   <input ref={file} type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label={ar?'استيراد ملف':'Import file'} onChange={upload} disabled={disabled||busy}/>
-  <LocalDraftNotice {...{draft,lang,busy}}/>
-  {!sheets.length&&feedback}
+  {!sheets.length&&<>{importWarning}{feedback}</>}
   {!!sheets.length&&!creating&&<Modal wide {...{lang,c}} busy={busy||adding.size>0} returnFocus={trigger.current} close={reset} title={ar?'مراجعة الاستيراد':'Import review'} description={progress&&(ar?'يرجى إبقاء هذه النافذة مفتوحة حتى تكتمل العملية.':'Keep this window open until this step finishes.')}>
+   {importWarning}
+   {draft.restored&&<p role="status" className="text-sm text-emerald-800">{ar?'تمت استعادة مسودة الاستيراد. راجع الأصناف قبل التأكيد.':'Import draft restored. Review the items before confirming.'}</p>}
    {progress?<div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
     <p role="status" className="flex items-center gap-2 font-semibold"><Loader2 aria-hidden="true" className="h-5 w-5 motion-safe:animate-spin"/>
      {progress.posting?(ar?'جارٍ تحديث كميات المخزون…':'Updating inventory quantities…'):progress.adding?(ar?'جارٍ إضافة المنتجات المفقودة…':'Adding missing products…'):(ar?'جارٍ التحقق من الأصناف…':'Verifying items…')}
