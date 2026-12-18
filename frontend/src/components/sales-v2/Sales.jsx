@@ -4,7 +4,7 @@ import CustomerLink from '../loyalty/CustomerLink';
 import {OptionalFields} from '../business-v2/Disclosure';
 import Card from '../loyalty/Card';
 import CustomizableTable from '../business-v2/CustomizableTable';
-import {PageHeader, PageLayout} from '../page-layout/PageLayout';
+import {PageHeader, PageLayout, PageSummaryBadge} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import CustomerReturn from '../completion-v2/CustomerReturn';
 import { saleStaff } from './saleStaff';
@@ -118,10 +118,10 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  if(doc)return review;
  const totals=resource.data?.salesTotals;
  return <PageLayout as="div" title={c('sales')} titleMeta={totals?.length>0&&
-  <span className="inline-flex flex-wrap items-baseline gap-x-2 text-sm">
+  <PageSummaryBadge>
    <span>{c('salesListTotal')}</span>
-   {totals.map(total=><bdi key={total.currency} className="whitespace-nowrap font-semibold tabular-nums text-foreground">{money(total.value,total,lang)}</bdi>)}
-  </span>} actions={[
+   {totals.map(total=><bdi key={total.currency} className="whitespace-nowrap font-semibold tabular-nums">{money(total.value,total,lang)}</bdi>)}
+  </PageSummaryBadge>} actions={[
   {id:'new-sale',label:context.business.actionLabels?.[lang]?.['newSale'] || c('newSale'),variant:'primary',visible:!!context.permissions['sales.create'],onClick:()=>setEditorStep('basket')},
  ]}>
  <div className="grid min-w-0 grid-cols-2 gap-3 sm:max-w-3xl sm:grid-cols-3">

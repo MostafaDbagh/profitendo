@@ -2,7 +2,7 @@ import { generatedSkuPrefix } from '../../lib/productSku';
 import CustomizableTable from '../business-v2/CustomizableTable';
 import {rowButtonClass} from '../page-layout/tokens';
 import TableStatus from '../page-layout/TableStatus';
-import {PageLayout} from '../page-layout/PageLayout';
+import {PageLayout, PageSummaryBadge} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import {Info,Pencil,Plus,Upload} from 'lucide-react';
 import PageToolbar, { TableCsvButton } from '../page-layout/PageToolbar';
@@ -143,9 +143,9 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   ];
   const currency=data?.currency ?? context.business.baseCurrency;
   return <PageLayout title={displayLabel('catalogue')}
-    titleMeta={currency && <span className="inline-block whitespace-nowrap rounded-md bg-blue-100/80 px-2 py-1 text-blue-900 backdrop-blur-sm">
-      {c('pricesCurrency')}: <bdi dir="ltr" className="font-semibold">{currency}</bdi>
-    </span>}
+    titleMeta={currency && <PageSummaryBadge>
+      <span>{c('pricesCurrency')}:</span> <bdi dir="ltr" className="font-semibold">{currency}</bdi>
+    </PageSummaryBadge>}
     actions={actions} pagination={data&&<Pager {...{data,setPage}} c={key=>defaults[key]?displayLabel(key):c(key)}/>}
     toolbar={<PageToolbar layout="wideSearch" optionsOverride={savedLabels.catalogue_options}
       search={<ProductTableSearch id="catalogue-search" {...{c,lang}} inputLabel={displayLabel('scanner')}

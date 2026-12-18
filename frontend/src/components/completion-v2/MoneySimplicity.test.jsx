@@ -60,3 +60,16 @@ test('PDF uses the applied date range and all exported sales rows with their ori
  }
 });
 test('refund entry starts on customer refund without writing anything',async()=>{await render(Payments,{initialAction:'refund'});expect(host.querySelector('#money-kind').value).toBe('CUSTOMER_REFUND');expect(api.mock.calls.every(([,options])=>!options?.method)).toBe(true);});
+
+test.each([
+ ['ar','تسجيل سحب نقدي','اختر المتجر'],
+ ['en','Record withdrawal','Choose a location'],
+])('treasury renders the withdrawal action and location hint in %s',async(lang,withdraw,hint)=>{
+ api.mockResolvedValue({items:[],total:0,page:1,pageSize:25});
+ const context={business:{id:'b',timezone:'Asia/Dubai'},permissions:{'cash.close':true,'payments.manage':true,'payments.view':true}};
+ await render(Payments,{context,lang});
+ const button=host.querySelector('header button');
+ expect(button.textContent).toBe(withdraw);
+ expect(button.disabled).toBe(true);
+ expect(host.textContent).toContain(hint);
+});

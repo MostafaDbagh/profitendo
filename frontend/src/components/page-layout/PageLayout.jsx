@@ -3,6 +3,12 @@ import {Loader2} from 'lucide-react';
 import {buttonClass, mutedButtonClass, primaryClass, stack, rowGap, surface, focusRing} from './tokens';
 import {useLanguage} from '../../context/LanguageContext';
 
+export function PageSummaryBadge({children}) {
+  return <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2 rounded-md bg-blue-100/80 px-2 py-1 text-xs text-blue-900 backdrop-blur-sm">
+    {children}
+  </span>;
+}
+
 /** @typedef {import('react').ReactNode} Slot */
 /**
  * @typedef {Object} Action

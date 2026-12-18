@@ -177,3 +177,23 @@ test.each(['ar','en'])('places the empty activity note beside the %s account nam
   expect(empty.querySelector('span').textContent).toBe(lang==='ar'?'اتصالات وإنترنت (لا توجد حركات مسجلة)':'Phone and internet (No recorded activity)');
   expect(corrected.textContent).not.toMatch(/لا توجد حركات مسجلة|No recorded activity/);
 });
+
+test.each([
+  ['ar', true, false, 6],
+  ['en', true, false, 6],
+  ['ar', true, true, 0],
+  ['en', false, false, 0],
+])('accounting upgrade crowns in %s with active=%s and growth=%s', async (lang, active, growth, count) => {
+  const api = jest.fn().mockResolvedValue({ items: [], activity: { ledger: growth } });
+  const subscriptionAccess = { active, features: { growth } };
+  await act(async () => root.render(
+    <LanguageProvider>
+      <ChartAccounts {...{ lang, api }} context={{ ...context, subscriptionAccess }} c={k => k} />
+    </LanguageProvider>,
+  ));
+  expect(host.querySelector('nav button:first-child svg')).toBeNull();
+  expect(host.querySelectorAll('nav button .lucide-crown')).toHaveLength(count);
+  const options = [...host.querySelectorAll('#accounting-view option')];
+  expect(options[0].textContent).not.toContain('👑');
+  expect(options.filter(option => option.textContent.includes('👑'))).toHaveLength(count);
+});

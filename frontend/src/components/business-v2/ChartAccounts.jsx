@@ -6,7 +6,7 @@ import {PartnerEquity} from './Partners';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {EmptyState, LoadingState} from '../page-layout/PageResults';
 import { useRef, useState } from 'react';
-import { BookOpen, Pencil, Plus, Power, Search, Trash2 } from 'lucide-react';
+import { BookOpen, Crown, Pencil, Plus, Power, Search, Trash2 } from 'lucide-react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { buttonClass, Feedback, Modal, primaryClass, Select } from './UI';
 import { useResource } from './useBusinessApi';
@@ -88,6 +88,10 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
   const [view,setView]=useState('chart');
   const [ledger,setLedger]=useState(null);
   const activity=data?.activity;
+  const access=context.subscriptionAccess;
+  const needsUpgrade=key=>key!=='chart' && access?.active!==false &&
+    (activity?.ledger ?? access?.features?.growth)===false;
+  const upgradeHint=lang==='ar'?'يتطلب ترقية الخطة':'Plan upgrade required';
   const hasActivity=purpose=>activity?.counts[purpose]>0 ||
     activity?.records.some(row=>row.purpose===purpose) ||
     activity?.balances.some(row=>row.purpose===purpose);
@@ -155,10 +159,18 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
       </button>}/>
     <div className="sm:hidden"><Select id="accounting-view" label={lang==='ar'?'القسم':'Section'} value={view} onChange={e=>changeView(e.target.value)}>
       {view==='ledger'&&<option value="ledger">{lang==='ar'?'دفتر الأستاذ':'Account ledger'}</option>}
-      {Object.entries(tabs).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      {Object.entries(tabs).map(([key,label])=><option key={key} value={key}>{label}{needsUpgrade(key) && ' 👑'}</option>)}
     </Select></div>
     <nav className="hidden flex-wrap gap-2 sm:flex" aria-label={lang==='ar'?'المحاسبة':'Accounting'}>
-      {Object.entries(tabs).map(([key,label])=><button key={key} type="button" className={view===key?primaryClass:mutedButtonClass} aria-current={view===key?'page':undefined} onClick={()=>changeView(key)}>{label}</button>)}
+      {Object.entries(tabs).map(([key,label])=>{
+        const gated=needsUpgrade(key);
+        return <button key={key} type="button" className={view===key?primaryClass:mutedButtonClass}
+          aria-current={view===key?'page':undefined} onClick={()=>changeView(key)}
+          title={gated?upgradeHint:undefined} aria-label={gated?`${label} · ${upgradeHint}`:undefined}>
+          {label}
+          {gated&&<Crown aria-hidden="true" className={view===key?'fill-amber-200 text-amber-200':'fill-amber-200 text-amber-700'}/>}
+        </button>;
+      })}
     </nav>
     {view==='ledger'&&<div><button type="button" className={buttonClass} onClick={()=>changeView('chart')}>{tabs.chart}</button></div>}
     {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} initialLedger={ledger} {...{context,api,c,lang,view,accounts}} title={view==='ledger'?(lang==='ar'?'دفتر الأستاذ':'Account ledger'):tabs[view]}/> : <>

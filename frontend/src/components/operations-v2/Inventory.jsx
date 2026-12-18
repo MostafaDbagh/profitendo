@@ -1,6 +1,6 @@
 import { Field } from '../auth-v2/Fields';
 import TableStatus from '../page-layout/TableStatus';
-import {PageLayout} from '../page-layout/PageLayout';
+import {PageLayout, PageSummaryBadge} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { Boxes, ChevronDown, Info, Pencil } from 'lucide-react';
 import { currencyFormatter } from '@/lib/currencyFormat';
@@ -144,9 +144,11 @@ export default function Inventory({context,api,c,lang}){
     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Boxes aria-hidden="true" className="h-6 w-6"/></span>
     {c('inventory')}
    </h2>
-   {valuation&&<div className="flex flex-wrap items-baseline gap-x-2 border-s border-slate-200 ps-4 text-sm">
-    <span className="text-slate-600">{c('totalStockValue')}</span>
-    <bdi className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{formatValue(valuation.total)}</bdi>
+   {valuation&&<div className="min-w-0 border-s border-slate-200 ps-4">
+    <PageSummaryBadge>
+     <span>{c('totalStockValue')}</span>
+     <bdi className="whitespace-nowrap font-semibold tabular-nums">{formatValue(valuation.total)}</bdi>
+    </PageSummaryBadge>
    </div>}
    </div>
    <div className="max-w-sm">

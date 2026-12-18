@@ -1,6 +1,6 @@
 import {createContext, useContext, useEffect, useRef} from 'react';
 import {errorText} from '../business-v2/feedbackCopy';
-import {CircleAlert, ChevronLeft, ChevronRight, Inbox, Loader2, RotateCcw} from 'lucide-react';
+import {CircleAlert, Crown, ChevronLeft, ChevronRight, Inbox, Loader2, RotateCcw} from 'lucide-react';
 import {useLanguage} from '../../context/LanguageContext';
 import {buttonClass, primaryClass, rowGap} from './tokens';
 
@@ -60,9 +60,10 @@ export function Feedback({ error, notice, c, retry, workspace = false }) {
     <div className="min-w-0">
       {workspace && <h2 className="mb-2 text-xl font-bold text-slate-900">{ar ? 'تعذّر فتح مساحة العمل' : 'Couldn’t open your workspace'}</h2>}
       <p className="text-sm leading-relaxed text-slate-700">{errorText(error,c,lang)}</p>
-    {limited && upgrade && <div className="mt-3 space-y-3"><p>{upgrade.canUpgrade ? (ar ? 'قم بترقية خطتك لإضافة المزيد.' : 'Upgrade your plan to add more.') : (ar ? 'تواصل مع مالك النشاط لترقية الخطة وإضافة المزيد.' : 'Contact your business owner to upgrade the plan and add more.')}</p>{upgrade.canUpgrade && <button type="button" className={primaryClass} onClick={upgrade.onUpgrade}>{ar ? 'ترقية الخطة' : 'Upgrade plan'}</button>}</div>}
+    {limited && upgrade && <div className="mt-3 space-y-3"><p>{upgrade.canUpgrade ? (ar ? 'قم بترقية خطتك لإضافة المزيد.' : 'Upgrade your plan to add more.') : (ar ? 'تواصل مع مالك النشاط لترقية الخطة وإضافة المزيد.' : 'Contact your business owner to upgrade the plan and add more.')}</p>{upgrade.canUpgrade && <button type="button" className={primaryClass} onClick={upgrade.onUpgrade}><Crown aria-hidden="true" className="text-amber-200"/>{ar ? 'ترقية الخطة' : 'Upgrade plan'}</button>}</div>}
     {needsPlan && (upgrade.canUpgrade
       ? <button type="button" className={`mt-3 ${primaryClass}`} onClick={upgrade.onUpgrade}>
+          {error === 'PLAN_FEATURE_REQUIRED' && <Crown aria-hidden="true" className="text-amber-200"/>}
           {error === 'PLAN_FEATURE_REQUIRED' ? (ar ? 'ترقية' : 'Upgrade') : (ar ? 'الاشتراك' : 'Subscription')}
         </button>
       : <p className="mt-3 text-sm">{ar ? 'تواصل مع مالك النشاط لإدارة الاشتراك.' : 'Contact the business owner to manage the subscription.'}</p>)}
