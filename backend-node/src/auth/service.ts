@@ -10,6 +10,7 @@ export type Tx = Prisma.TransactionClient;
 export type AuthContext = { token: string; session: AuthSession; user: AuthUser; mfaRequired: boolean; phoneRequired?:boolean };
 const fail = () => new ApiError(401, 'INVALID_CREDENTIALS', 'Email, password or verification code is incorrect');
 const invalidToken = () => new ApiError(400, 'INVALID_TOKEN', 'This link is invalid or has expired');
+const busy = () => new ApiError(503, 'TRANSACTION_BUSY', 'Records are busy. Please retry the operation');
 const hour = 3600000;
 export const publicUser = (u: AuthUser) => ({ user_id: u.id, email: u.email, name: u.name, platformRole: u.platformRole });
 export class AuthService {
@@ -32,11 +33,39 @@ export class AuthService {
           && adapter.cause?.kind === 'TransactionWriteConflict'
           && ['40001', '40P01'].includes(adapter.cause.originalCode ?? ''));
         if (!retryable) throw e;
-        if (attempt >= 6) throw new ApiError(503, 'TRANSACTION_BUSY', 'Records are busy. Please retry the operation');
+        if (attempt >= 6) throw busy();
         // Spread simultaneous writers over the whole backoff window. A fixed
         // 20 ms jitter repeatedly put the same cashiers back into contention.
         await new Promise(resolve => setTimeout(resolve, randomInt(5, Math.min(300, 80 * 2 ** attempt))));
       }
+    }
+  }
+  // These postings already lock the business row. Let local writers take turns
+  // BEFORE reserving a connection and a serializable snapshot. Other processes
+  // still coordinate through the database locks and retries in transaction().
+  private readonly postingWaiters = new Map<string, Array<() => void>>();
+  async postingTransaction<T>(businessId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    const key = businessId.toLowerCase();
+    const waiting = this.postingWaiters.get(key);
+    if (waiting) {
+      if (waiting.length >= 32) throw busy();
+      await new Promise<void>((resolve, reject) => {
+        const start = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => {
+          waiting.splice(waiting.indexOf(start), 1);
+          reject(busy());
+        }, 2000);
+        waiting.push(start);
+      });
+    } else {
+      this.postingWaiters.set(key, []);
+    }
+    try {
+      return await this.transaction(fn);
+    } finally {
+      const next = this.postingWaiters.get(key)!.shift();
+      if (next) next();
+      else this.postingWaiters.delete(key);
     }
   }
   async lockUser(tx: Tx, id: string) {

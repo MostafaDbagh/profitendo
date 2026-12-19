@@ -34,17 +34,20 @@ try {
     await page.evaluate(()=>localStorage.setItem('profitlens_lang','en'));
     await page.goto('http://localhost:3200/business?tab=roles');
     await page.getByRole('button',{name:'Add role',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await dialog.locator('summary').first().click();
+    for (const heading of await dialog.locator('details details > summary').all()) await heading.click();
     assert.equal(await page.getByRole('dialog').getByRole('checkbox').filter({visible:true}).count() > 0, true);
-    await page.getByLabel('Role name',{exact:true}).fill('Inventory supervisor');
+    await page.locator('#role-name').fill('Inventory supervisor');
     await page.getByLabel('Delete / cancel draft returns',{exact:true}).check();
     await page.getByLabel('Delete / cancel draft returns',{exact:true}).uncheck();
     await page.getByLabel('View stock and movements',{exact:true}).check();
     await page.getByRole('dialog').getByRole('button',{name:'Add role',exact:true}).click();
-    await page.getByRole('cell',{name:'Inventory supervisor Custom role',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Inventory supervisor',exact:true}).waitFor();
     await page.reload();
-    await page.getByRole('cell',{name:'Inventory supervisor Custom role',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Inventory supervisor',exact:true}).waitFor();
     await page.getByRole('button',{name:'Add role',exact:true}).click();
-    await page.getByLabel('Role name',{exact:true}).fill('Inventory supervisor');
+    await page.locator('#role-name').fill('Inventory supervisor');
     await page.getByRole('dialog').getByRole('button',{name:'Add role',exact:true}).click();
     await page.getByRole('alert').filter({hasText:'already exists'}).waitFor();
     await page.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -57,15 +60,15 @@ try {
     await page.getByRole('row').filter({hasText:'Role test staff'}).getByText('Inventory supervisor',{exact:true}).waitFor();
     const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:bid,userId:staffId}}});
     assert.equal(member.customRoleId,roleId);
-    await page.goto('http://localhost:3200/business?tab=invitations');
-    await page.locator('#invite-role option').filter({hasText:'Inventory supervisor'}).waitFor({state:'attached'});
-    await page.locator('#invite-role').selectOption(roleId);
+    await page.getByRole('button',{name:'Add team member',exact:true}).click();
+    await page.locator('#add-member-role option').filter({hasText:'Inventory supervisor'}).waitFor({state:'attached'});
+    await page.locator('#add-member-role').selectOption(roleId);
   }
   for (const lang of ['en','ar']) {
     await page.goto('http://localhost:3200');
     await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);
     await page.goto('http://localhost:3200/business?tab=roles');
-    await page.locator('tbody tr').first().waitFor();
+    await page.locator('main li h3').first().waitFor();
     for (const width of (baseline ? [390,1440] : [320,390,768,1024,1440])) {
       await page.setViewportSize({width,height:1000});
       await page.locator('main').scrollIntoViewIfNeeded();

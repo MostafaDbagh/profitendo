@@ -8,6 +8,12 @@ import { ApiError } from '../errors.js';
 // A business membership alone is insufficient.
 export async function requireLocation(auth: AuthService, tx: Tx, ctx: AuthContext, businessId: string, locationId: string, permission: Permission = 'locations.view', active = true) {
   const access = await requireBusiness(auth,tx,ctx,businessId,permission);
+  return requireAssignedLocation(tx, access, locationId, active);
+}
+// For documents where the location is known only after checking business
+// access. Scope the lookup to the membership authorized in this transaction.
+export async function requireAssignedLocation(tx: Tx, access: Awaited<ReturnType<typeof requireBusiness>>, locationId: string, active = true) {
+  const businessId = access.business.id;
   if (!access.permissions['locations.view']) throw new ApiError(403,'FORBIDDEN','Location access is not available');
   const location = await tx.location.findFirst({where:{id:locationId,businessId,
     ...(access.permissions['locations.all'] ? {} : {assignments:{some:{membershipId:access.membership.id,businessId}}})}});

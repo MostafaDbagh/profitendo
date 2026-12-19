@@ -44,9 +44,9 @@ export default function PageToolbar({ optionsOverride, layout, search, primaryFi
 
   const extraControls = primaryFilters || importAction;
   const columns = search && filters && exportAction
-    ? 'grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]'
+    ? 'grid-cols-2 [&>div:first-child]:col-span-2 sm:[&>div:first-child]:col-span-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]'
     : search && (filters || exportAction)
-      ? 'grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'
+      ? 'grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'
       : filters && exportAction ? 'grid-cols-2' : 'grid-cols-1';
   const alignment = layout==='compactSearch'
     ? 'admin-search-toolbar grid grid-cols-2'
@@ -58,7 +58,7 @@ export default function PageToolbar({ optionsOverride, layout, search, primaryFi
     <Popover>
       <div dir={dir} className={`${alignment} min-w-0 items-end ${rowGap}`}>
         {primaryFilters && <div className={`flex min-w-0 max-w-full flex-wrap items-end ${rowGap}`}>{primaryFilters}</div>}
-        {search && <div className="min-w-0 flex-[2_1_12rem] [&_input]:min-h-[var(--page-control-height)] [&_input]:border-primary [&_input]:bg-emerald-50/40">{search}</div>}
+        {search && <div className="min-w-0 flex-[2_1_20rem] [&_input]:min-h-[var(--page-control-height)] [&_input]:border-primary [&_input]:bg-emerald-50/40">{search}</div>}
         {filters && <PopoverTrigger asChild>
           <button type="button" className={`${controlClass} group relative ${extraControls?'!w-auto flex-[1_1_7rem]':''} ${filtersActive ? '!border-emerald-200 !bg-accent !text-accent-foreground' : ''}`}
             aria-label={filtersActive ? `${optionsLabel} (${activeLabel})` : optionsLabel}>

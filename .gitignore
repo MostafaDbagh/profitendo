@@ -134,3 +134,5 @@ frontend/node_modules/.cache/default-development/3.pack_
 frontend/node_modules/.cache/default-development/18.pack
 frontend/node_modules/.cache/default-development/17.pack
 frontend/node_modules/.cache/default-development/1.pack_
+tmp/cycle19/mongo/journal/WiredTigerLog.0000000001
+tmp/cycle19/mongo/journal/WiredTigerPreplog.0000000001

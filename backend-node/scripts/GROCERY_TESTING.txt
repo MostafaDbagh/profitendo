@@ -1,4 +1,4 @@
-Grocery full-system mock test (12 November 2026)
+Grocery full-system mock test (19 December 2026)
 
 Use Node >=22.12.0 and the dedicated PostgreSQL database ending in _test.
 .env.mock is local and contains connection settings; never commit its secrets.
@@ -11,19 +11,19 @@ From backend-node/:
 node --env-file=.env.mock --import tsx scripts/grocery-admin-login.ts
 node --env-file=.env.mock --import tsx --input-type=module -e 'process.env.TEST_DATABASE_URL=process.env.DATABASE_URL;await import("./scripts/grocery-human-browser.ts")'
 
-The grocery script starts its own API on port 4301 and proxies browser API calls
-there. Only bootstrap identity/plan fixtures bypass the UI. Locations, supplier,
+The grocery and full-journey scripts each start an API on an OS-assigned local
+port and proxy browser requests there. The grocery script seeds the owner and
+plan before entering the UI. Locations, supplier,
 products, receipt, transfer, sale, return, damage, count, payments and cash closing
 all use browser controls. It asserts every final stock balance and report metric.
-Records are removed in finally; immutable-ledger cleanup is restricted to the
-_test database, runs transactionally, and restores triggers before committing.
+Both scripts clean up their own test business in finally using resetOperationalData
+on the dedicated _test database.
 
 Additional browser suites, sequentially (their API defaults to port 4300):
 node --env-file=.env.mock scripts/full-system-browser-runner.mjs operations transfers sales completion locations catalogue import admin-services cancellation
 
 The runner adapts old default local ports to the isolated 3300/4300 test setup,
-uses 390px/1440px for repeated layout loops, and paces page reloads to avoid
-benchmarking the report rate limiter instead of exercising user workflows.
+preserving each standalone suite’s selectors, navigation and viewport coverage.
 Do not run two runner processes for the same suite at once.
 
 Roles and invitation/billing scripts expect the existing staging frontend on

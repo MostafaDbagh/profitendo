@@ -1,3 +1,4 @@
+import {openSection,selectLocation,chooseSupplier} from './workflow-browser-helpers.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -31,54 +32,53 @@ async function actor(role:'OWNER'|'WAREHOUSE_STAFF',businessId:string,locationId
  await page.route('http://127.0.0.1:8001/**',r=>r.fulfill({status:401,contentType:'application/json',body:'{"detail":"Not authenticated"}'}));
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return page;
 }
-async function section(page:Page,name:string){await page.goto(`${settings.appOrigin}/business-v2`);await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();}
-async function choose(page:Page,label:string,name:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
+async function section(page:Page,name:string){await page.goto(`${settings.appOrigin}/business-v2`);await openSection(page,name);}
 async function action(page:Page,label:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 try{
  const business=await db.business.create({data:{name:'Receiving Browser Market'}});bids.push(business.id);
- planId=(await db.billingPlan.create({data:{code:`browser-ops-${randomUUID()}`,name:'Operations browser',nameAr:'اختبار',trialDays:14,maxMembers:10,maxWarehouses:10,maxShops:10}})).id;
+ planId=(await db.billingPlan.create({data:{code:`browser-ops-${randomUUID()}`,name:'Operations browser',nameAr:'اختبار',priceMinor:999,tier:'PRO',archivedAt:new Date(),trialDays:14,maxMembers:10,maxWarehouses:10,maxShops:10}})).id;
  await db.businessSubscription.create({data:{businessId:business.id,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const location=await db.location.create({data:{businessId:business.id,code:'WH-01',name:'Main warehouse',kind:'WAREHOUSE'}});
  const product=await db.product.create({data:{businessId:business.id,sku:'MILK-001',name:'Fresh milk 1 litre',unit:'LITRE',purchasePrice:'1.2345',sellingPrice:'2.5000',minimumStock:'10'}});
  await db.productBarcode.create({data:{businessId:business.id,productId:product.id,value:'001234567890'}});
  const page=await actor('OWNER',business.id,location.id),staff=await actor('WAREHOUSE_STAFF',business.id,location.id);
  await section(page,'Suppliers');await page.getByRole('table').waitFor();await shot(page,'new-en-suppliers-empty');
- await page.getByRole('button',{name:'Add supplier',exact:true}).click();await page.getByLabel('Supplier code',{exact:true}).fill('SUP-001');await page.getByPlaceholder('e.g. Gulf Food Supplies').fill('Gulf Food Supplies');await page.getByLabel('Phone',{exact:true}).fill('+971 50 123 4567');await page.getByRole('dialog').getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('cell',{name:'Gulf Food Supplies',exact:true}).waitFor();
- await section(page,'Purchases');await page.getByRole('button',{name:'New receiving',exact:true}).click();
- await choose(page,'Choose location','Main warehouse');await choose(page,'Choose supplier','Gulf Food Supplies');
- const scan=page.getByLabel('Barcode or SKU',{exact:true});
- await scan.fill('UNKNOWN');await scan.press('Enter');await page.getByRole('alert').waitFor();
- await scan.fill('001234567890');await scan.press('Enter');await page.getByLabel('Quantity',{exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.id==='line-quantity-0');await page.getByLabel('Quantity',{exact:true}).fill('5');
- await page.getByRole('combobox',{name:'Scanning mode',exact:true}).click();await page.getByRole('option',{name:'Add one per scan',exact:true}).click();
- for(let n=0;n<2;n++){await scan.fill('001234567890');await scan.press('Enter');}
- await page.waitForFunction(()=> (document.getElementById('line-quantity-0') as HTMLInputElement)?.value==='7.0000');
- assert(await scan.evaluate(el=>el===document.activeElement));
+ await page.getByRole('button',{name:'Add supplier',exact:true}).click();await page.getByPlaceholder('e.g. Gulf Food Supplies').fill('Gulf Food Supplies');await page.getByLabel('Phone',{exact:true}).fill('+971 50 123 4567');await page.getByRole('dialog').getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('rowheader',{name:'Gulf Food Supplies',exact:true}).waitFor();
+ await section(page,'Purchases');await page.getByRole('button',{name:'Receive stock',exact:true}).click();
+ await selectLocation(page,'Main warehouse');await chooseSupplier(page,'Gulf Food Supplies');
+ const scan=page.locator('#receipt-scan');
+ await scan.fill('UNKNOWN');await scan.press('Enter');await page.getByText('No matching products').waitFor();
+ await scan.fill('001234567890');await scan.press('Enter');await page.locator('#line-quantity-0').waitFor();await page.waitForFunction(()=>document.activeElement?.id==='line-quantity-0');await page.locator('#line-quantity-0').fill('5');
+ await scan.fill('001234567890');await scan.press('Enter');
+ await page.waitForFunction(()=>document.activeElement?.id==='line-quantity-0');
+ assert.equal(await page.locator('#line-quantity-0').inputValue(),'5');
+ await page.locator('#line-quantity-0').fill('7');
  await shot(page,'new-en-receipt-editor');
- await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Review receipt',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();
  assert.equal(await db.stockMovement.count({where:{businessId:business.id}}),0);
- await action(page,'Send for confirmation');await page.getByRole('heading',{name:'Receiving · Awaiting confirmation',exact:true}).waitFor();
- await section(staff,'Purchases');await staff.getByRole('button',{name:'Open invoice',exact:true}).click();await staff.getByRole('table').waitFor();assert.equal(await staff.getByRole('button',{name:'Confirm receiving',exact:true}).count(),0);assert(!(await staff.content()).includes('1.2345'));assert.equal(await staff.getByRole('columnheader',{name:'Cost per base unit',exact:true}).count(),0);
- await action(page,'Confirm receiving');await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
+
+ await section(staff,'Purchases');await staff.getByRole('button',{name:'Open invoice',exact:true}).click();await staff.getByRole('table').waitFor();assert.equal(await staff.getByRole('button',{name:'Confirm & add stock',exact:true}).count(),0);assert(!(await staff.content()).includes('1.2345'));assert.equal(await staff.getByRole('columnheader',{name:'Cost per base unit',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
  assert.equal(await db.stockMovement.count({where:{businessId:business.id}}),1);
  assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id}})).onHand.toFixed(4),'7.0000');
  await shot(page,'new-en-completed-receipt');
  // Purchase order -> partial receipt, through real UI.
- await section(page,'Purchases');await page.getByRole('button',{name:'New purchase order',exact:true}).click();await choose(page,'Choose location','Main warehouse');await choose(page,'Choose supplier','Gulf Food Supplies');
- await scan.fill('001234567890');await scan.press('Enter');await page.getByLabel('Quantity',{exact:true}).fill('10');await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Purchase orders · Draft',exact:true}).waitFor();
- await action(page,'Open purchase order');await page.getByRole('button',{name:'Receive remaining items',exact:true}).click();await page.getByLabel('Quantity',{exact:true}).fill('4');await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();await action(page,'Send for confirmation');await action(page,'Confirm receiving');await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
+ await section(page,'Purchases');await page.getByRole('button',{name:'Order from supplier',exact:true}).click();await chooseSupplier(page,'Gulf Food Supplies');
+ await page.getByPlaceholder('Scan a barcode or enter a name or SKU').fill('Fresh milk 1 litre');await page.locator('#planned-quantity-0').fill('10');await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Purchase orders · Draft',exact:true}).waitFor();
+ await action(page,'Open purchase order');await page.getByRole('button',{name:'Receive remaining items',exact:true}).click();await page.locator('input[aria-describedby^=planned-product]').fill('Fresh milk');await page.getByRole('button',{name:/Fresh milk 1 litre/}).click();await page.locator('#line-quantity-0').fill('4');await page.getByRole('button',{name:'Review receipt',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();await page.getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
  assert.equal((await db.purchaseDocument.findFirstOrThrow({where:{businessId:business.id,kind:'ORDER'}})).status,'PARTIAL');
  for(const lang of ['en','ar'])for(const width of (process.env.BROWSER_QUICK==='1'?[320,390,1440]:[320,390,768,1024,1440])){
   await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);
-  await section(page,lang==='ar'?'المخزون':'Inventory');await choose(page,lang==='ar'?'اختيار الموقع':'Choose location','Main warehouse');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-stock`);
-  await page.getByLabel(lang==='ar'?'المخزون':'Inventory',{exact:true}).selectOption('movements');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-movements`);
+  await section(page,lang==='ar'?'المخزون':'Inventory');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-stock`);
+  await page.locator('#stock-view').selectOption('movements');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-movements`);
   await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-documents`);
   await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).first().click();await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-receipt`);
   await section(page,lang==='ar'?'الموردون':'Suppliers');await page.getByRole('button',{name:lang==='ar'?'تعديل المورد':'Edit supplier',exact:true}).click();await page.getByRole('dialog').waitFor();await shot(page,`new-${lang}-${width}-supplier-form`);await page.keyboard.press('Escape');
-  await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('button',{name:lang==='ar'?'استلام جديد':'New receiving',exact:true}).click();
-  await choose(page,lang==='ar'?'اختيار الموقع':'Choose location','Main warehouse');await choose(page,lang==='ar'?'اختيار المورد':'Choose supplier','Gulf Food Supplies');
-  const localScan=page.getByLabel(lang==='ar'?'الباركود أو رمز الصنف':'Barcode or SKU',{exact:true});await localScan.fill('001234567890');await localScan.press('Enter');await page.getByLabel(lang==='ar'?'الكمية':'Quantity',{exact:true}).waitFor();await shot(page,`new-${lang}-${width}-editor`);
+  await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('button',{name:lang==='ar'?'استلام مخزون':'Receive stock',exact:true}).click();
+  await selectLocation(page,'Main warehouse');await chooseSupplier(page,'Gulf Food Supplies');
+  const localScan=page.locator('#receipt-scan');await localScan.fill('001234567890');await localScan.press('Enter');await page.locator('#line-quantity-0').waitFor();await shot(page,`new-${lang}-${width}-editor`);
  }
- assert.equal(errors.length,0,errors.join('; '));console.log(`PASS: supplier create, both scanner modes, staff cost privacy, draft/pending no stock, confirmed receipt, partial PO, AR/EN widths ${process.env.BROWSER_QUICK==='1'?'320/390/1440':'320/390/768/1024/1440'}.`);
+ assert.equal(errors.length,0,errors.join('; '));console.log(`PASS: supplier create, repeated scan preserves quantity, staff cost privacy, draft no stock, confirmed receipt, partial PO, AR/EN widths ${process.env.BROWSER_QUICK==='1'?'320/390/1440':'320/390/768/1024/1440'}.`);
 }finally{
  await browser.close();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
  await db.$transaction(async tx=>{await tx.$executeRawUnsafe('ALTER TABLE stock_movements DISABLE TRIGGER stock_history_immutable');await tx.stockMovement.deleteMany({where:{businessId:{in:bids}}});await tx.$executeRawUnsafe('ALTER TABLE stock_movements ENABLE TRIGGER stock_history_immutable');});

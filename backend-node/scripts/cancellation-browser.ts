@@ -54,7 +54,7 @@ try{
   await page.getByRole('button',{name:'Cancel subscription',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm cancellation',exact:true}).click();
   await page.getByText('Cancellation requested',{exact:true}).waitFor();assert.equal(cancels,0);await shot(page,'new-en-pending');
   assert.equal((await processCancellationBatch(auth,provider)).confirmed,1);
-  await page.getByRole('button',{name:'Refresh status',exact:true}).click();await page.getByText('Cancellation confirmed',{exact:true}).waitFor();assert.equal(cancels,1);await shot(page,'new-en-confirmed');
+  await page.locator('section').filter({has:page.getByRole('heading',{name:'Manage renewal'})}).last().getByRole('button',{name:'Refresh status',exact:true}).click();await page.getByText('Cancellation confirmed',{exact:true}).waitFor();assert.equal(cancels,1);await shot(page,'new-en-confirmed');
   const pattern='http://localhost:4000/api/billing/businesses/*/cancellation';await page.route(pattern,r=>r.fulfill({status:503,contentType:'application/json',body:'{"error":{"code":"failed"}}'}));
   await page.reload();await page.getByRole('alert').waitFor();await page.unroute(pattern);await page.getByRole('button',{name:'Try again',exact:true}).click();await page.getByText('Cancellation confirmed',{exact:true}).waitFor();
   assert.equal(errors.length,0,errors.join('; '));

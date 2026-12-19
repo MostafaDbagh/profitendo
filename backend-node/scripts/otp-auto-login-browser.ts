@@ -1,3 +1,4 @@
+import { completeOwnerSetup } from './account-onboarding.js';
 import {chooseDisplayLanguage} from './display-language.js';
 import {chromium} from 'playwright';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -28,8 +29,8 @@ try{
  }
  await page.locator('#v2-name').fill('Onboarding Owner');await page.locator('#v2-businessName').fill('Policy UI Shop');await page.locator('#v2-email').fill(email);await page.locator('#v2-register-phone').fill('+971501234567');await page.locator('#v2-password').fill(password);await page.locator('#v2-confirmPassword').fill(password);await page.locator('[data-testid="auth-v2-form"] button[type="submit"]').click();
  await page.locator('#v2-code').waitFor(); const registered=await db.authUser.findUniqueOrThrow({where:{email}});ids.push(registered.id);bids.push((await db.membership.findFirstOrThrow({where:{userId:registered.id}})).businessId);
-await page.screenshot({path:`${artifacts}/otp.png`,fullPage:true});await page.locator('#v2-code').fill('123456');await page.locator('[data-testid="auth-v2-form"] button[type="submit"]').click();
- await page.getByTestId('business-dashboard').waitFor({timeout:20000});assert.equal(loginRequests,0);
+await page.screenshot({path:`${artifacts}/otp.png`,fullPage:true});await page.locator('#v2-code').fill('123456');
+ await completeOwnerSetup(page);assert.equal(loginRequests,0);
  const user=await db.authUser.findUniqueOrThrow({where:{email}});
  assert(user.emailVerifiedAt);assert.equal(user.phoneVerifiedAt,null);assert.equal(user.welcomeQueuedAt,null);assert.equal(await db.verificationChallenge.count({where:{userId:user.id}}),0);assert.equal(await db.authToken.count({where:{userId:user.id,usedAt:null}}),0);
  await page.screenshot({path:`${artifacts}/registered-dashboard.png`,fullPage:true});

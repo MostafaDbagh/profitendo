@@ -52,7 +52,10 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
 export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:string;sourceId:string;reference:string;actorId:string;notes:string},
  lines:{productId:string;sourceLineId:string;quantity:string;unitCost:string}[]){
  const {businessId,locationId}=doc,type='PURCHASE_RECEIPT';
- await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
+ const [business]=await tx.$queryRaw<{fifo:boolean;currency:string}[]>`
+  SELECT fifo_started_at IS NOT NULL AS fifo, base_currency AS currency
+  FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
+ if(!business)throw new ApiError(404,'NOT_FOUND','Business not found');
  const prior=await tx.stockMovement.findMany({where:{businessId,type,sourceLineId:{in:lines.map(l=>l.sourceLineId)}},
   select:{sourceLineId:true,sourceId:true,locationId:true,productId:true,quantity:true,costAmount:true}});
  const posted=new Map(prior.map(m=>[m.sourceLineId,m]));
@@ -69,28 +72,30 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  },0n);
  if(!pending.length)return priorValue;
  const balances=pending.map(l=>({id:randomUUID(),product:l.productId,qty:l.quantity}));
- const updated=await tx.$executeRaw`
+ // Price the exact quantities returned by the write. This avoids reading
+ // stock balances again and a second relation query for catalogue prices.
+ const updated=await tx.$queryRaw<{product:string;quantity:string;price:string}[]>`
+  WITH received AS (
   INSERT INTO stock_balances (id,business_id,location_id,product_id,on_hand)
   SELECT r.id,${businessId}::uuid,${locationId}::uuid,r.product,r.qty
   FROM jsonb_to_recordset(${JSON.stringify(balances)}::jsonb) AS r(id uuid,product uuid,qty numeric)
   ORDER BY r.product
   ON CONFLICT (business_id,location_id,product_id) DO UPDATE
   SET on_hand=stock_balances.on_hand+EXCLUDED.on_hand,updated_at=now()
-  WHERE stock_balances.on_hand+EXCLUDED.on_hand<=99999999999999.9999`;
- if(updated!==balances.length)throw new ApiError(422,'QUANTITY_OVERFLOW','Quantity exceeds supported limit');
- const business=await tx.business.findUniqueOrThrow({where:{id:businessId},select:{fifoStartedAt:true,baseCurrency:true}});
+  WHERE stock_balances.on_hand+EXCLUDED.on_hand<=99999999999999.9999
+  RETURNING business_id,product_id,on_hand
+  )
+  SELECT r.product_id AS product, r.on_hand::text AS quantity, p.purchase_price::text AS price
+  FROM received r JOIN products p ON p.business_id=r.business_id AND p.id=r.product_id`;
+ if(updated.length!==balances.length)throw new ApiError(422,'QUANTITY_OVERFLOW','Quantity exceeds supported limit');
  const acquiredAt=new Date().toISOString(),layers:ReturnType<typeof fifoLayerData>[]=[];
- const digits=currencyDigits(business.baseCurrency);
- const valued=business.fifoStartedAt?[]:await tx.stockBalance.findMany({
-  where:{businessId,locationId,productId:{in:pending.map(l=>l.productId)}},
-  select:{productId:true,onHand:true,product:{select:{purchasePrice:true}}},
- });
- const byProduct=new Map(valued.map(b=>[b.productId,b]));
+ const digits=currencyDigits(business.currency);
+ const byProduct=new Map(updated.map(b=>[b.product,b]));
  const moves=pending.map(({sourceLineId,productId,quantity,unitCost})=>{
   const movement={...doc,type,sourceLineId,productId,quantity};
-  if(!business.fifoStartedAt){
-   const b=byProduct.get(productId)!,after=scaled(b.onHand.toFixed(4));
-   return {...movement,costAmount:checked(catalogueChange(after-scaled(quantity),after,scaled(b.product.purchasePrice.toFixed(4)),digits))};
+  if(!business.fifo){
+   const b=byProduct.get(productId)!,after=scaled(b.quantity);
+   return {...movement,costAmount:checked(catalogueChange(after-scaled(quantity),after,scaled(b.price),digits))};
   }
   const slice={quantity,unitCost,originId:sourceLineId,acquiredAt};
   const layer=fifoLayerData({businessId,locationId,productId},slice,digits);

@@ -10,6 +10,7 @@ import DocumentEditor from './DocumentEditor';
 import PlannedOrderEditor from './PlannedOrderEditor';
 import DocumentDetail from './DocumentDetail';
 import { formatPurchaseAmount } from './Totals';
+import { formatBusinessDate } from '../../lib/locale';
 
 export default function Purchases({context, api, c, lang, initialSupplier, initialAction, onSection}) {
   const [page, setPage] = useState(1);
@@ -67,7 +68,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
             {data.items.map(doc => <tr key={doc.id}>
               <td className="px-5 py-3">{doc.supplierName || '—'}</td>
               <td className="px-5 py-3">{doc.locationName || '—'}</td>
-              <td className="px-5 py-3"><bdi dir="ltr">{doc.documentDate}</bdi></td>
+              <td className="px-5 py-3"><time dir="ltr" dateTime={doc.documentDate}>{formatBusinessDate(doc.documentDate, context.business.dateFormat)}</time></td>
               {showValues && <td className="px-5 py-3 text-end tabular-nums">
                 {doc.totalValue != null ? <bdi dir="ltr" className="font-semibold">
                   {formatPurchaseAmount(doc.invoiceTotal??doc.totalValue,doc.currency)} {doc.currency}

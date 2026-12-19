@@ -1,3 +1,4 @@
+import { completeOwnerSetup } from './account-onboarding.js';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -49,6 +50,7 @@ try {
   await page.locator('#v2-name').fill('Browser Test Owner');
   await page.locator('#v2-businessName').fill('Browser Test Shop');
   await page.locator('#v2-email').fill(email); await page.locator('#v2-password').fill(pass);
+  await page.locator('#v2-register-phone').fill('+971501234567');
   await page.locator('#v2-confirmPassword').fill(pass);
   await page.getByRole('button', { name: 'Create business account', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'If eligible' }).waitFor();
@@ -59,7 +61,7 @@ try {
   if (page.url().includes(token)) throw new Error('Link token remains in URL');
   await page.locator('#v2-email').fill(email); await page.locator('#v2-password').fill(pass);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByTestId('business-dashboard').waitFor();
+  await completeOwnerSetup(page);
   await page.getByRole('navigation').getByRole('button',{name:'Account security',exact:true}).click();
   const mfa = page.getByTestId('mfa-settings');
   await mfa.getByRole('button',{name:'Enable MFA',exact:true}).click();
@@ -69,7 +71,6 @@ try {
   const secret = await page.locator('#mfa-secret').inputValue();
   await page.screenshot({ path: `${artifacts}/new-en-1440-mfa.png`, fullPage: true, animations: 'disabled', mask: [page.locator('#mfa-secret'),mfa.getByRole('img')] });
   await page.locator('#mfa-code').fill(totp(secret, email).generate());
-  await mfa.getByRole('button',{name:'Confirm',exact:true}).click();
   await mfa.getByRole('button',{name:'I saved my recovery codes',exact:true}).waitFor();
   const recovery = await mfa.locator('li').first().innerText();
   await mfa.getByRole('button',{name:'I saved my recovery codes',exact:true}).click();
@@ -86,7 +87,7 @@ try {
   await page.getByTestId('business-dashboard').waitFor();
   await page.getByRole('navigation').getByRole('button',{name:'Account security',exact:true}).click();
   await page.getByTestId('account-security').waitFor();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByTestId('account-security').getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('button', { name: 'Forgot your password?', exact: true }).click();
   await page.locator('#v2-email').fill(email);
   await page.getByRole('button', { name: 'Send reset link', exact: true }).click();

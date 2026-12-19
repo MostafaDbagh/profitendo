@@ -26,14 +26,14 @@ try{
  if(process.env.BASELINE){await page.screenshot({path:`${dir}/before.png`,fullPage:true});}
  else{
  for(const lang of ['en','ar'])for(const width of [320,390,768,1440]){
- await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);await page.setViewportSize({width,height:1000});await page.goto(settings.appOrigin+'/business-v2');await page.getByTestId('subscription-notice').waitFor();await page.getByTestId('business-dashboard').waitFor();await page.getByRole('heading',{name:lang==='ar'?'ملخص هذا الشهر':'This month’s overview'}).waitFor();await page.evaluate(()=>document.fonts.ready);
+ await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);await page.setViewportSize({width,height:1000});await page.goto(settings.appOrigin+'/business-v2');await page.getByTestId('subscription-notice').waitFor();await page.getByTestId('business-dashboard').waitFor();await page.getByTestId('business-dashboard').getByRole('heading').first().waitFor();await page.evaluate(()=>document.fonts.ready);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:`${dir}/${lang}-${width}.png`,fullPage:true});
- await page.getByTestId('subscription-notice').getByRole('button').click();await page.getByRole('heading',{name:lang==='ar'?'اشتراك النشاط التجاري':'Business subscription',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Start free trial',exact:true}).count(),0);
+ await page.getByTestId('subscription-notice').getByRole('button').click();await page.getByRole('heading',{name:lang==='ar'?'اشتراك النشاط التجاري':'Business subscription',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:lang==='ar'?'بدء التجربة المجانية':'Start free trial',exact:true}).count(),0);
  }
  await db.businessSubscription.update({where:{businessId:bid},data:{trialEndsAt:new Date(Date.now()+5000)}});await page.goto(settings.appOrigin+'/business-v2');await page.getByTestId('business-dashboard').waitFor();await page.getByTestId('subscription-notice').waitFor({state:'hidden'});await page.getByTestId('subscription-notice').waitFor({timeout:15000});
  // Model a server-confirmed payment here; provider verification is covered by paypal.test.ts.
  await db.paidApproval.create({data:{businessId:bid,planId:pid,requestedBy:id,status:'APPROVED'}});
- await db.billingCheckout.create({data:{businessId:bid,planId:pid,scope:randomBytes(32).toString('hex'),providerPlanId:'P-TEST',providerStatus:'ACTIVE',paidFrom:new Date(),paidUntil:new Date(Date.now()+30*86400000)}});
+ await db.billingCheckout.create({data:{businessId:bid,planId:pid,scope:randomBytes(32).toString('hex'),providerPlanId:'P-TEST',providerStatus:'ACTIVE',paidTransaction:'TEST-RECEIPT',activatedTransaction:'TEST-RECEIPT',paidFrom:new Date(),paidUntil:new Date(Date.now()+30*86400000)}});
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await page.getByTestId('subscription-notice').waitFor({state:'hidden'});await page.getByTestId('business-dashboard').waitFor();
 
  }

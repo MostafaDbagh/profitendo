@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { requireBusiness } from '../businesses/access.js';
-import { requireLocation } from '../locations/access.js';
+import { requireAssignedLocation, requireLocation } from '../locations/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { convertPack } from '../catalogue/packs.js';
@@ -46,7 +46,7 @@ export class PurchasingService{
    const doc=await tx.purchaseDocument.findFirst({where:{businessId,id},include:details});
    if(!doc)throw new ApiError(404,'NOT_FOUND','Document not found');
    if(!doc.locationId)checkPlanAccess(businessAccess,doc);
-   const access=doc.locationId?await requireLocation(this.auth,tx,ctx,businessId,doc.locationId,'purchasing.view',false):businessAccess;
+   const access=doc.locationId?await requireAssignedLocation(tx,businessAccess,doc.locationId,false):businessAccess;
    return present(doc,access.permissions['catalogue.cost']);
   });
  }
@@ -54,7 +54,7 @@ export class PurchasingService{
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,businessId,'purchasing.view');
    if(!access.permissions['locations.view'])throw new ApiError(403,'FORBIDDEN','Location access required');
-   if(query.locationId)await requireLocation(this.auth,tx,ctx,businessId,query.locationId,'purchasing.view',false);
+   if(query.locationId)await requireAssignedLocation(tx,access,query.locationId,false);
    const where:Prisma.PurchaseDocumentWhereInput={businessId,...(query.kind==='ALL'?{}:{kind:query.kind}),...(query.locationId?{locationId:query.locationId}:{}),...(query.supplierId?{supplierId:query.supplierId}:{}),...(query.status?{status:query.status}:{}),...(access.permissions['locations.all']?{}:{OR:[{location:{assignments:{some:{businessId,membershipId:access.membership.id}}}},{locationId:null,actorId:access.user.id}]} )};
    const rows=await tx.purchaseDocument.findMany({where,skip:(query.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
    const items=rows.map(({requestHash,clientKey,...row})=>({...row,reference:purchaseReference(row),shortReference:undefined,documentDate:row.documentDate.toISOString().slice(0,10)}));
@@ -242,8 +242,8 @@ export class PurchasingService{
   });
  }
  async transition(ctx:AuthContext,businessId:string,id:string,input:{revision:number;action:'submit'|'reopen'|'confirm'|'receive'|'cancel'}){
-  return this.auth.transaction(async tx=>{
-   await requireBusiness(this.auth,tx,ctx,businessId,'purchasing.view');
+  const changeStatus=async(tx:Tx)=>{
+   const access=await requireBusiness(this.auth,tx,ctx,businessId,'purchasing.view');
    await tx.$queryRaw`SELECT id FROM purchase_documents WHERE business_id=${businessId}::uuid AND id=${id}::uuid FOR UPDATE`;
    const doc=await tx.purchaseDocument.findFirst({where:{id,businessId},include:details});
    if(!doc)throw new ApiError(404,'NOT_FOUND','Document not found');
@@ -251,8 +251,8 @@ export class PurchasingService{
    const supplierId=doc.supplierId;
    if(input.action==='receive'&&doc.kind!=='RECEIPT')throw stateError();
    const actionPermission=doc.kind==='ORDER'?'purchasing.manage':['confirm','receive'].includes(input.action)?'receiving.confirm':'receiving.create';
-   const locationAccess=locationId?await requireLocation(this.auth,tx,ctx,businessId,locationId,actionPermission,false):null;
-   const access=locationAccess??await requireBusiness(this.auth,tx,ctx,businessId,actionPermission);
+   if(!access.permissions[actionPermission])throw new ApiError(403,'FORBIDDEN','You do not have permission for this action');
+   const locationAccess=locationId?await requireAssignedLocation(tx,access,locationId,false):null;
    if(!locationId)checkPlanAccess(access,doc);
    // Direct receiving combines preparation and approval; neither permission is optional.
    if(input.action==='receive'&&!access.permissions['receiving.create'])throw new ApiError(403,'FORBIDDEN','Receiving preparation permission required');
@@ -302,7 +302,7 @@ export class PurchasingService{
     await post(tx,{businessId,locationId:doc.locationId!,source:'RECEIPT',sourceId:id,reference:purchaseReference(doc),
       currency:doc.currency,actorId:ctx.user.id,postedAt:completedAt},{inventory,variance:amount-inventory,supplier:-amount});
    }
-   await tx.purchaseDocument.update({where:{id},data:{status,revision:{increment:1},...(status==='COMPLETED'?{completedAt,completedBy:ctx.user.id,completedName:ctx.user.name}:{})}});
+   const updated=await tx.purchaseDocument.update({where:{id},data:{status,revision:{increment:1},...(status==='COMPLETED'?{completedAt,completedBy:ctx.user.id,completedName:ctx.user.name}:{})}});
    if(status==='COMPLETED'&&doc.paymentTerms==='CASH'&&amount>0n){
     await new FinanceService(this.auth).createInTransaction(tx,ctx,businessId,{
      clientKey:randomUUID(),kind:'SUPPLIER_PAYMENT',method:'CASH',sourceId:id,
@@ -311,7 +311,11 @@ export class PurchasingService{
     });
    }
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.status_changed',targetId:id,changes:{from:doc.status,to:status}}});
-   return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
-  });
+   // Only the header changes here. Partial receipts update the parent order's lines.
+   return present({...updated,lines:doc.lines,plannedItems:doc.plannedItems},access.permissions['catalogue.cost']);
+  };
+  return input.action==='receive'||input.action==='confirm'
+   ?this.auth.postingTransaction(businessId,changeStatus)
+   :this.auth.transaction(changeStatus);
  }
 }

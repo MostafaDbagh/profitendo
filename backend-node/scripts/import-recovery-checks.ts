@@ -27,7 +27,9 @@ export async function checkImportRecovery(page:Page,db:ReturnType<typeof createD
  await page.route('**/product-imports/preview',r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'TRANSACTION_BUSY'}})}),{times:1});
  await previewButton.click();await page.getByRole('alert').waitFor();assert(await previewButton.isEnabled());assert.equal(await count(),before);
  const draftId=await preview();await shot(page,`${tag}-recovery-before-discard`);
- await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});assert(await importButton.evaluate(el=>el===document.activeElement));
+ await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});
+ // Radix restores focus on unmount after the dialog stops being visible.
+ await importButton.and(page.locator(':focus')).waitFor();
  await importButton.click();await confirmButton.waitFor();assert.equal((await db.productImport.findUniqueOrThrow({where:{id:draftId}})).status,'PREVIEW');
  // Cancel preserves both the browser draft and the server-side preview.
  page.once('dialog',dialog=>dialog.dismiss());await page.getByRole('button',{name:'Discard draft',exact:true}).click();await confirmButton.waitFor();

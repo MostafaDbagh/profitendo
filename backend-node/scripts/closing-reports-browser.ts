@@ -1,7 +1,7 @@
 import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { pino } from 'pino';
 import { createDatabase } from '../src/database.js';
@@ -35,20 +35,18 @@ async function actor(role:'OWNER'|'WAREHOUSE_STAFF',businessId:string,locationId
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return page;
 }
 async function section(page:Page,name:string){if(!page.url().includes('/business')||await page.evaluate(()=>document.documentElement.lang!==localStorage.getItem('profitlens_lang')))await page.goto(`${settings.appOrigin}/business-v2`);await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();}
-async function choose(page:Page,label:string,name:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
-async function action(page:Page,label:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 
 const log=(message:string)=>console.log('PASS:',message);
 try{
  const business=await db.business.create({data:{name:'Daily reports market'}});bids.push(business.id);
- planId=(await db.billingPlan.create({data:{code:`reports-${randomUUID()}`,name:'Report browser',nameAr:'اختبار',trialDays:14,maxMembers:10,maxWarehouses:3,maxShops:3}})).id;
+ planId=(await db.billingPlan.create({data:{code:`reports-${randomUUID()}`,name:'Report browser',nameAr:'اختبار',priceMinor:999,tier:'PRO',archivedAt:new Date(),trialDays:14,maxMembers:10,maxWarehouses:3,maxShops:3}})).id;
  await db.businessSubscription.create({data:{businessId:business.id,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const shop=await db.location.create({data:{businessId:business.id,code:'SHOP',name:'Daily report shop',kind:'SHOP'}});
  const page=await actor('OWNER',business.id,'');primaryPage=page;
- const open=async()=>{await section(page,'Dashboard & reports');await page.getByRole('button',{name:'Closing reports',exact:true}).click();await page.locator('#closing-reports-enabled').waitFor();};
+ const open=async()=>{await section(page,'Dashboard & reports');await page.getByRole('button',{name:/^Closing reports/}).click();await page.locator('#closing-reports-enabled').waitFor();};
  await open();await page.getByText('Email delivery is not configured yet.',{exact:false}).waitFor();assert.equal(await page.locator('#closing-reports-enabled').getAttribute('aria-checked'),'false');
  await page.locator('#closing-reports-enabled').click();await page.getByRole('button',{name:'Save report settings',exact:true}).click();await page.getByRole('status').filter({hasText:'Report settings saved.'}).waitFor();
- await section(page,'Treasury');await page.getByRole('button',{name:'Daily cash closing',exact:true}).click();await choose(page,'Choose location',shop.name);await page.locator('#cash-opening').fill('100');await page.locator('#cash-counted').fill('100');await page.getByRole('button',{name:'Review & close day',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByText('Day closed',{exact:true}).waitFor();
+ await section(page,'Treasury');await page.getByRole('button',{name:'Daily cash closing',exact:true}).click();await page.locator('#cash-opening').fill('100');await page.locator('#cash-counted').fill('100');await page.getByRole('button',{name:'Review closing',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm closing',exact:true}).click();await page.getByText('Cash drawer closed',{exact:true}).waitFor();
  assert.equal(await db.reportDelivery.count({where:{businessId:business.id,automatic:true}}),1);assert.equal((await prepareReportBatch(db,settings)).prepared,1);
  await open();await page.getByRole('button',{name:'View report',exact:true}).click();await page.getByRole('dialog').getByRole('heading',{name:'Cash closing',exact:true}).waitFor();await shot(page,'01-auto-report');await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});
  await page.locator('#closing-reports-enabled').click();await page.getByRole('button',{name:'Save report settings',exact:true}).click();await page.getByRole('status').filter({hasText:'Report settings saved.'}).waitFor();
@@ -64,7 +62,10 @@ try{
  }
  await chooseDisplayLanguage(page,'en');await page.locator('#closing-report-language').selectOption('ar');
  await page.getByLabel('Gross profit',{exact:true}).uncheck();await page.getByRole('button',{name:'Save report settings',exact:true}).click();await page.getByRole('status').filter({hasText:'Report settings saved.'}).waitFor();await page.getByRole('button',{name:'Send report now',exact:true}).click();await page.getByRole('status').filter({hasText:'Report requested.'}).waitFor();await prepareReportBatch(db,settings);await page.getByRole('button',{name:'Refresh reports',exact:true}).click();await page.getByRole('button',{name:'View report',exact:true}).first().click();await page.getByRole('dialog').getByRole('heading',{name:'الإغلاق النقدي',exact:true}).waitFor();assert.equal(await page.getByRole('dialog').getByRole('heading',{name:'إجمالي الربح',exact:true}).count(),0);await shot(page,'ar-report-content');await page.keyboard.press('Escape');
- const staff=await actor('WAREHOUSE_STAFF',business.id,shop.id);await staff.goto(settings.appOrigin+'/business-v2');assert.equal(await staff.getByRole('button',{name:'Closing reports',exact:true}).count(),0);
+ const staff=await actor('WAREHOUSE_STAFF',business.id,shop.id);await staff.goto(settings.appOrigin+'/business-v2?tab=reports');
+ await staff.getByRole('navigation').waitFor();await staff.waitForLoadState('networkidle');
+ assert.equal(await staff.locator('#closing-reports-enabled').count(),0);
+ assert.equal(await staff.getByRole('button',{name:/^Closing reports/}).count(),0);
  assert.deepEqual(errors,[]);console.log('PASS: UI automatic close trigger, switches off/on, manual send while off, same email/app report, selected reports, Arabic content, five widths and staff restrictions');
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 

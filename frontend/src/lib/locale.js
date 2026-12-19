@@ -65,4 +65,11 @@ export function getRegionalPrefs() {
   return REGIONAL_PREFS;
 }
 
+// A document day is a calendar date, independent of the viewer's timezone.
+export function formatBusinessDate(day, format = "dmy") {
+  if (!day || format === "ymd") return day;
+  const [year, month, date] = day.split("-");
+  return format === "mdy" ? `${month}/${date}/${year}` : `${date}/${month}/${year}`;
+}
+
 export const NUMBER_LOCALES = { western: "en-US", european: "de-DE", arabic: "ar-EG" };

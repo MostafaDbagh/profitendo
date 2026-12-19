@@ -6,7 +6,7 @@ import { businessDay,lockCash } from '../finance/cash.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { requireLocation } from '../locations/access.js';
+import { requireAssignedLocation, requireLocation } from '../locations/access.js';
 import { requireBusiness } from '../businesses/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
@@ -56,9 +56,9 @@ async function entitled(tx:Tx,bid:string){if(!(await billingState(tx,bid)).activ
 export class SalesService{
  constructor(readonly auth:AuthService){}
  private async document(tx:Tx,ctx:AuthContext,bid:string,id:string,lock=false){
-  await requireBusiness(this.auth,tx,ctx,bid,'sales.view');
-  const found=await tx.sale.findFirst({where:{businessId:bid,id}});if(!found)fail('NOT_FOUND',404);
-  const access=await requireLocation(this.auth,tx,ctx,bid,found.locationId,'sales.view',false);
+  const business=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');
+  const found=await tx.sale.findFirst({where:{businessId:bid,id},select:{locationId:true}});if(!found)fail('NOT_FOUND',404);
+  const access=await requireAssignedLocation(tx,business,found.locationId,false);
   if(lock)await tx.$queryRaw`SELECT id FROM sales WHERE id=${id}::uuid AND business_id=${bid}::uuid FOR UPDATE`;
   return {doc:await tx.sale.findUniqueOrThrow({where:{id},include}),access};
  }
@@ -145,7 +145,9 @@ export class SalesService{
  async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{const {doc,access}=await this.document(tx,ctx,bid,id);return present(doc,access);});}
  async create(ctx:AuthContext,bid:string,input:SaleInput,retry=true):Promise<ReturnType<typeof present>>{
   try{return await this.auth.transaction(async tx=>{
-   await requireBusiness(this.auth,tx,ctx,bid,'sales.view');const access=await requireLocation(this.auth,tx,ctx,bid,input.locationId,'sales.create',false);
+   const business=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');
+   if(!business.permissions['sales.create'])fail('FORBIDDEN',403);
+   const access=await requireAssignedLocation(tx,business,input.locationId,false);
    if(input.customerId&&!access.permissions['customers.view'])fail('FORBIDDEN',403);
    const prior=await tx.sale.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}},include}),requestHash=hash(input);
    if(prior){if(prior.actorId!==ctx.user.id&&!access.permissions['sales.manage'])fail('FORBIDDEN',403);if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return present(prior,access);}
@@ -181,11 +183,11 @@ export class SalesService{
    return present(updated,access);
   });
  }
- async checkout(ctx:AuthContext,bid:string,id:string,input:Checkout){return this.auth.transaction(async tx=>{
+ async checkout(ctx:AuthContext,bid:string,id:string,input:Checkout){return this.auth.postingTransaction(bid,async tx=>{
   const {doc,access}=await this.document(tx,ctx,bid,id,true),requestHash=hash(input);
   if(!access.permissions['sales.create']||(doc.actorId!==ctx.user.id&&!access.permissions['sales.manage']))fail('FORBIDDEN',403);
   if(doc.status==='COMPLETED'){if(doc.checkoutKey!==input.clientKey||doc.checkoutHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return present(doc,access);}
-  this.edit(doc,access,input.revision);await requireLocation(this.auth,tx,ctx,bid,doc.locationId,'sales.create');await entitled(tx,bid);
+  this.edit(doc,access,input.revision);if(access.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
   if(await tx.sale.findUnique({where:{businessId_checkoutKey:{businessId:bid,checkoutKey:input.clientKey}}}))fail('IDEMPOTENCY_CONFLICT');
   if(doc.expiresAt<=new Date())fail('QUOTE_EXPIRED');if(exactMoney(input.expectedTotal,doc.currencyDigits)!==scaled(doc.total.toFixed(4)))fail('TOTAL_CHANGED');
   for(const line of doc.lines){

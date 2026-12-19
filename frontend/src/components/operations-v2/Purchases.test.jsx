@@ -14,7 +14,7 @@ jest.mock('../ui/dialog', () => ({}));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
 const rows = [
-  {id: 'r', kind: 'RECEIPT', reference: 'RCV-1', status: 'COMPLETED', supplierName: 'Shop A'},
+  {id: 'r', kind: 'RECEIPT', reference: 'RCV-1', status: 'COMPLETED', supplierName: 'Shop A', documentDate: '2026-11-23'},
   {id: 'o', kind: 'ORDER', reference: 'PO-1', status: 'DRAFT', supplierName: 'Shop B'},
 ];
 beforeEach(() => {
@@ -36,6 +36,7 @@ test.each(['ar','en'])('history opens invoices by ID without showing the interna
   renderPurchases({lang});
   const c = businessCopy[lang];
   expect(host.querySelector('summary').textContent).toBe(c.history);
+  expect(host.querySelector('time').textContent).toBe('23/11/2026');
   expect(host.querySelector('input, select')).toBeNull();
   expect(host.querySelector('button[aria-expanded]')).toBeNull();
   expect(host.textContent).not.toMatch(/CSV|RCV-1|PO-1/);

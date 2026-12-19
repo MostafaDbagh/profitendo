@@ -20,12 +20,21 @@ beforeEach(()=>{
  api=jest.fn(async(path,options={})=>{if(options.method){doc={...doc,revision:1,status:options.body.action==='submit'?'PENDING':'COMPLETED'};}return doc;});
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();});
-async function render(overrides={},lang='en'){
+async function render(overrides={},lang='en',dateFormat='dmy'){
  localStorage.setItem('profitlens_lang',lang);
- await act(async()=>root.render(<LanguageProvider><DocumentDetail id="receipt" api={api} context={{business:{id:'business',timezone:'UTC'},permissions:{...permissions,...overrides}}} c={key=>operationsCopy[lang][key]||key} lang={lang} close={()=>{}} edit={()=>{}} receive={()=>{}}/></LanguageProvider>));
+ await act(async()=>root.render(<LanguageProvider><DocumentDetail id="receipt" api={api} context={{business:{id:'business',timezone:'UTC',dateFormat},permissions:{...permissions,...overrides}}} c={key=>operationsCopy[lang][key]||key} lang={lang} close={()=>{}} edit={()=>{}} receive={()=>{}}/></LanguageProvider>));
 }
 const button=(label,within=host)=>[...within.querySelectorAll('button')].find(el=>el.textContent===label);
 const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
+test.each([['dmy','23/11/2026'],['mdy','11/23/2026'],['ymd','2026-11-23']])('formats the calendar day as %s while keeping its ISO value in CSV',async(format,expected)=>{
+ await render({},'ar',format);
+ const day=host.querySelector('time');
+ expect(day.textContent).toBe(expected);
+ expect(day.dateTime).toBe(doc.documentDate);
+ expect(day.dir).toBe('ltr');
+ button(operationsCopy.ar.exportDocumentCsv).click();
+ expect(downloadCsv.mock.calls[0][0].csv).toContain('"2026-11-23"');
+});
 test.each(['en','ar'])('exports the open receipt with its reference, escaped line data and authorized totals (%s)',async lang=>{
  doc={...doc,status:'COMPLETED',paymentTerms:'CREDIT',notes:'=note',lines:[{...doc.lines[0],name:'Milk, "fresh"',barcodes:['001234','005678']}]};
  await render({},lang);

@@ -1,15 +1,13 @@
 import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { pino } from 'pino';
 import { createDatabase } from '../src/database.js';
 import { createApp } from '../src/app.js';
 import { AuthService } from '../src/auth/service.js';
 import { readAuthSettings } from '../src/auth/settings.js';
-import {prepareReportBatch} from '../src/reports/delivery-worker.js';
-import {deliverMailBatch} from '../src/auth/mail.js';
 import { encrypt, passwordHash } from '../src/auth/crypto.js';
 const url=process.env.TEST_DATABASE_URL;
 if(!url||!new URL(url).pathname.endsWith('_test'))throw new Error('Dedicated TEST_DATABASE_URL required');
@@ -35,23 +33,21 @@ async function actor(role:'OWNER'|'WAREHOUSE_STAFF',businessId:string,locationId
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return page;
 }
 async function section(page:Page,name:string){if(!page.url().includes('/business')||await page.evaluate(()=>document.documentElement.lang!==localStorage.getItem('profitlens_lang')))await page.goto(`${settings.appOrigin}/business-v2`);await page.getByRole('navigation').getByRole('button',{name,exact:true}).click();}
-async function choose(page:Page,label:string,name:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
-async function action(page:Page,label:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 
 const log=(message:string)=>console.log('PASS:',message);
 try{
  const business=await db.business.create({data:{name:'Payment corrections market'}});bids.push(business.id);
- planId=(await db.billingPlan.create({data:{code:`reversals-${randomUUID()}`,name:'Reversal browser',nameAr:'اختبار',trialDays:14,maxMembers:10,maxWarehouses:3,maxShops:3}})).id;
+ planId=(await db.billingPlan.create({data:{code:`reversals-${randomUUID()}`,name:'Reversal browser',nameAr:'اختبار',priceMinor:999,tier:'PRO',archivedAt:new Date(),trialDays:14,maxMembers:10,maxWarehouses:3,maxShops:3}})).id;
  await db.businessSubscription.create({data:{businessId:business.id,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const shop=await db.location.create({data:{businessId:business.id,code:'SHOP',name:'Main shop',kind:'SHOP'}});
  const page=await actor('OWNER',business.id,'');primaryPage=page;
- await section(page,'Expenses');await page.getByRole('button',{name:'Record payment',exact:true}).click();await choose(page,'Choose location',shop.name);
+ await section(page,'Expenses');await page.getByRole('button',{name:'Record payment',exact:true}).click();
  await page.locator('#money-amount').fill('15');await page.locator('#money-reason').fill('Mistaken duplicate delivery expense');
- await page.getByRole('button',{name:'Review payment',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
- await page.getByRole('button',{name:'Reverse entry',exact:true}).waitFor();await shot(page,'before-reversal');
+ await page.getByRole('button',{name:'Review before saving',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Save payment record',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Correct this payment record',exact:true}).waitFor();await shot(page,'before-reversal');
  for(const lang of ['en','ar']){
   if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
-  const button=page.getByRole('button',{name:lang==='ar'?'عكس القيد':'Reverse entry',exact:true});await button.click();
+  const button=page.getByRole('button',{name:lang==='ar'?'تصحيح تسجيل هذه الدفعة':'Correct this payment record',exact:true});await button.click();
   const dialog=page.getByRole('dialog');await dialog.waitFor();
   assert.equal(await dialog.getByRole('button',{name:lang==='ar'?'تأكيد العكس':'Confirm reversal',exact:true}).isDisabled(),true);
   for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:1000});await shot(page,`${lang}-${width}-dialog`);}
@@ -59,16 +55,19 @@ try{
   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});await page.waitForFunction(el=>el===document.activeElement,await button.elementHandle());
   for(const width of [320,768,1440]){await page.setViewportSize({width,height:1000});await shot(page,`${lang}-${width}-history`);}
  }
- await chooseDisplayLanguage(page,'en');await page.getByRole('button',{name:'Reverse entry',exact:true}).click();
+ await chooseDisplayLanguage(page,'en');await page.getByRole('button',{name:'Correct this payment record',exact:true}).click();
  await page.locator('#reversal-reason').fill('Duplicate expense was entered by mistake');await page.getByRole('dialog').getByRole('checkbox').check();
  // Simulate response loss after commit. Retry must return the same correction.
  let dropped=false;await page.route('**/workflows/payments/*/reverse',async route=>{const u=new URL(route.request().url());const response=await route.fetch({url:`http://localhost:4305${u.pathname}`});if(!dropped){dropped=true;assert.equal(response.status(),201);await route.abort('failed');}else await route.fulfill({response});});
  await page.getByRole('dialog').getByRole('button',{name:'Confirm reversal',exact:true}).click();await page.getByRole('dialog').getByRole('alert').waitFor();await shot(page,'retry-after-lost-response');
- await page.getByRole('dialog').getByRole('button',{name:'Confirm reversal',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await page.getByRole('status').filter({hasText:'Entry reversed.'}).waitFor();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirm reversal',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await page.getByRole('status').filter({hasText:'Payment corrected. Record a replacement separately if needed.'}).waitFor();
  assert.equal(await db.moneyEntry.count({where:{businessId:business.id,reversalOfId:{not:null}}}),1);assert.equal(await db.authAudit.count({where:{businessId:business.id,action:'payment.reversed'}}),1);
- await page.getByText('Reversed',{exact:true}).waitFor();await page.getByText('Reversal',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Reverse entry',exact:true}).count(),0);await shot(page,'after-reversal');
- await page.getByRole('button',{name:'View entry',exact:true}).first().click();await page.getByText('Original entry',{exact:true}).waitFor();await shot(page,'linked-original');await page.keyboard.press('Escape');
- await section(page,'Treasury');await page.getByRole('button',{name:'Daily cash closing',exact:true}).click();await choose(page,'Choose location',shop.name);await page.getByText('15.0000 USD',{exact:false}).first().waitFor();await shot(page,'cash-correction');
+ await page.getByText('Reversed',{exact:true}).waitFor();await page.getByText('Payment correction',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Correct this payment record',exact:true}).count(),0);await shot(page,'after-reversal');
+ await page.getByRole('row').filter({hasText:'Payment correction'}).getByRole('button',{name:'View entry',exact:true}).click();await page.getByText('Original entry',{exact:true}).waitFor();await shot(page,'linked-original');await page.keyboard.press('Escape');
+ await section(page,'Treasury');await page.getByRole('button',{name:'Daily cash closing',exact:true}).click();await page.locator('#cash-opening').fill('100');
+ await page.getByText('How this amount is calculated').click();
+ await page.getByText('Cash expenses',{exact:true}).locator('..').getByText('$0.00',{exact:true}).waitFor();
+ await page.locator('main aside').getByText('$100.00',{exact:true}).first().waitFor();await shot(page,'cash-correction');
  assert.deepEqual(errors,[]);console.log('PASS: expense reversal, lost-response retry, linked history, audit, cash, AR/EN responsive dialog and keyboard focus');
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 

@@ -20,7 +20,7 @@ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
 try{
  const user=await db.authUser.create({data:{id,email:`loss-${id}@example.test`,name:'Report owner',emailVerifiedAt:new Date(),passwordHash:await passwordHash(randomUUID())}});
  await db.business.create({data:{id:bid,name:'Transfer loss report test'}});await db.membership.create({data:{userId:id,businessId:bid,role:'OWNER'}});
- await db.billingPlan.create({data:{id:planId,code:planId,name:'Test',nameAr:'اختبار',trialDays:14,maxMembers:5,maxWarehouses:3,maxShops:3}});await db.businessSubscription.create({data:{businessId:bid,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
+ await db.billingPlan.create({data:{id:planId,priceMinor:999,tier:'PRO',archivedAt:new Date(),code:planId,name:'Test',nameAr:'اختبار',trialDays:14,maxMembers:5,maxWarehouses:3,maxShops:3}});await db.businessSubscription.create({data:{businessId:bid,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const warehouse=await db.location.create({data:{businessId:bid,code:'WH',name:'Warehouse',kind:'WAREHOUSE'}}),shop=await db.location.create({data:{businessId:bid,code:'SH',name:'Shop',kind:'SHOP'}});
  const product=await db.product.create({data:{businessId:bid,sku:'LOSS',name:'Loss test',unit:'PIECE',purchasePrice:'2',sellingPrice:'5'}});
  const ctx=await auth.transaction(tx=>auth.makeSession(tx,user));await page.context().addCookies([{name:settings.cookieName,value:ctx.token,url:settings.appOrigin,httpOnly:true,sameSite:'Lax'}]);
@@ -29,13 +29,18 @@ try{
  const sent=await service.transition(ctx,bid,draft.id,{revision:0,action:'dispatch'});
  const result=await service.record(ctx,bid,draft.id,{clientKey:randomUUID(),revision:sent.revision,kind:'LOSS',reason:'Lost in test transit',confirm:true,lines:[{lineId:sent.lines[0]!.id,quantity:'1'}]});
  for(const state of ['known','historical']){
-  if(state==='historical')await db.$transaction(async tx=>{await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines DISABLE TRIGGER transfer_event_lines_immutable');await tx.transferEventLine.updateMany({where:{eventId:result.eventId},data:{unitCost:null}});await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines ENABLE TRIGGER transfer_event_lines_immutable');});
+  if(state==='historical')await db.$transaction(async tx=>{await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines DISABLE TRIGGER transfer_event_lines_immutable');await tx.transferEventLine.updateMany({where:{eventId:result.eventId},data:{unitCost:null,costAmount:null}});await tx.$executeRawUnsafe('ALTER TABLE transfer_event_lines ENABLE TRIGGER transfer_event_lines_immutable');});
   for(const lang of ['en','ar']){
    await page.goto(settings.appOrigin+'/auth-v2');await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);
    for(const tab of ['dashboard','reports']){
-    await page.goto(settings.appOrigin+`/business-v2?tab=${tab}`);const main=page.locator('main');await main.locator('dl').waitFor();
-    if(state==='historical')await main.getByText(lang==='ar'?'غير متاح':'Unavailable',{exact:true}).waitFor();
-    else assert((await main.innerText()).includes('2.00'));
+    await page.goto(settings.appOrigin+`/business-v2?tab=${tab}`);const main=page.locator('main');
+    if(tab==='reports')await main.getByRole('button',{name:lang==='ar'?'تقرير الأرباح':'Profit report',exact:true}).click();
+    await main.getByText(lang==='ar'?'الربح التقديري':'Estimated profit',{exact:true}).first().waitFor({timeout:7000});await page.waitForLoadState('networkidle');
+    const text=await main.innerText();
+    const profit=lang==='ar'?'الربح التقديري':'Estimated profit';
+    const missing=lang==='ar'?'غير متاح':'Unavailable';
+    if(tab==='dashboard')assert(text.includes(profit+'\n'+(state==='historical'?missing:(lang==='ar'?'خسارة':'Loss'))));
+    else assert(text.includes(profit+'\n'+(state==='historical'?missing:'-2.00 USD')));
     for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:1100});await main.scrollIntoViewIfNeeded();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await main.screenshot({path:`${folder}/${state}-${tab}-${lang}-${width}.png`});}
    }
   }

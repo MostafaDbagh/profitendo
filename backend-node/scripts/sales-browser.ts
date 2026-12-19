@@ -1,3 +1,4 @@
+import {openSection} from './workflow-browser-helpers.js';
 import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -35,13 +36,12 @@ async function actor(role:'OWNER'|'CASHIER',businessId:string,locationId?:string
  await page.route('http://127.0.0.1:8001/**',r=>r.fulfill({status:401,contentType:'application/json',body:'{"detail":"Not authenticated"}'}));
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return {page,user};
 }
-async function open(page:Page,lang='en'){await page.goto(`${settings.appOrigin}/business-v2`);await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'المبيعات':'Sales',exact:true}).click();await page.getByRole('table').waitFor();}
-async function choose(page:Page,label:string,name:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
+async function open(page:Page,lang='en'){await page.goto(`${settings.appOrigin}/business-v2`);await openSection(page,lang==='ar'?'المبيعات':'Sales');await page.getByRole('table').waitFor();}
 async function scan(page:Page,value='001234567890'){const input=page.locator('#pos-barcode');await input.fill(value);await input.press('Enter');await page.waitForFunction(()=>document.activeElement?.id==='pos-barcode'&&!!document.querySelector('#sale-quantity-0'));}
-async function start(page:Page,lang='en'){await open(page,lang);await page.getByRole('button',{name:lang==='ar'?'بيع جديد':'New sale',exact:true}).click();await choose(page,lang==='ar'?'اختر المتجر':'Choose a shop','Downtown shop');}
+async function start(page:Page,lang='en'){await open(page,lang);await page.getByRole('button',{name:lang==='ar'?'بيع جديد':'New sale',exact:true}).click();await page.locator('#pos-barcode').waitFor();}
 try{
  const business=await db.business.create({data:{name:'Sales Browser Market'}});bids.push(business.id);
- planId=(await db.billingPlan.create({data:{code:`browser-sales-${randomUUID()}`,name:'Sales browser',nameAr:'اختبار',trialDays:14,maxMembers:10,maxWarehouses:10,maxShops:10}})).id;
+ planId=(await db.billingPlan.create({data:{code:`browser-sales-${randomUUID()}`,name:'Sales browser',nameAr:'اختبار',priceMinor:999,tier:'PRO',archivedAt:new Date(),trialDays:14,maxMembers:10,maxWarehouses:10,maxShops:10}})).id;
  await db.businessSubscription.create({data:{businessId:business.id,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const shop=await db.location.create({data:{businessId:business.id,code:'SHOP',name:'Downtown shop',kind:'SHOP'}});
  const product=await db.product.create({data:{businessId:business.id,sku:'MILK-001',name:'Fresh milk 1 litre',unit:'LITRE',purchasePrice:'9.8765',sellingPrice:'12'}});
@@ -55,22 +55,22 @@ try{
  await page.locator('button[aria-controls="line-details-0"]').click();
  const line=page.locator('#line-details-0');
  assert.equal(await line.getByRole('combobox').count(),0);
- await line.getByText('Add discount (optional)',{exact:true}).click();
  // Apply a $4 discount to 13 base units at $12 each, rounded to cents.
  await page.locator('#sale-discount-0').fill((4 / (13 * 12) * 100).toFixed(4));
  await page.locator('#sale-reason-0').fill('Approved weekend promotion');
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){
   if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);await page.setViewportSize({width,height:width<768?844:1100});await shot(page,`new-${lang}-${width}-editor`);
  }
- await chooseDisplayLanguage(page,'en');await page.getByRole('button',{name:'Review sale',exact:true}).click();await page.getByTestId('sale-receipt').waitFor();
+ await chooseDisplayLanguage(page,'en');await page.getByRole('button',{name:'Continue to payment',exact:true}).click();await page.getByTestId('sale-receipt').waitFor();
  const doc=await db.sale.findFirstOrThrow({where:{businessId:business.id}});assert.equal(doc.total.toFixed(2),'152.00');assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id,locationId:shop.id}})).onHand.toFixed(4),'100.0000');
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);await page.setViewportSize({width,height:width<768?844:1100});await shot(page,`new-${lang}-${width}-checkout`);}
- await chooseDisplayLanguage(page,'en');await page.locator('#sale-received').fill('200');await page.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await page.getByRole('link',{name:'Open printable receipt',exact:true}).waitFor();assert.equal((await db.salePayment.findFirstOrThrow({where:{saleId:doc.id}})).change.toFixed(2),'48.00');assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id,locationId:shop.id}})).onHand.toFixed(4),'87.0000');
- const receipt=await page.context().newPage();await receipt.goto(`${settings.appOrigin}/sales-v2/${business.id}/${doc.id}/receipt`);await receipt.getByRole('button',{name:'Print receipt',exact:true}).waitFor();await shot(receipt,'new-en-printable');await receipt.emulateMedia({media:'print'});await shot(receipt,'new-en-print-media');await receipt.close();
- await start(cashier);await scan(cashier);assert.equal(await cashier.locator('#sale-discount-0').count(),0);assert(!(await cashier.content()).includes('9.8765'));await cashier.locator('#sale-quantity-0').fill('1000');await cashier.getByRole('button',{name:'Review sale',exact:true}).click();await cashier.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await cashier.getByRole('alert').waitFor();await shot(cashier,'new-en-insufficient-stock');assert.equal(await db.salePayment.count({where:{businessId:business.id}}),1);
- await cashier.getByRole('button',{name:'Edit order',exact:true}).click();await cashier.locator('#sale-quantity-0').fill('1');await cashier.getByRole('button',{name:'Update prices & review',exact:true}).click();await cashier.locator('#sale-method').selectOption('CARD');await cashier.locator('#sale-payment-reference').fill('Terminal 004521');await shot(cashier,'new-en-card-checkout');await cashier.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await cashier.getByRole('link',{name:'Open printable receipt',exact:true}).waitFor();
+ await chooseDisplayLanguage(page,'en');await page.locator('#sale-received').fill('200');await page.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await page.getByRole('button',{name:'Print invoice',exact:true}).waitFor();assert.equal((await db.salePayment.findFirstOrThrow({where:{saleId:doc.id}})).change.toFixed(2),'48.00');assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id,locationId:shop.id}})).onHand.toFixed(4),'87.0000');
+ await shot(page,'new-en-printable');
+ await page.emulateMedia({media:'print'});await shot(page,'new-en-print-media');await page.emulateMedia({media:'screen'});
+ await start(cashier);await scan(cashier);assert.equal(await cashier.locator('#sale-discount-0').count(),0);assert(!(await cashier.content()).includes('9.8765'));await cashier.locator('#sale-quantity-0').fill('1000');await cashier.getByRole('alert').waitFor();await shot(cashier,'new-en-insufficient-stock');assert.equal(await db.salePayment.count({where:{businessId:business.id}}),1);
+ await cashier.locator('#sale-quantity-0').fill('1');await cashier.getByRole('button',{name:'Continue to payment',exact:true}).click();await cashier.locator('#sale-method').selectOption('CARD');await cashier.locator('#sale-payment-reference').fill('Terminal 004521');await shot(cashier,'new-en-card-checkout');await cashier.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await cashier.getByRole('button',{name:'Print invoice',exact:true}).waitFor();
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);await open(page,lang);await shot(page,`new-${lang}-${width}-list`);await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).first().click();await page.getByTestId('sale-receipt').waitFor();await shot(page,`new-${lang}-${width}-receipt`);}
- await start(page,'ar');await scan(page);await page.getByRole('button',{name:'مراجعة البيع',exact:true}).click();await page.getByRole('button',{name:'إلغاء الطلب',exact:true}).click();await shot(page,'new-ar-cancel-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent==='إلغاء الطلب');
+ await start(page,'ar');await scan(page);await page.getByRole('button',{name:'المتابعة للدفع',exact:true}).click();await page.getByRole('button',{name:'إلغاء الطلب',exact:true}).click();await shot(page,'new-ar-cancel-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent==='إلغاء الطلب');
  assert.equal(errors.length,0,errors.join('; '));console.log('PASS: repeated scans, base-unit sales, owner discounts, cashier restrictions, draft stock unchanged, cash change, stock failure, external card record, print layout, AR/EN 320/390/768/1024/1440 and focus restore.');
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 finally{

@@ -1,0 +1,1014 @@
+{
+  "revision": "7ecff8e",
+  "localDate": "2026-12-19",
+  "zone": "Asia/Dubai",
+  "latencyUnit": "ms",
+  "p95": "nearest rank",
+  "currency": "USD",
+  "verified": {
+    "backend-node/tests/accounting-cycle.test.ts": 29,
+    "backend-node/tests/admin-services.test.ts": 31,
+    "backend-node/tests/app.test.ts": 12,
+    "backend-node/tests/auth-mock.test.ts": 5,
+    "backend-node/tests/auth.test.ts": 15,
+    "backend-node/tests/billing.test.ts": 14,
+    "backend-node/tests/books.test.ts": 14,
+    "backend-node/tests/business-year.test.ts": 1,
+    "backend-node/tests/businesses.test.ts": 36,
+    "backend-node/tests/catalogue-contracts.test.ts": 3,
+    "backend-node/tests/catalogue.test.ts": 17,
+    "backend-node/tests/completion.test.ts": 59,
+    "backend-node/tests/contact-input.test.ts": 1,
+    "backend-node/tests/contact-verification.test.ts": 10,
+    "backend-node/tests/csv.test.ts": 4,
+    "backend-node/tests/database.test.ts": 5,
+    "backend-node/tests/fifo-allocation.test.ts": 4,
+    "backend-node/tests/fifo.test.ts": 14,
+    "backend-node/tests/import-template.test.ts": 15,
+    "backend-node/tests/locations.test.ts": 7,
+    "backend-node/tests/mail-settings.test.ts": 7,
+    "backend-node/tests/migration-review.test.ts": 2,
+    "backend-node/tests/onboarding-policy.test.ts": 1,
+    "backend-node/tests/operations-audit.test.ts": 10,
+    "backend-node/tests/operations.test.ts": 31,
+    "backend-node/tests/payment-reversals.test.ts": 11,
+    "backend-node/tests/paypal-client.test.ts": 13,
+    "backend-node/tests/paypal.test.ts": 24,
+    "backend-node/tests/platform.test.ts": 12,
+    "backend-node/tests/product-export.test.ts": 3,
+    "backend-node/tests/product-import.test.ts": 59,
+    "backend-node/tests/product-roundtrip.test.ts": 5,
+    "backend-node/tests/report-delivery.test.ts": 19,
+    "backend-node/tests/report-latency.test.ts": 2,
+    "backend-node/tests/retail-scenarios.test.ts": 27,
+    "backend-node/tests/sales.test.ts": 42,
+    "backend-node/tests/security-boundary.test.ts": 7,
+    "backend-node/tests/sms-settings.test.ts": 5,
+    "backend-node/tests/staging-guard.test.ts": 2,
+    "backend-node/tests/tax.test.ts": 3,
+    "backend-node/tests/transfers.test.ts": 14
+  },
+  "ui": {
+    "frontend/src/components/catalogue-v2/Catalogue.test.jsx": 20,
+    "frontend/src/components/operations-v2/CreditReplay.test.jsx": 5,
+    "frontend/src/components/operations-v2/receiptWorkbook.test.js": 3,
+    "frontend/src/components/sales-v2/Editor.test.jsx": 21,
+    "frontend/src/components/operations-v2/DocumentEditor.test.jsx": 23,
+    "frontend/src/components/operations-v2/ReceiptCsv.test.jsx": 34,
+    "frontend/src/components/billing-v2/PaidAccess.test.jsx": 16,
+    "frontend/src/components/business-v2/Books.test.jsx": 18,
+    "frontend/src/components/completion-v2/CustomerReturn.test.jsx": 18,
+    "frontend/src/components/operations-v2/DocumentDetail.test.jsx": 15,
+    "frontend/src/components/completion-v2/CashDay.test.jsx": 11,
+    "frontend/src/components/business-v2/AccessSimplicity.test.jsx": 6,
+    "frontend/src/components/completion-v2/MoneySimplicity.test.jsx": 9,
+    "frontend/src/components/business-v2/Disclosure.test.jsx": 7,
+    "frontend/src/components/business-v2/SettingsSimplicity.test.jsx": 8,
+    "frontend/src/components/business-v2/DashboardSimplicity.test.jsx": 24,
+    "frontend/src/components/page-layout/PageLayout.test.jsx": 14,
+    "frontend/src/components/business-v2/ToastIntegration.test.jsx": 9,
+    "frontend/src/components/operations-v2/Purchases.test.jsx": 8,
+    "frontend/src/components/business-v2/WorkspaceSetup.test.jsx": 7,
+    "frontend/src/components/support-v2/Support.security.test.jsx": 1,
+    "frontend/src/components/completion-v2/PaymentForm.test.jsx": 5,
+    "frontend/src/components/business-v2/RequestStatus.test.jsx": 5,
+    "frontend/src/components/operations-v2/receiptImport.test.js": 21,
+    "frontend/src/components/operations-v2/receiptCsv.test.js": 19,
+    "frontend/src/components/CopyableCode.test.jsx": 2,
+    "frontend/src/components/billing-v2/PlanCatalogue.test.jsx": 5,
+    "frontend/src/components/auth-v2/Fields.test.jsx": 3,
+    "frontend/src/components/business-v2/LocationChips.test.jsx": 7,
+    "frontend/src/lib/localDraft.test.jsx": 8,
+    "frontend/src/hooks/useLegacyList.test.jsx": 9,
+    "frontend/src/components/business-v2/requestClient.test.js": 17,
+    "frontend/src/components/business-v2/SubscriptionNotice.test.jsx": 1,
+    "frontend/src/lib/numericInput.test.js": 3,
+    "frontend/src/lib/structuredData.test.js": 5,
+    "frontend/src/lib/currencyFormat.test.js": 14,
+    "frontend/src/components/sales-v2/saleStaff.test.js": 3,
+    "frontend/src/lib/quantity.test.js": 7,
+    "frontend/src/components/sales-v2/discount.test.js": 2
+  },
+  "legacySelected": 26,
+  "yearCounts": {
+    "sales": 1825,
+    "receipts": 53,
+    "adjustments": 209,
+    "payments": 600,
+    "closes": 365,
+    "matches": 122,
+    "journals": 2810,
+    "movements": 2088
+  },
+  "monthsThenYearCents": [
+    {
+      "from": "2025-01-01",
+      "to": "2025-01-31",
+      "sold": 76537,
+      "refunded": 3771,
+      "net": 69312,
+      "tax": 3454,
+      "cost": 31780,
+      "damage": 700,
+      "expenses": 2900,
+      "purchases": 40505,
+      "salesCount": 155,
+      "netProfit": 33932,
+      "cash": 163915,
+      "bank": 470071,
+      "owed": 3750,
+      "taxDue": 3454,
+      "value": 7150,
+      "units": 36
+    },
+    {
+      "from": "2025-02-01",
+      "to": "2025-02-28",
+      "sold": 69110,
+      "refunded": 3352,
+      "net": 62636,
+      "tax": 3122,
+      "cost": 29770,
+      "damage": 700,
+      "expenses": 3436,
+      "purchases": 33680,
+      "salesCount": 140,
+      "netProfit": 28730,
+      "cash": 221368,
+      "bank": 442180,
+      "owed": 3970,
+      "taxDue": 6576,
+      "value": 9660,
+      "units": 48
+    },
+    {
+      "from": "2025-03-01",
+      "to": "2025-03-31",
+      "sold": 76491,
+      "refunded": 3771,
+      "net": 69268,
+      "tax": 3452,
+      "cost": 33825,
+      "damage": 875,
+      "expenses": 4719,
+      "purchases": 34560,
+      "salesCount": 155,
+      "netProfit": 29849,
+      "cash": 283959,
+      "bank": 413950,
+      "owed": 4190,
+      "taxDue": 10028,
+      "value": 8820,
+      "units": 44
+    },
+    {
+      "from": "2025-04-01",
+      "to": "2025-04-30",
+      "sold": 74046,
+      "refunded": 3352,
+      "net": 67338,
+      "tax": 3356,
+      "cost": 30830,
+      "damage": 700,
+      "expenses": 2785,
+      "purchases": 40505,
+      "salesCount": 150,
+      "netProfit": 33023,
+      "cash": 346458,
+      "bank": 379290,
+      "owed": 3750,
+      "taxDue": 13384,
+      "value": 16920,
+      "units": 84
+    },
+    {
+      "from": "2025-05-01",
+      "to": "2025-05-31",
+      "sold": 76537,
+      "refunded": 3771,
+      "net": 69312,
+      "tax": 3454,
+      "cost": 32720,
+      "damage": 875,
+      "expenses": 3830,
+      "purchases": 33680,
+      "salesCount": 155,
+      "netProfit": 31887,
+      "cash": 409443,
+      "bank": 352481,
+      "owed": 3970,
+      "taxDue": 16838,
+      "value": 16305,
+      "units": 81
+    },
+    {
+      "from": "2025-06-01",
+      "to": "2025-06-30",
+      "sold": 74046,
+      "refunded": 3771,
+      "net": 66939,
+      "tax": 3336,
+      "cost": 32700,
+      "damage": 700,
+      "expenses": 4525,
+      "purchases": 34560,
+      "salesCount": 150,
+      "netProfit": 29014,
+      "cash": 469783,
+      "bank": 324251,
+      "owed": 4190,
+      "taxDue": 20174,
+      "value": 16765,
+      "units": 83
+    },
+    {
+      "from": "2025-07-01",
+      "to": "2025-07-31",
+      "sold": 76526,
+      "refunded": 3352,
+      "net": 69700,
+      "tax": 3474,
+      "cost": 32095,
+      "damage": 700,
+      "expenses": 2921,
+      "purchases": 40505,
+      "salesCount": 155,
+      "netProfit": 33984,
+      "cash": 534626,
+      "bank": 289591,
+      "owed": 3750,
+      "taxDue": 23648,
+      "value": 23600,
+      "units": 118
+    },
+    {
+      "from": "2025-08-01",
+      "to": "2025-08-31",
+      "sold": 76514,
+      "refunded": 4190,
+      "net": 68891,
+      "tax": 3433,
+      "cost": 32550,
+      "damage": 875,
+      "expenses": 3882,
+      "purchases": 33680,
+      "salesCount": 155,
+      "netProfit": 31584,
+      "cash": 597658,
+      "bank": 262241,
+      "owed": 3970,
+      "taxDue": 27081,
+      "value": 23155,
+      "units": 115
+    },
+    {
+      "from": "2025-09-01",
+      "to": "2025-09-30",
+      "sold": 74046,
+      "refunded": 3352,
+      "net": 67338,
+      "tax": 3356,
+      "cost": 32600,
+      "damage": 700,
+      "expenses": 4405,
+      "purchases": 34560,
+      "salesCount": 150,
+      "netProfit": 29633,
+      "cash": 658537,
+      "bank": 234011,
+      "owed": 4190,
+      "taxDue": 30437,
+      "value": 23715,
+      "units": 117
+    },
+    {
+      "from": "2025-10-01",
+      "to": "2025-10-31",
+      "sold": 76503,
+      "refunded": 3771,
+      "net": 69279,
+      "tax": 3453,
+      "cost": 32470,
+      "damage": 700,
+      "expenses": 2993,
+      "purchases": 40505,
+      "salesCount": 155,
+      "netProfit": 33116,
+      "cash": 722325,
+      "bank": 199892,
+      "owed": 3750,
+      "taxDue": 33890,
+      "value": 30175,
+      "units": 153
+    },
+    {
+      "from": "2025-11-01",
+      "to": "2025-11-30",
+      "sold": 74046,
+      "refunded": 3771,
+      "net": 66939,
+      "tax": 3336,
+      "cost": 31480,
+      "damage": 875,
+      "expenses": 3805,
+      "purchases": 33680,
+      "salesCount": 150,
+      "netProfit": 30779,
+      "cash": 783385,
+      "bank": 172542,
+      "owed": 3970,
+      "taxDue": 37226,
+      "value": 30800,
+      "units": 154
+    },
+    {
+      "from": "2025-12-01",
+      "to": "2025-12-31",
+      "sold": 76491,
+      "refunded": 3352,
+      "net": 69667,
+      "tax": 3472,
+      "cost": 33470,
+      "damage": 700,
+      "expenses": 4424,
+      "purchases": 42265,
+      "salesCount": 155,
+      "netProfit": 31073,
+      "cash": 846690,
+      "bank": 136122,
+      "owed": 3530,
+      "taxDue": 40698,
+      "value": 38020,
+      "units": 189
+    },
+    {
+      "from": "2025-01-01",
+      "to": "2025-12-31",
+      "sold": 900893,
+      "refunded": 43576,
+      "net": 816619,
+      "tax": 40698,
+      "cost": 386290,
+      "damage": 9100,
+      "expenses": 44625,
+      "purchases": 442685,
+      "salesCount": 1825,
+      "netProfit": 376604,
+      "cash": 846690,
+      "bank": 136122,
+      "owed": 3530,
+      "taxDue": 40698,
+      "value": 38020,
+      "units": 189
+    }
+  ],
+  "originalChromeExitCodes": {
+    "retail": 0,
+    "fifo-settings": 0,
+    "operations": 1,
+    "sales": 1,
+    "payment-reversals": 1,
+    "completion": 1,
+    "grocery-human": 1,
+    "transfers": 1,
+    "transfer-loss-report": 1,
+    "closing-reports": 1,
+    "ui-coverage": 1,
+    "full-journey": 1,
+    "fifo": 0,
+    "import": 1,
+    "locations": 1,
+    "catalogue": 1,
+    "admin-services": 1,
+    "auth-mock": 1,
+    "auth-real": 1,
+    "onboarding-policy": 1,
+    "trial-expiry": 1,
+    "subscriber-signups": 0,
+    "contact-onboarding": 1,
+    "otp-auto-login": 1,
+    "roles-mock": 1,
+    "recovery": 1,
+    "cancellation": 1
+  },
+  "screens": [
+    "accounts",
+    "audit",
+    "billing",
+    "catalogue",
+    "contactSupport",
+    "counts",
+    "customers",
+    "damage",
+    "dashboard",
+    "expenses",
+    "guidance",
+    "inventory",
+    "locations",
+    "partners",
+    "payments",
+    "purchases",
+    "reports",
+    "returns",
+    "roles",
+    "sales",
+    "security",
+    "settings",
+    "suppliers",
+    "team",
+    "transfers"
+  ],
+  "narrowSearchPx": [
+    [
+      "guidance",
+      "en",
+      390,
+      [
+        120
+      ]
+    ],
+    [
+      "inventory",
+      "en",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "transfers",
+      "en",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "suppliers",
+      "en",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "team",
+      "en",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "audit",
+      "en",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "contactSupport",
+      "en",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "guidance",
+      "ar",
+      390,
+      [
+        120
+      ]
+    ],
+    [
+      "inventory",
+      "ar",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "transfers",
+      "ar",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "suppliers",
+      "ar",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "team",
+      "ar",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "audit",
+      "ar",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "contactSupport",
+      "ar",
+      390,
+      [
+        133
+      ]
+    ],
+    [
+      "expenses",
+      "en",
+      768,
+      [
+        93.296875
+      ]
+    ],
+    [
+      "expenses",
+      "ar",
+      768,
+      [
+        113.171875
+      ]
+    ]
+  ],
+  "monthMs": {
+    "Sales list x1": {
+      "n": 60,
+      "median": 60.68,
+      "p95": 104.78,
+      "max": 277.86
+    },
+    "Purchase history x1": {
+      "n": 60,
+      "median": 18.315,
+      "p95": 32.63,
+      "max": 52.38
+    },
+    "Today x1": {
+      "n": 60,
+      "median": 22.44,
+      "p95": 53.11,
+      "max": 108.65
+    },
+    "Monthly summary x1": {
+      "n": 60,
+      "median": 25.975,
+      "p95": 34.92,
+      "max": 47.5
+    },
+    "Monthly profit x1": {
+      "n": 60,
+      "median": 20.145,
+      "p95": 26.84,
+      "max": 42.4
+    },
+    "Branches and products x1": {
+      "n": 60,
+      "median": 35.69,
+      "p95": 53.56,
+      "max": 71.82
+    },
+    "Monthly summary x4": {
+      "n": 240,
+      "median": 70.135,
+      "p95": 111.55,
+      "max": 291.81
+    },
+    "Monthly summary x8": {
+      "n": 480,
+      "median": 110.255,
+      "p95": 195.3,
+      "max": 406.44
+    }
+  },
+  "shopHttpStatus": {
+    "201": 720,
+    "200": 1492,
+    "503": 2
+  },
+  "shopAttempts": {
+    "1": 2212,
+    "2": 2
+  },
+  "shopMs": {
+    "books": {
+      "n": 240,
+      "median": 12.675,
+      "p95": 37.45,
+      "max": 161.52
+    },
+    "books-during": {
+      "n": 240,
+      "median": 22.385,
+      "p95": 70.2,
+      "max": 1022.97
+    },
+    "checkout": {
+      "n": 529,
+      "median": 97.91,
+      "p95": 562.65,
+      "max": 1855.57
+    },
+    "close": {
+      "n": 4,
+      "median": 118.935,
+      "p95": 212.95,
+      "max": 212.95
+    },
+    "purchase": {
+      "n": 240,
+      "median": 120.3,
+      "p95": 355.81,
+      "max": 1606.28
+    },
+    "receive": {
+      "n": 241,
+      "median": 93.7,
+      "p95": 632.24,
+      "max": 1876.96
+    },
+    "sale": {
+      "n": 480,
+      "median": 37.15,
+      "p95": 250.15,
+      "max": 1040.16
+    },
+    "summary": {
+      "n": 240,
+      "median": 27.535,
+      "p95": 68.1,
+      "max": 352.48
+    }
+  },
+  "shopCloses": [
+    [
+      "1",
+      "540.0000"
+    ],
+    [
+      "3",
+      "780.0000"
+    ],
+    [
+      "0",
+      "420.0000"
+    ],
+    [
+      "2",
+      "660.0000"
+    ]
+  ],
+  "twoHourAttempt": {
+    "result": "FAILED HTTP 429 summary",
+    "completed": 118,
+    "vitestSeconds": 7303.87,
+    "maxIntervalMs": 632884
+  },
+  "offsetAttempt": {
+    "result": "FAILED HTTP 429 sale",
+    "completed": 75,
+    "http": {
+      "201": 904,
+      "200": 1861,
+      "429": 2
+    }
+  },
+  "cycleMs": {
+    "CREDIT": {
+      "n": 60,
+      "median": 400.5,
+      "p95": 556,
+      "max": 1051
+    },
+    "CASH": {
+      "n": 60,
+      "median": 250.5,
+      "p95": 508,
+      "max": 881
+    }
+  },
+  "cyclesStartedEpochMs": 1797688918179,
+  "cycleEnd": [
+    {
+      "elapsed": 1810993,
+      "journals": 420,
+      "payments": 180,
+      "metrics": {
+        "sales": "1800.0000",
+        "cost": "720.0000",
+        "gross": "1080.0000",
+        "expenses": "0.0000",
+        "adjustments": "0.0000",
+        "profit": "1080.0000",
+        "assets": "1080.0000",
+        "liabilities": "0.0000",
+        "capital": "0.0000",
+        "earnings": "1080.0000",
+        "equity": "1080.0000",
+        "debit": "4440.0000",
+        "credit": "4440.0000"
+      }
+    }
+  ],
+  "recovery": [
+    {
+      "result": "PASS",
+      "backupMs": 596,
+      "restoreAndCheckMs": 850,
+      "counts": [
+        {
+          "sales": "20",
+          "receipts": "20",
+          "journals": "70",
+          "moves": "40",
+          "payments": "30"
+        }
+      ],
+      "ledger": [
+        {
+          "purpose": "cash",
+          "amount": "140.0000"
+        },
+        {
+          "purpose": "cost",
+          "amount": "120.0000"
+        },
+        {
+          "purpose": "inventory",
+          "amount": "40.0000"
+        },
+        {
+          "purpose": "sales",
+          "amount": "-300.0000"
+        },
+        {
+          "purpose": "supplier",
+          "amount": "0.0000"
+        }
+      ],
+      "stock": [
+        {
+          "units": "20.0000",
+          "reserved": "0.0000"
+        }
+      ],
+      "imbalance": [
+        {
+          "n": "0"
+        }
+      ],
+      "settled": [
+        {
+          "currency": "USD",
+          "kind": "SUPPLIER_PAYMENT",
+          "amount": "160.0000"
+        }
+      ],
+      "terms": [
+        {
+          "payment_terms": "CASH",
+          "status": "COMPLETED",
+          "n": "10"
+        },
+        {
+          "payment_terms": "CREDIT",
+          "status": "COMPLETED",
+          "n": "10"
+        }
+      ],
+      "sales": [
+        {
+          "currency": "USD",
+          "status": "COMPLETED",
+          "n": "20",
+          "amount": "300.0000"
+        }
+      ]
+    },
+    {
+      "result": "PASS",
+      "backupMs": 2558,
+      "restoreAndCheckMs": 2136,
+      "counts": [
+        {
+          "sales": "90",
+          "receipts": "90",
+          "journals": "315",
+          "moves": "180",
+          "payments": "135"
+        }
+      ],
+      "ledger": [
+        {
+          "purpose": "cash",
+          "amount": "630.0000"
+        },
+        {
+          "purpose": "cost",
+          "amount": "540.0000"
+        },
+        {
+          "purpose": "inventory",
+          "amount": "180.0000"
+        },
+        {
+          "purpose": "sales",
+          "amount": "-1350.0000"
+        },
+        {
+          "purpose": "supplier",
+          "amount": "0.0000"
+        }
+      ],
+      "stock": [
+        {
+          "units": "90.0000",
+          "reserved": "0.0000"
+        }
+      ],
+      "imbalance": [
+        {
+          "n": "0"
+        }
+      ],
+      "settled": [
+        {
+          "currency": "USD",
+          "kind": "SUPPLIER_PAYMENT",
+          "amount": "720.0000"
+        }
+      ],
+      "terms": [
+        {
+          "payment_terms": "CASH",
+          "status": "COMPLETED",
+          "n": "45"
+        },
+        {
+          "payment_terms": "CREDIT",
+          "status": "COMPLETED",
+          "n": "45"
+        }
+      ],
+      "sales": [
+        {
+          "currency": "USD",
+          "status": "COMPLETED",
+          "n": "90",
+          "amount": "1350.0000"
+        }
+      ]
+    }
+  ],
+  "browserSettlement": [
+    [
+      "ar-390-CREDIT",
+      "20",
+      "54.8800"
+    ],
+    [
+      "ar-390-CREDIT",
+      "54.88",
+      "0.0000"
+    ],
+    [
+      "en-390-CREDIT",
+      "20",
+      "54.8800"
+    ],
+    [
+      "en-390-CREDIT",
+      "54.88",
+      "0.0000"
+    ]
+  ],
+  "tillLedger": {
+    "sales": "200.0000",
+    "cost": "83.2000",
+    "gross": "116.8000",
+    "expenses": "0.0000",
+    "adjustments": "0.0000",
+    "profit": "116.8000",
+    "assets": "316.8000",
+    "liabilities": "0.0000",
+    "capital": "200.0000",
+    "earnings": "116.8000",
+    "equity": "316.8000",
+    "debit": "1158.8800",
+    "credit": "1158.8800"
+  },
+  "comparison": {
+    "together": {
+      "statuses": {
+        "201": 480,
+        "200": 992
+      },
+      "latencyMs": {
+        "purchase": {
+          "n": 160,
+          "median": 67.65,
+          "p95": 136.05,
+          "max": 478.75
+        },
+        "receive": {
+          "n": 160,
+          "median": 102.94,
+          "p95": 479.28,
+          "max": 828.78
+        },
+        "checkout": {
+          "n": 352,
+          "median": 111.93,
+          "p95": 434.85,
+          "max": 620.53
+        }
+      }
+    },
+    "offset": {
+      "statuses": {
+        "201": 480,
+        "200": 992
+      },
+      "latencyMs": {
+        "purchase": {
+          "n": 160,
+          "median": 26.75,
+          "p95": 82.44,
+          "max": 183.05
+        },
+        "receive": {
+          "n": 160,
+          "median": 26.24,
+          "p95": 48.14,
+          "max": 173.95
+        },
+        "checkout": {
+          "n": 352,
+          "median": 36.455,
+          "p95": 132.9,
+          "max": 229.72
+        }
+      }
+    }
+  },
+  "comparisonCloses": [
+    [
+      "2",
+      "880.0000"
+    ],
+    [
+      "3",
+      "1040.0000"
+    ],
+    [
+      "1",
+      "720.0000"
+    ],
+    [
+      "0",
+      "560.0000"
+    ]
+  ],
+  "initialChromeSecondBuildExitCodes": {
+    "sales": 1,
+    "payment-reversals": 1,
+    "transfer-loss-report": 1,
+    "auth-real": 1,
+    "auth-mock": 1,
+    "onboarding-policy": 1,
+    "otp-auto-login": 1,
+    "contact-onboarding": 1,
+    "roles-mock": 1,
+    "recovery": 1,
+    "team-billing": 1,
+    "trial-expiry": 1
+  },
+  "retryBrowser": [
+    "UI-PAID ar-390-CREDIT 20 54.8800",
+    "UI-PAID ar-390-CREDIT 54.88 0.0000",
+    "BUSY ar-390-CREDIT",
+    "LOST en-1440-CASH",
+    "LOST ar-1440-CASH",
+    "UI-PAID en-390-CREDIT 20 54.8800",
+    "UI-PAID en-390-CREDIT 54.88 0.0000",
+    "BUSY en-390-CREDIT",
+    "Drawer opening 0, contribution 200, received 220, refunded 20, paid 299.52, counted 100.48, variance 0. Stock 416."
+  ]
+}

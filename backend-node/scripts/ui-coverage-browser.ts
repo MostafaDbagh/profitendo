@@ -40,21 +40,34 @@ try{
  await db.businessSubscription.create({data:{businessId:business.id,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000*14)}});
  const page=await actor('OWNER',business.id,'');primaryPage=page;
  const findings:{screen:string;lang:string;issue:string}[]=[],screens:string[]=[];
+ const searchWidths:{screen:string;lang:string;width:number;fields:number[]}[]=[];
  for(const lang of ['en','ar']){
   await page.goto(settings.appOrigin+'/business-v2');await page.getByTestId('business-dashboard').waitFor();
   if(await page.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(page,lang);
-  const names=await page.getByRole('navigation').getByRole('button').allTextContents();
+  const names=await page.getByRole('navigation').getByRole('button').filter({hasNotText:/^(Sign out|تسجيل الخروج)$/}).allTextContents();
+  assert(names.length>1,'Expected business navigation items');
   for(const name of names){
    const nav=page.getByRole('navigation').getByRole('button',{name:name.trim(),exact:true});await nav.focus();await page.keyboard.press('Enter');
+   await nav.and(page.locator('[aria-current=page]')).waitFor();
    await page.waitForLoadState('networkidle');await page.getByRole('main').waitFor();
+   await page.getByRole('main').getByRole('status').filter({hasText:/Loading|جارٍ التحميل/}).first().waitFor({state:'hidden'});
    const screen=new URL(page.url()).searchParams.get('tab')||'dashboard';screens.push(`${lang}:${screen}`);
+   if(screen==='payments')await page.getByRole('button',{name:lang==='ar'?'سجل الدفعات':'Payment history',exact:true}).waitFor();
    const alerts=await page.getByRole('main').getByRole('alert').allTextContents();if(alerts.length)findings.push({screen,lang,issue:`Unexpected alert: ${alerts.join(' ')}`});
-   const unlabelled=await page.getByRole('main').evaluate(root=>Array.from(root.querySelectorAll('input,select,textarea')).filter(el=>(el as HTMLElement).offsetWidth>0&&!(el as HTMLInputElement).labels?.length&&!el.getAttribute('aria-label')&&!el.getAttribute('aria-labelledby')&&!['submit','button','hidden'].includes((el as HTMLInputElement).type)).map(el=>el.id||el.tagName));
+   const unlabelled=await page.getByRole('main').evaluate(root=>Array.from(root.querySelectorAll('input,select,textarea')).filter(el=>(el as HTMLElement).offsetWidth>0&&!el.closest('[aria-hidden="true"]')&&!(el as HTMLInputElement).labels?.length&&!el.getAttribute('aria-label')&&!el.getAttribute('aria-labelledby')&&!['submit','button','hidden'].includes((el as HTMLInputElement).type)).map(el=>el.id||el.tagName));
    if(unlabelled.length)findings.push({screen,lang,issue:`Missing input labels: ${unlabelled.join(', ')}`});
-   for(const width of [390,768,1440]){await page.setViewportSize({width,height:1000});await page.waitForFunction(()=>Array.from(document.querySelectorAll('main input[id$="search"]')).every(el=>el.getBoundingClientRect().width>=160),undefined,{timeout:3000});await shot(page,`${lang}-${width}-${screen}`);}
+   for(const width of [320,390,768,1024,1440]){
+    await page.setViewportSize({width,height:1000});
+    await shot(page,`${lang}-${width}-${screen}`);
+    const fields=await page.locator('main input[id$="search"]:visible').evaluateAll(inputs=>inputs.map(el=>el.getBoundingClientRect().width));
+    if(fields.length)searchWidths.push({screen,lang,width,fields});
+    assert(fields.every(size=>size>=160),`${lang} ${width} ${screen} search width ${fields.join(', ')}`);
+   }
   }
  }
- await writeFile(`${artifacts}/results.json`,JSON.stringify({screens,findings,errors},null,2));
+ await page.getByRole('navigation').getByRole('button',{name:'تسجيل الخروج',exact:true}).press('Enter');
+ await page.waitForURL('**/auth-v2');
+ await writeFile(`${artifacts}/results.json`,JSON.stringify({screens,searchWidths,findings,errors},null,2));
  assert.deepEqual(findings,[]);assert.deepEqual(errors,[]);console.log(`PASS: ${screens.length} owner screens/states, AR/EN phone/tablet/desktop, keyboard navigation, empty states and input labels`);
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 

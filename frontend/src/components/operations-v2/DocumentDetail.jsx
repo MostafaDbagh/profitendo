@@ -1,6 +1,7 @@
 import {PageHeader} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { formatQuantity } from '@/lib/quantity';
+import { formatBusinessDate } from '../../lib/locale';
 import { ArrowRight, Download } from 'lucide-react';
 import CopyableCode from '@/components/CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
@@ -36,7 +37,12 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
      onClick:()=>downloadCsv(purchaseDocumentCsv(doc, fields, context.permissions['catalogue.cost'], c))},
  ]} accessory={<>{manage&&doc.status==='DRAFT'&&<><button className={buttonClass} disabled={busy} onClick={()=>edit(doc)}>{c('editDocument')}</button><button className={primaryClass} disabled={busy} onClick={e=>doc.kind==='ORDER'?ask(e,'submit'):canConfirm?ask(e,'receive'):change('submit')}>{c(busy?'saving':doc.kind==='ORDER'?'releaseOrder':canConfirm?'receiveNow':'sendForApproval')}</button></>}{doc.kind==='RECEIPT'&&doc.status==='PENDING'&&<>{canConfirm&&<button className={primaryClass} disabled={busy} onClick={e=>ask(e,'confirm')}>{c('receiveNow')}</button>}{manage&&<button className={buttonClass} disabled={busy} onClick={e=>ask(e,'reopen')}>{c('reopenDraft')}</button>}</>}{doc.kind==='ORDER'&&['OPEN','PARTIAL'].includes(doc.status)&&context.permissions['receiving.create']&&<button className={primaryClass} onClick={()=>receive(doc)}>{c('receiveRemaining')}</button>}{manage&&active&&context.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete']&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>ask(e,'cancel')}>{c('cancelDocument')}</button>}</>}/>
  {doc.kind==='RECEIPT'&&doc.status!=='CANCELLED'&&<p role="status" className="text-sm text-slate-600">{c(doc.status==='DRAFT'?'receiptReviewHint':doc.status==='PENDING'?'receiptPendingHint':'receiptCompletedHint')}</p>}
- <dl className={`${panelClass} grid gap-4 sm:grid-cols-2`}>{fields.map(([key,value])=><div key={key} className="min-w-0"><dt className="text-xs text-slate-500">{c(key)}</dt><dd className="text-sm font-medium mt-1 break-words">{value || '—'}</dd></div>)}</dl>
+ <dl className={`${panelClass} grid gap-4 sm:grid-cols-2`}>{fields.map(([key,value])=><div key={key} className="min-w-0">
+   <dt className="text-xs text-slate-500">{c(key)}</dt>
+   <dd className="text-sm font-medium mt-1 break-words">{value && (key==='documentDate'||key==='orderDate')
+     ? <time dir="ltr" dateTime={value}>{formatBusinessDate(value, context.business.dateFormat)}</time>
+     : value || '—'}</dd>
+ </div>)}</dl>
  {doc.orderId&&<p className="text-sm text-slate-500 break-all">{c('linkedOrder')}: <span dir="ltr">{doc.orderId}</span></p>}
  {planned?<Table c={c} headers={['productName','quantity','receivedQuantity']}>
   {doc.plannedItems.map(item=><tr key={item.id}>

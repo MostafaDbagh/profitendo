@@ -1,0 +1,1059 @@
+{
+  "lastAttempts": {
+    "locations": {
+      "exitCode": 0,
+      "ms": 8625
+    },
+    "catalogue": {
+      "exitCode": 0,
+      "ms": 12543
+    },
+    "import": {
+      "exitCode": 0,
+      "ms": 27438
+    },
+    "operations": {
+      "exitCode": 0,
+      "ms": 33342
+    },
+    "transfers": {
+      "exitCode": 0,
+      "ms": 41354
+    },
+    "payment-reversals": {
+      "exitCode": 0,
+      "ms": 5720
+    },
+    "closing-reports": {
+      "exitCode": 0,
+      "ms": 7730
+    },
+    "sales": {
+      "exitCode": 0,
+      "ms": 22621
+    },
+    "completion": {
+      "exitCode": 0,
+      "ms": 59072
+    },
+    "grocery-human": {
+      "exitCode": 0,
+      "ms": 15945
+    },
+    "transfer-loss-report": {
+      "exitCode": 0,
+      "ms": 12709
+    },
+    "ui-coverage": {
+      "exitCode": 0,
+      "ms": 34222
+    },
+    "retail": {
+      "exitCode": 0,
+      "ms": 30443
+    },
+    "fifo-settings": {
+      "exitCode": 0,
+      "ms": 11689
+    },
+    "fifo": {
+      "exitCode": 0,
+      "ms": 19314
+    },
+    "subscriber-signups": {
+      "exitCode": 0,
+      "ms": 4966
+    },
+    "contact-onboarding": {
+      "exitCode": 0,
+      "ms": 5176
+    },
+    "auth-real": {
+      "exitCode": 0,
+      "ms": 7377
+    },
+    "cancellation": {
+      "exitCode": 0,
+      "ms": 12142
+    },
+    "auth-mock": {
+      "exitCode": 0,
+      "ms": 15488
+    },
+    "trial-expiry": {
+      "exitCode": 0,
+      "ms": 9954
+    },
+    "admin-services": {
+      "exitCode": 0,
+      "ms": 23450
+    },
+    "roles-mock": {
+      "exitCode": 0,
+      "ms": 10074
+    },
+    "recovery": {
+      "exitCode": 0,
+      "ms": 17891
+    },
+    "onboarding-policy": {
+      "exitCode": 0,
+      "ms": 4725
+    },
+    "otp-auto-login": {
+      "exitCode": 0,
+      "ms": 2737
+    },
+    "team-billing": {
+      "exitCode": 0,
+      "ms": 5417
+    },
+    "full-journey": {
+      "exitCode": 0,
+      "ms": 21702
+    }
+  },
+  "routeChecks": {
+    "before": {
+      "cases": 150,
+      "routeOrDirectionOrOverflowOrError": 0,
+      "narrowSearch": [
+        {
+          "tab": "guidance",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            120
+          ]
+        },
+        {
+          "tab": "inventory",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "transfers",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "suppliers",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "team",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "audit",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "contactSupport",
+          "lang": "en",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "guidance",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            120
+          ]
+        },
+        {
+          "tab": "inventory",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "transfers",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "suppliers",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "team",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "audit",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "contactSupport",
+          "lang": "ar",
+          "width": 390,
+          "narrowSearch": [
+            133
+          ]
+        },
+        {
+          "tab": "expenses",
+          "lang": "en",
+          "width": 768,
+          "narrowSearch": [
+            93.296875
+          ]
+        },
+        {
+          "tab": "expenses",
+          "lang": "ar",
+          "width": 768,
+          "narrowSearch": [
+            113.171875
+          ]
+        }
+      ]
+    },
+    "after": {
+      "cases": 150,
+      "routeOrDirectionOrOverflowOrError": 0,
+      "narrowSearch": []
+    }
+  },
+  "additionalSearchWidths": [
+    {
+      "screen": "reports",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        220
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        290
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        271.90625
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        271.90625
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        511.90625
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        299.1875
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        257.625
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        497.625
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        296
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        366
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        728
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        728
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        1088
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        317.90625
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        317.90625
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        336.90625
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        435.90625
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        435.90625
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        296
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        366
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        384
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        384
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        384
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        435.90625
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        435.90625
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "en",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "en",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "en",
+      "width": 768,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "en",
+      "width": 1024,
+      "fields": [
+        255.90625
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "en",
+      "width": 1440,
+      "fields": [
+        275.90625
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        220
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        290
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        291.875
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        291.875
+      ]
+    },
+    {
+      "screen": "reports",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        531.875
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        319.875
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        289.453125
+      ]
+    },
+    {
+      "screen": "catalogue",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        529.453125
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        296
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        366
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        728
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        728
+      ]
+    },
+    {
+      "screen": "customers",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        1088
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        335.875
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        335.875
+      ]
+    },
+    {
+      "screen": "expenses",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        355.875
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "transfers",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        455.875
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "suppliers",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        455.875
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        296
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        366
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        384
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        384
+      ]
+    },
+    {
+      "screen": "accounts",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        384
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "team",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        455.875
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "audit",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        455.875
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "ar",
+      "width": 320,
+      "fields": [
+        254
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "ar",
+      "width": 390,
+      "fields": [
+        324
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "ar",
+      "width": 768,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "ar",
+      "width": 1024,
+      "fields": [
+        275.875
+      ]
+    },
+    {
+      "screen": "contactSupport",
+      "lang": "ar",
+      "width": 1440,
+      "fields": [
+        295.875
+      ]
+    }
+  ]
+}

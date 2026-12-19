@@ -1,3 +1,4 @@
+import {openSection,selectLocation} from './workflow-browser-helpers.js';
 import {chooseDisplayLanguage} from './display-language.js';
 import { chromium, type Page } from 'playwright';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -33,18 +34,17 @@ async function actor(role:'OWNER'|'WAREHOUSE_STAFF',businessId:string,locationId
  await page.route('http://127.0.0.1:8001/**',r=>r.fulfill({status:401,contentType:'application/json',body:'{"detail":"Not authenticated"}'}));
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return {page,user};
 }
-async function open(page:Page,lang='en'){await page.goto(`${settings.appOrigin}/business-v2`);await page.getByRole('navigation').getByRole('button',{name:lang==='ar'?'تحويلات المخزون':'Stock transfers',exact:true}).click();await page.getByRole('table').waitFor();}
-async function choose(page:Page,label:string,name:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
+async function open(page:Page,lang='en'){await page.goto(`${settings.appOrigin}/business-v2`);await openSection(page,lang==='ar'?'تحويلات المخزون':'Stock transfers');await page.getByRole('table').waitFor();}
 async function detail(page:Page,reference:string,lang='en'){await open(page,lang);await page.getByRole('row').filter({hasText:reference}).getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).click();await page.getByRole('table').waitFor();}
 async function action(page:Page,label:string){await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 async function record(page:Page,label:string,quantity:string,reason=''){
- await page.getByRole('button',{name:label,exact:true}).click();await page.getByLabel('Quantity',{exact:true}).fill(quantity);
- if(reason)await page.getByLabel('Notes / reason',{exact:true}).fill(reason);
+ await page.getByRole('button',{name:label,exact:true}).click();await page.locator('#event-quantity-0').fill(quantity);
+ if(reason)await page.locator('#transfer-reason').fill(reason);
  await page.getByRole('button',{name:'Review quantities',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});await page.getByRole('table').waitFor();
 }
 try{
  const business=await db.business.create({data:{name:'Transfer Browser Market'}});bids.push(business.id);
- planId=(await db.billingPlan.create({data:{code:`browser-transfer-${randomUUID()}`,name:'Transfer browser',nameAr:'اختبار',trialDays:14,maxMembers:10,maxWarehouses:10,maxShops:10}})).id;
+ planId=(await db.billingPlan.create({data:{code:`browser-transfer-${randomUUID()}`,name:'Transfer browser',nameAr:'اختبار',priceMinor:999,tier:'PRO',archivedAt:new Date(),trialDays:14,maxMembers:10,maxWarehouses:10,maxShops:10}})).id;
  await db.businessSubscription.create({data:{businessId:business.id,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}});
  const source=await db.location.create({data:{businessId:business.id,code:'MAIN',name:'Main warehouse',kind:'WAREHOUSE'}}),destination=await db.location.create({data:{businessId:business.id,code:'SHOP',name:'Downtown shop',kind:'SHOP'}});
  const product=await db.product.create({data:{businessId:business.id,sku:'MILK-001',name:'Fresh milk 1 litre',unit:'LITRE',purchasePrice:'9.8765',sellingPrice:'12'}});
@@ -52,8 +52,8 @@ try{
  const owner=await actor('OWNER',business.id),page=owner.page,sourcePage=(await actor('WAREHOUSE_STAFF',business.id,source.id)).page,destinationPage=(await actor('WAREHOUSE_STAFF',business.id,destination.id)).page;
  primaryPage=page;
  await auth.transaction(tx=>postStock(tx,{businessId:business.id,locationId:source.id,productId:product.id,delta:'100',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));
- await open(page);await shot(page,'new-en-empty');await page.getByRole('button',{name:'New transfer',exact:true}).click();await choose(page,'Choose source location','Main warehouse');await choose(page,'Choose destination location','Downtown shop');
- const scan=page.getByLabel('Scan or enter a barcode',{exact:true});await scan.fill('UNKNOWN');await scan.press('Enter');await page.getByRole('alert').waitFor();await scan.fill('001234567890');await scan.press('Enter');await page.waitForFunction(()=>document.activeElement?.id==='transfer-quantity-0');await page.getByLabel('Quantity',{exact:true}).fill('10');
+ await open(page);await shot(page,'new-en-empty');await page.getByRole('button',{name:'New transfer',exact:true}).click();await selectLocation(page,'Main warehouse','Choose source store');await selectLocation(page,'Downtown shop','Choose destination store');
+ const scan=page.locator('#transfer-scan');await scan.fill('UNKNOWN');await scan.press('Enter');await page.getByRole('alert').waitFor();await scan.fill('001234567890');await scan.press('Enter');await page.waitForFunction(()=>document.activeElement?.id==='transfer-quantity-0');await page.locator('#transfer-quantity-0').fill('10');
  await shot(page,'new-en-editor');await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Stock transfers · Draft',exact:true}).waitFor();
  const doc=await db.stockTransfer.findFirstOrThrow({where:{businessId:business.id}});
  assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id,locationId:source.id}})).onHand.toFixed(4),'100.0000');
@@ -62,8 +62,8 @@ try{
  await action(sourcePage,'Dispatch goods');await sourcePage.getByRole('heading',{name:'Stock transfers · In transit',exact:true}).waitFor();assert.equal(await sourcePage.getByRole('button',{name:'Record arrival',exact:true}).count(),0);
  assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id,locationId:source.id}})).onHand.toFixed(4),'90.0000');assert.equal(await db.stockBalance.count({where:{businessId:business.id,locationId:destination.id}}),0);
  await detail(destinationPage,doc.reference);assert.equal(await destinationPage.getByRole('button',{name:'Record loss',exact:true}).count(),0);assert(!(await destinationPage.content()).includes('9.8765'));
- await destinationPage.getByRole('button',{name:'Record arrival',exact:true}).click();await destinationPage.getByLabel('Quantity',{exact:true}).fill('11');await destinationPage.getByRole('button',{name:'Review quantities',exact:true}).click();await destinationPage.getByRole('alert').waitFor();assert.equal(await db.transferEvent.count({where:{transferId:doc.id}}),0);
- await destinationPage.getByLabel('Quantity',{exact:true}).fill('4');
+ await destinationPage.getByRole('button',{name:'Record arrival',exact:true}).click();await destinationPage.locator('#event-quantity-0').fill('11');await destinationPage.getByRole('button',{name:'Review quantities',exact:true}).click();await destinationPage.getByRole('alert').waitFor();assert.equal(await db.transferEvent.count({where:{transferId:doc.id}}),0);
+ await destinationPage.locator('#event-quantity-0').fill('4');
  for(const lang of ['en','ar'])for(const width of [320,390,1440]){
   if(await destinationPage.evaluate(()=>document.documentElement.lang)!==lang)await chooseDisplayLanguage(destinationPage,lang);
   await destinationPage.setViewportSize({width,height:width<768?844:1100});
@@ -82,8 +82,8 @@ try{
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){
   await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);
   await open(page,lang);await shot(page,`new-${lang}-${width}-list`);await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).click();await page.getByRole('table').waitFor();await page.getByRole('heading',{name:lang==='ar'?'سجل الوصول والفروقات':'Arrival & discrepancy history',exact:true}).waitFor();await page.getByText('One bottle broken in transit; checked with driver',{exact:true}).waitFor();await shot(page,`new-${lang}-${width}-history`);
-  await open(page,lang);await page.getByRole('button',{name:lang==='ar'?'تحويل جديد':'New transfer',exact:true}).click();await choose(page,lang==='ar'?'اختيار موقع الإرسال':'Choose source location','Main warehouse');await choose(page,lang==='ar'?'اختيار موقع الاستلام':'Choose destination location','Downtown shop');
-  const localScan=page.getByLabel(lang==='ar'?'امسح الباركود أو أدخله':'Scan or enter a barcode',{exact:true});await localScan.fill('001234567890');await localScan.press('Enter');await page.getByLabel(lang==='ar'?'الكمية':'Quantity',{exact:true}).waitFor();await shot(page,`new-${lang}-${width}-editor`);
+  await open(page,lang);await page.getByRole('button',{name:lang==='ar'?'تحويل جديد':'New transfer',exact:true}).click();await selectLocation(page,'Main warehouse',lang==='ar'?'اختر متجر الإرسال':'Choose source store');await selectLocation(page,'Downtown shop',lang==='ar'?'اختر متجر الاستلام':'Choose destination store');
+  const localScan=page.locator('#transfer-scan');await localScan.fill('001234567890');await localScan.press('Enter');await page.locator('#transfer-quantity-0').waitFor();await shot(page,`new-${lang}-${width}-editor`);
  }
  assert.equal(errors.length,0,errors.join('; '));console.log('PASS: transfer draft, source-only dispatch, destination-only partial arrival, over-receive error, manager return/loss, conservation, AR/EN 320/390/768/1024/1440.');
 }catch(error){if(primaryPage)await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true});throw error;}
