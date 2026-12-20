@@ -1,16 +1,24 @@
 # Catalogue — current local implementation
 
-Updated 12 November 2026. Product CRUD/import, managed categories and units,
+Updated 20 December 2026. Product CRUD/import, managed categories and units,
 images, pack setup and retirement are implemented. Existing historical units and
 pack factors are immutable. The earlier implementation notes below retain their
 original verification history; this section supersedes their remaining-work lists.
 
 - `/products/references`: view/create up to 500 tenant-specific CATEGORY/UNIT
   definitions. Codes/names are fixed; PATCH `/:id` with revision/active retires or
-  reactivates definitions. Six built-in units always remain available. New custom
+  reactivates definitions. Seven built-in units always remain available. New custom
   units require an active definition, including Excel commit. Existing products
   keep their base units after retirement. Category text remains backwards-compatible;
   active definitions appear as suggestions, retired exact names cannot be newly used.
+- `PATCH /products/:id` with `revision` and `unit` lets a user with `catalogue.edit`
+  correct an unused product's base unit. A new unit must be built in or active in
+  this business (`422 UNIT_UNAVAILABLE`). The edit preserves numeric prices and
+  the minimum-stock threshold unless explicitly changed. The audit records both unit codes.
+  Existing stock balances, movements, FIFO layers, document lines (including drafts),
+  packs (including retired ones), non-voided rewards, or an unexpired opening-stock
+  preview for this product block the entire change (`409 PRODUCT_UNIT_IN_USE`).
+  Keeping the same unit still permits edits to other fields.
 - `/products/:id/image`: authenticated GET and revision-checked PUT of
   `{revision,fileBase64}` (null removes). JPEG/PNG/WebP up to 1 MB and 12 megapixels;
   animated/vector formats are rejected. Sharp decodes, strips metadata and re-encodes
@@ -35,9 +43,9 @@ quantity field and performs no stock movements. Migration 009 adds tenant-scoped
 products and multiple barcodes, protected by tenant-qualified foreign keys.
 
 Products contain name, SKU, category/subcategory/brand text, description, one base
-unit, purchase/selling prices, minimum-stock threshold and active state. SKU and
-base unit remain immutable. Basic units: piece, box, carton, kg, litre and metre.
-Boxes/cartons are independent units here; conversion to pieces is not implemented.
+unit, purchase/selling prices, minimum-stock threshold and active state. The SKU
+remains immutable. Built-in units include piece, box, carton, kg, gram, litre and
+metre. A unit correction does not convert stock or prices.
 
 Amounts and thresholds are decimal strings with at most 14 integral and 4 decimal
 digits, persisted as numeric(18,4), never rounded from JavaScript floats. Values

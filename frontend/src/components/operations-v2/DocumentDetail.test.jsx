@@ -114,12 +114,16 @@ test('exports the planned quantities of an unpriced order',async()=>{
 });
 for(const lang of ['en','ar'])test(`authorized receiving requires explicit review confirmation (${lang})`,async()=>{
  const c=operationsCopy[lang];await render({},lang);
+ const review=lang==='ar'?'المورد والمتجر والكميات':'supplier, store and quantities';
+ expect(host.textContent).toContain(review);
  expect(host.textContent).not.toContain(doc.reference);
  expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
  expect(host.querySelector('input[type="search"]')).toBeNull();
  await act(async()=>button(c.receiveNow).click());
  expect(writes()).toHaveLength(0);
  const dialog=host.querySelector('[role="dialog"]');expect(dialog.textContent).toContain('Supplier');expect(dialog.textContent).toContain('Shop');expect(dialog.textContent).toContain('Milk: 2');
+ expect(dialog.textContent).toContain(lang==='ar'?'إلى هذا المتجر':'to this store');
+ expect(dialog.textContent).toContain(review);
  await act(async()=>button(c.receiveNow,dialog).click());
  expect(writes()).toHaveLength(1);expect(writes()[0][1].body).toEqual({revision:0,action:'receive',confirm:true});
  expect(host.textContent).toContain(c.receiptCompletedHint);expect(button(c.receiveNow)).toBeUndefined();

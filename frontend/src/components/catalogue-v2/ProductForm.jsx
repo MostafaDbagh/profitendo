@@ -8,6 +8,7 @@ import { useResource } from '../business-v2/useBusinessApi';
 import { useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { Feedback, Modal, Select, buttonClass, primaryClass } from '../business-v2/UI';
+import { builtinUnits } from './units';
 
 
 export default function ProductForm({canDelete, product, cost, path, api, c, lang, close, done, returnFocus, initialName='', initialSku='', initialPurchasePrice='', initialUnit='PIECE', initialSellingPrice='', initialBarcodes='', draftScope='' }) {
@@ -26,6 +27,10 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
   }
   const [form,setForm]=useState(()=>product ? {...prepareFields(product),barcodes:product.barcodes.join('\n')} : {name:initialName,sku:initialSku,unit:initialUnit,category:'',brand:'',description:'',purchasePrice:initialPurchasePrice,sellingPrice:initialSellingPrice,minimumStock:'',active:true,barcodes:initialBarcodes});
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const units=references.data?.items.filter(r=>r.kind==='UNIT')||[];
+  const customUnits=units.filter(r=>r.active || r.code===product?.unit);
+  // Keep the actual selection visible while references load or a draft has an unavailable unit.
+  const missingUnit=form.unit && !builtinUnits.includes(form.unit) && !customUnits.some(r=>r.code===form.unit);
   const pendingCreate=useRef(null);
   const submitting=useRef(false);
  const draft=useLocalDraft(`product:${product?.id||'new'}:${product?.revision||0}${draftScope?`:${draftScope}`:''}`,{form},saved=>{pendingCreate.current=saved.form.pendingCreate||null;setForm(prepareFields(saved.form));});
@@ -36,7 +41,13 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
     body.minimumStock ||= '0';
     body.sellingPrice ||= '0';
     body.barcodes=form.barcodes.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
-    if(product)body.revision=product.revision;else{if(form.sku.trim())body.sku=form.sku;body.unit=form.unit;}
+    if(product){
+      body.revision=product.revision;
+      if(form.unit!==product.unit)body.unit=form.unit;
+    }else{
+      if(form.sku.trim())body.sku=form.sku;
+      body.unit=form.unit;
+    }
     if (!product) {
       const fingerprint = JSON.stringify(body);
       if (pendingCreate.current?.fingerprint !== fingerprint) {
@@ -47,13 +58,27 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
       setForm(savedForm);
       draft.checkpoint({form:savedForm});
     }
-    try{const saved=await api(product?`${path}/${product.id}`:path,{method:product?'PATCH':'POST',body});draft.clear();done(true,saved);}catch(e){setError(e.message);}finally{submitting.current=false;setBusy(false);}
+    try{
+      const saved=await api(product?`${path}/${product.id}`:path,{method:product?'PATCH':'POST',body});
+      draft.clear();
+      done(true,saved);
+    }catch(e){
+      if(product && e.message==='PRODUCT_UNIT_IN_USE')setForm(current=>({...current,unit:product.unit}));
+      setError(e.message);
+    }finally{submitting.current=false;setBusy(false);}
   }
   return <Modal title={c(product?'editProduct':'addProduct')} description={lang==='ar'?'بيانات المنتج فقط. أضف الكميات من استلام المخزون.':'Product details only. Add quantities through Receive stock.'} {...{close,returnFocus,c,lang,busy}}>
     <form onSubmit={save} className="space-y-4"><LocalDraftNotice {...{draft,lang,busy}}/><Feedback error={error} c={c} retry={error==='REVISION_CONFLICT'?()=>done(false):undefined}/>
       <fieldset disabled={busy||error==='REVISION_CONFLICT'} className="grid sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2"><Field id="product-name" label={c('productName')} placeholder={c('productNamePlaceholder')} value={form.name} onChange={set('name')} required minLength={2} maxLength={160}/></div>
-        {!product && <><Select id="product-unit" label={`${c('unit')} (${lang==='ar'?'اختياري':'optional'})`} value={form.unit} onChange={set('unit')}>{[...['PIECE','BOX','CARTON','KG','GRAM','LITRE','METRE'],...(references.data?.items.filter(r=>r.kind==='UNIT'&&r.active).map(r=>r.code)||[])].map(v=><option key={v} value={v}>{references.data?.items.find(r=>r.kind==='UNIT'&&r.code===v)?.name||c(v)}</option>)}</Select></>}
+        <div className={product&&cost?'min-w-0 sm:col-span-2':'min-w-0'}>
+          <Select id="product-unit" label={product?c('unit'):`${c('unit')} (${lang==='ar'?'اختياري':'optional'})`}
+            value={form.unit} onChange={set('unit')} disabled={error==='PRODUCT_UNIT_IN_USE'}>
+            {builtinUnits.map(code=><option key={code} value={code}>{c(code)}</option>)}
+            {customUnits.map(unit=><option key={unit.code} value={unit.code}>{unit.name}</option>)}
+            {missingUnit&&<option value={form.unit}>{form.unit}</option>}
+          </Select>
+        </div>
         {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} onChange={set(k)} dir="ltr" inputMode="decimal" required={k==='purchasePrice'} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
 
         <OptionalFields className="sm:col-span-2" hasValue={Boolean(form.category||form.brand||form.description||form.barcodes||Number(form.minimumStock)||(!product&&form.sku))}><div className="grid gap-4 sm:grid-cols-2">{!product&&<Field id="product-sku" label={c('sku')} placeholder="MILK-001" dir="ltr" value={form.sku} onChange={set('sku')} minLength={2} maxLength={60}/>}

@@ -16,7 +16,7 @@ export const productSchema=z.object({...fields,
   brand:fields.brand.default(''),description:fields.description.default(''),
   sellingPrice:decimal.default('0'),minimumStock:decimal.default('0'),active:z.boolean().default(true),barcodes:fields.barcodes.default([]),
 }).strict();
-export const patchSchema=z.object(fields).partial().extend({revision:z.number().int().nonnegative()}).strict().refine(value=>Object.keys(value).length>1);
+export const patchSchema=z.object({...fields,unit:productSchema.shape.unit}).partial().extend({revision:z.number().int().nonnegative()}).strict().refine(value=>Object.keys(value).length>1);
 export type ProductInput=z.infer<typeof productSchema>;
 export type ProductPatch=z.infer<typeof patchSchema>;
 export const importMatchSchema=z.object({keys:z.array(z.discriminatedUnion('kind',[

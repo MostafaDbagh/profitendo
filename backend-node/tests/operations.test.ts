@@ -581,3 +581,30 @@ it('receives credit stock once without cash and settles only the remaining suppl
  expect(await db.moneyEntry.count({where})).toBe(2);
  expect(await stock()).toBe(before+144);
 });
+
+it('prevents a unit correction from relabeling opening previews, draft receipts or posted quantities',async()=>{
+ const item=await db.product.create({data:{businessId:business,sku:'COFFEE',name:'Coffee',unit:'PIECE',purchasePrice:'0.07',sellingPrice:'0'}});
+ const root='/api/businesses/'+business;
+ const patch=(revision:number,unit:string,name='Coffee')=>request(app).patch(root+'/products/'+item.id)
+  .set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token))
+  .send({revision,unit,name});
+ const preview=await request(app).post(root+'/workflows/migration/preview')
+  .set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token))
+  .send({clientKey:randomUUID(),locationId:location,reason:'Initial quantity',rows:[{sku:item.sku,quantity:'3'}]})
+  .expect(201);
+ try {
+  expect((await patch(0,'GRAM').expect(409)).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
+  await db.migrationPreview.update({where:{id:preview.body.id},data:{expiresAt:new Date(0)}});
+  expect((await patch(0,'GRAM').expect(200)).body.unit).toBe('GRAM');
+ } finally {
+  await db.migrationPreview.delete({where:{id:preview.body.id}});
+ }
+ const receipt=await draft({paymentTerms:'CREDIT',lines:[{productId:item.id,quantity:'10'}]});
+ expect(receipt.lines[0].unit).toBe('GRAM');
+ expect((await patch(1,'KG','Rejected name').expect(409)).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
+ expect(await db.product.findUniqueOrThrow({where:{id:item.id}})).toMatchObject({name:'Coffee',unit:'GRAM',revision:1});
+ expect((await receiveDirect(receipt)).status).toBe(200);
+ expect((await patch(1,'KG').expect(409)).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
+ expect((await patch(1,'GRAM','Fresh coffee').expect(200)).body.name).toBe('Fresh coffee');
+ expect((await get('/purchases/'+receipt.id)).body.lines[0]).toMatchObject({unit:'GRAM',baseQuantity:'10.0000'});
+});

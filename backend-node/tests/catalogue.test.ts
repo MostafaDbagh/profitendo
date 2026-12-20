@@ -84,8 +84,8 @@ it('matches exact SKUs within the tenant and rejects ambiguous codes',async()=>{
  await db.productBarcode.deleteMany({where:{productId:collision.body.id}});
  await db.product.delete({where:{id:collision.body.id}});
 });
-it('checks revisions, immutable units/SKUs and purchase-cost permissions on writes',async()=>{
- expect((await write(`/${productId}`,{revision:0,unit:'PIECE'},owner,'patch')).status).toBe(422);
+it('checks revisions, unit format, immutable SKUs and purchase-cost permissions on writes',async()=>{
+ expect((await write(`/${productId}`,{revision:0,unit:'not a unit'},owner,'patch')).status).toBe(422);
  expect((await write(`/${productId}`,{revision:0,sku:'CHANGED'},owner,'patch')).status).toBe(422);
  const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:manager.user.id}}});
  await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'catalogue.cost':false}}});
@@ -94,6 +94,38 @@ it('checks revisions, immutable units/SKUs and purchase-cost permissions on writ
  expect((await write(`/${productId}`,{revision:0,name:'Stale'},owner,'patch')).body.error.code).toBe('REVISION_CONFLICT');
  expect((await get('/barcode?value=ALT-01')).body.product.id).toBe(productId);
  const audit=await db.authAudit.findFirstOrThrow({where:{businessId:business,action:'product.updated'}});expect(JSON.stringify(audit.changes)).not.toContain('3.75');
+});
+it('corrects unused units with catalogue edit permission, tenant-scoped references and a revision check',async()=>{
+ const item=await write('',{...input('UNIT-CORRECTION',['001234567891']),name:'Ground coffee',unit:'PIECE'});
+ expect(item.status).toBe(201);
+ const path='/'+item.body.id;
+ const change={revision:0,unit:'GRAM'};
+ expect((await write(path,change,staff,'patch')).status).toBe(403);
+ expect((await write(path,change,foreign,'patch',other)).status).toBe(404);
+ const result=await write(path,change,manager,'patch');
+ expect(result.status,result.text).toBe(200);
+ expect(result.body).toMatchObject({unit:'GRAM',revision:1,sku:item.body.sku,barcodes:item.body.barcodes});
+ expect(result.body).not.toHaveProperty('purchasePrice');
+ expect((await get('/barcode?value=001234567891')).body.product).toMatchObject({
+  unit:'GRAM',purchasePrice:item.body.purchasePrice,sellingPrice:item.body.sellingPrice,minimumStock:item.body.minimumStock,
+ });
+ expect((await write(path,{revision:0,unit:'BOX'},owner,'patch')).body.error.code).toBe('REVISION_CONFLICT');
+ const audit=await db.authAudit.findFirstOrThrow({where:{businessId:business,action:'product.updated',targetId:item.body.id}});
+ expect(audit.changes).toMatchObject({fields:['unit'],unit:{from:'PIECE',to:'GRAM'}});
+
+ const ref={kind:'UNIT',code:'SCOOP',name:'Scoop'};
+ expect((await write('/references',ref,foreign,'post',other)).status).toBe(201);
+ const custom={revision:1,unit:ref.code};
+ const foreignUnit=await write(path,custom,owner,'patch');
+ expect(foreignUnit.status).toBe(422);
+ expect(foreignUnit.body.error.code).toBe('UNIT_UNAVAILABLE');
+ const local=await write('/references',ref);
+ expect(local.status).toBe(201);
+ expect((await write(path,custom,owner,'patch')).body).toMatchObject({unit:ref.code,revision:2});
+ expect((await write('/references/'+local.body.id,{revision:0,active:false},owner,'patch')).status).toBe(200);
+ expect((await write(path,{revision:2,unit:ref.code,name:'Coffee'},owner,'patch')).body).toMatchObject({name:'Coffee',unit:ref.code,revision:3});
+ expect((await write(path,{revision:3,unit:'GRAM'},owner,'patch')).status).toBe(200);
+ expect((await write(path,{revision:4,unit:ref.code},owner,'patch')).body.error.code).toBe('UNIT_UNAVAILABLE');
 });
 it('creates immutable tenant-scoped packs and converts exactly without stock or price changes',async()=>{
  const path=`/${productId}/packs`;
@@ -154,7 +186,10 @@ it('manages tenant units and images, and retires packs without rewriting history
  expect((await write(`${path}/image`,{revision:0,fileBase64:null},owner,'put')).status).toBe(409);
  expect((await write(`${path}/image`,{revision:1,fileBase64:null},owner,'put')).status).toBe(200);
  const pack=await write(`${path}/packs`,{name:'Old carton',baseQuantity:'12'});expect(pack.status).toBe(201);
+ const changeUnit=()=>write(path,{revision:2,unit:'GRAM'},owner,'patch');
+ expect((await changeUnit()).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
  expect((await write(`${path}/packs/${pack.body.id}/retire`,{confirm:true})).status).toBe(200);
+ expect((await changeUnit()).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
  expect((await get(`${path}/packs`)).body.items[0].retiredAt).toBeTruthy();
  expect((await write(`${path}/packs/${pack.body.id}/convert`,{quantity:'2'})).body.baseQuantity).toBe('24.0000');
 });

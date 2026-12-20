@@ -230,6 +230,75 @@ test.each([
  })});
 });
 
+describe('product unit corrections', () => {
+  async function editor(lang, unit='PIECE', blocked=false) {
+    localStorage.setItem('profitlens_lang',lang);
+    const items=[
+      {kind:'UNIT',code:'BOTTLE',name:'Bottle',active:true},
+      {kind:'UNIT',code:'BAG',name:'Bag',active:false},
+    ];
+    const api=jest.fn(async (path, options)=>{
+      if (options.method!=='PATCH') return {items};
+      if (blocked && options.body.unit) throw new Error('PRODUCT_UNIT_IN_USE');
+      return options.body;
+    });
+    const product={...milk,unit,revision:2};
+    const done=jest.fn();
+    await act(async()=>root.render(<LanguageProvider>
+      <ProductForm product={product} cost={false} path="/products" api={api}
+        lang={lang} c={key=>businessCopy[lang][key]??key} close={()=>{}} done={done}/>
+    </LanguageProvider>));
+    const select=host.querySelector('#product-unit');
+    const change=value=>act(()=>{
+      select.value=value;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    const save=()=>act(async()=>select.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+    return {api,done,select,change,save};
+  }
+
+  test.each(['ar','en'])('edits Piece to Gram without writing a cost or SKU (%s)',async lang=>{
+    const {api,select,change,save,done}=await editor(lang);
+    expect(select.labels[0].textContent).toBe(businessCopy[lang].unit);
+    expect(select.value).toBe('PIECE');
+    expect(select.querySelector('[value=BAG]')).toBeNull();
+    change('GRAM');
+    expect(select.selectedOptions[0].textContent).toBe(businessCopy[lang].GRAM);
+    await save();
+    expect(api).toHaveBeenLastCalledWith('/products/milk',{method:'PATCH',body:expect.objectContaining({unit:'GRAM',revision:2})});
+    const body=api.mock.calls.at(-1)[1].body;
+    expect(body).not.toHaveProperty('purchasePrice');
+    expect(body).not.toHaveProperty('sku');
+    expect(done).toHaveBeenCalledWith(true,body);
+  });
+
+  test('keeps an existing retired unit and allows switching to an active custom unit',async()=>{
+    const {api,select,change,save}=await editor('en','BAG');
+    expect(select.selectedOptions[0].textContent).toBe('Bag');
+    await save();
+    expect(api.mock.calls.at(-1)[1].body).not.toHaveProperty('unit');
+    change('BOTTLE');
+    await save();
+    expect(api.mock.calls.at(-1)[1].body.unit).toBe('BOTTLE');
+  });
+
+  test('restores a locked unit and retains other edits for a separate save',async()=>{
+    const {api,select,change,save,done}=await editor('ar','PIECE',true);
+    act(()=>fill(host.querySelector('#product-name'),'Fresh milk'));
+    change('GRAM');
+    await save();
+    expect(done).not.toHaveBeenCalled();
+    expect(host.querySelector('[role=alert]').textContent).toContain('الوحدة الأصلية');
+    expect(select.value).toBe('PIECE');
+    expect(select.disabled).toBe(true);
+    await save();
+    const body=api.mock.calls.at(-1)[1].body;
+    expect(body.name).toBe('Fresh milk');
+    expect(body).not.toHaveProperty('unit');
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+});
+
 test('restoring an edit draft preserves the price being typed and formats the untouched price', async () => {
  const context={business:{id:'shop'},membershipId:'owner',permissions:{}};
  const product={...milk,revision:2};

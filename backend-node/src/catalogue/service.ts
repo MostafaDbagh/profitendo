@@ -20,6 +20,26 @@ function unique(error:unknown):never {
   if((error as {code?:string}).code==='P2002')throw new ApiError(409,'PRODUCT_IDENTIFIER_EXISTS','SKU or barcode already belongs to a product in this business');
   throw error;
 }
+
+// Check only actual unit changes, in the same serializable transaction as the edit.
+// Even a zero balance can have history. Drafts and retired packs retain quantities.
+async function requireUnusedUnit(tx:Tx, businessId:string, productId:string) {
+  const [row] = await tx.$queryRaw<{used:boolean}[]>`
+    SELECT EXISTS (SELECT 1 FROM stock_balances WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM stock_movements WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM fifo_layers WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM product_packs WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM purchase_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM sale_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM transfer_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM adjustment_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
+        OR EXISTS (SELECT 1 FROM loyalty_rewards WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid AND NOT voided)
+        OR EXISTS (SELECT 1 FROM migration_previews WHERE business_id=${businessId}::uuid
+                   AND completed_id IS NULL AND expires_at > now()
+                   AND payload->'lines' @> ${JSON.stringify([{productId}])}::jsonb) AS used`;
+  if(row!.used)throw new ApiError(409,'PRODUCT_UNIT_IN_USE','This product already has quantities recorded in its current unit');
+}
+
 export class CatalogueService {
   constructor(readonly auth:AuthService){}
   async list(ctx:AuthContext,businessId:string,query:{page:number;search?:string;state:'active'|'inactive'|'all'}){
@@ -109,7 +129,9 @@ export class CatalogueService {
       if(input.active===false&&current.active&&!access.permissions['catalogue.delete'])throw new ApiError(403,'FORBIDDEN','Deactivation permission required');
       if(current.revision!==input.revision)throw conflict();
       if(input.active && !current.active && !(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required to reactivate products');
-      await validateReferences(tx,businessId,{category:input.category},current.category);
+      const newUnit=input.unit!==current.unit?input.unit:undefined;
+      await validateReferences(tx,businessId,{category:input.category,unit:newUnit},current.category);
+      if(newUnit)await requireUnusedUnit(tx,businessId,current.id);
       const {revision,barcodes,...data}=input;
       const changed=await tx.product.updateMany({where:{id,businessId,revision},data:{...data,revision:{increment:1}}});if(!changed.count)throw conflict();
       if(input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice) && !access.business.fifoStartedAt){
@@ -119,7 +141,10 @@ export class CatalogueService {
       }
       if(barcodes!==undefined){await tx.productBarcode.deleteMany({where:{businessId,productId:id}});await tx.productBarcode.createMany({data:barcodes.map(value=>({businessId,productId:id,value}))});}
       // The general business audit must not leak confidential price values.
-      await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'product.updated',targetId:id,changes:{fields:Object.keys(input).filter(key=>key!=='revision')}}});
+      await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'product.updated',targetId:id,changes:{
+        fields:Object.keys(input).filter(key=>key!=='revision'),
+        ...(newUnit?{unit:{from:current.unit,to:newUnit}}:{}),
+      }}});
       return present(await tx.product.findUniqueOrThrow({where:{id},include:{barcodes:true}}),access.permissions['catalogue.cost']);
     });}catch(error){return unique(error);}
   }
