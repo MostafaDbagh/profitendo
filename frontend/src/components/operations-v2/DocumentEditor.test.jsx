@@ -267,3 +267,26 @@ test.each(['ar','en'])('switching back to credit saves CREDIT without a payment 
  const writes=api.mock.calls.filter(([,options])=>options?.method);
  expect(writes).toEqual([[expect.stringContaining('/purchases/receipt'),expect.objectContaining({method:'PATCH',body:expect.objectContaining({paymentTerms:'CREDIT'})})]]);
 });
+
+test.each(['ar','en'])('previews the net unit cost and saves the discount separately from the quote (%s)',async lang=>{
+ const line={...product,unit:'GRAM',baseQuantity:'250',unitCost:'0.0480',originalUnitCost:'0.0600'};
+ await render(lang,{}, {document:{...doc,lines:[line],discount:'3.0000'}});
+ const discount=host.querySelector('#receipt-discount');
+ expect(discount.value).toBe('3');
+ expect(host.querySelector('#line-cost-0').value).toBe('0.06');
+ expect(host.textContent).toContain('0.048 USD');
+ expect(host.textContent).toContain('12.00 USD');
+ for(const value of ['15.01','-2','1.001']){
+  act(()=>fill(discount,value));
+  expect(host.querySelector('#discount-error')).not.toBeNull();
+  expect(discount.form.querySelector('[type=submit]').disabled).toBe(true);
+ }
+ act(()=>fill(discount,'1.50'));
+ expect(host.textContent).toContain('13.50 USD');
+ await act(async()=>discount.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.mock.calls.at(-1)[1].body).toMatchObject({discount:'1.50',lines:[{unitCost:'0.06',quantity:'250'}]});
+});
+test('hides invoice discount without cost access',async()=>{
+ await render('ar',{'catalogue.cost':false});
+ expect(host.querySelector('#receipt-discount')).toBeNull();
+});

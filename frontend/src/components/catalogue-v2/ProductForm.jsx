@@ -63,17 +63,16 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
       draft.clear();
       done(true,saved);
     }catch(e){
-      if(product && e.message==='PRODUCT_UNIT_IN_USE')setForm(current=>({...current,unit:product.unit}));
       setError(e.message);
     }finally{submitting.current=false;setBusy(false);}
   }
-  return <Modal title={c(product?'editProduct':'addProduct')} description={lang==='ar'?'بيانات المنتج فقط. أضف الكميات من استلام المخزون.':'Product details only. Add quantities through Receive stock.'} {...{close,returnFocus,c,lang,busy}}>
+  return <Modal title={c(product?'editProduct':'addProduct')} description={product ? undefined : lang==='ar'?'بيانات المنتج فقط. أضف الكميات من استلام المخزون.':'Product details only. Add quantities through Receive stock.'} {...{close,returnFocus,c,lang,busy}}>
     <form onSubmit={save} className="space-y-4"><LocalDraftNotice {...{draft,lang,busy}}/><Feedback error={error} c={c} retry={error==='REVISION_CONFLICT'?()=>done(false):undefined}/>
       <fieldset disabled={busy||error==='REVISION_CONFLICT'} className="grid sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2"><Field id="product-name" label={c('productName')} placeholder={c('productNamePlaceholder')} value={form.name} onChange={set('name')} required minLength={2} maxLength={160}/></div>
         <div className={product&&cost?'min-w-0 sm:col-span-2':'min-w-0'}>
           <Select id="product-unit" label={product?c('unit'):`${c('unit')} (${lang==='ar'?'اختياري':'optional'})`}
-            value={form.unit} onChange={set('unit')} disabled={error==='PRODUCT_UNIT_IN_USE'}>
+            value={form.unit} onChange={set('unit')}>
             {builtinUnits.map(code=><option key={code} value={code}>{c(code)}</option>)}
             {customUnits.map(unit=><option key={unit.code} value={unit.code}>{unit.name}</option>)}
             {missingUnit&&<option value={form.unit}>{form.unit}</option>}

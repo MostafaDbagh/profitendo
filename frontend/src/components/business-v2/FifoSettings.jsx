@@ -8,12 +8,12 @@ import { useState } from 'react';
 import { useResource } from './useBusinessApi';
 import { Field } from '../auth-v2/Fields';
 import { Feedback, Modal, buttonClass, panelClass, primaryClass } from './UI';
-import { decimalPattern, format, scale } from '../completion-v2/Shared';
+import { decimalPattern, format, scale, scaleTotal } from '../completion-v2/Shared';
 
 const copy = {
   en: {
     title: 'Which cost do we use to calculate profit?',
-    current: 'Right now, we use the purchase cost on the product page.',
+    current: 'We use the product cost. Discounted purchases update the average cost at the receiving location.',
     hint: 'If you buy the same product at different prices, you can use the cost of the oldest items first. When those sell out, we use the next purchase cost.',
     active: 'You’re using the oldest purchase cost first.',
     activeHint:
@@ -47,7 +47,7 @@ const copy = {
   },
   ar: {
     title: 'أيّ تكلفة نعتمد لحساب ربحك؟',
-    current: 'حالياً نستخدم تكلفة الشراء المسجّلة في صفحة المنتج.',
+    current: 'نستخدم تكلفة المنتج، وعند استلام مشتريات بخصم نحدّث متوسط التكلفة في موقع الاستلام.',
     hint: 'إذا اشتريت المنتج نفسه بأسعار مختلفة، يمكنك البدء بتكلفة الدفعة الأقدم. بعد بيع كل قطعها نستخدم تكلفة الدفعة التالية.',
     active: 'تستخدم الآن تكلفة الدفعة الأقدم أولاً.',
     activeHint: 'عند البيع نستخدم تكلفة أقدم دفعة متبقية في هذا الموقع. بعد بيع كل قطعها نستخدم تكلفة الدفعة التالية.',
@@ -106,8 +106,10 @@ function StockValueChange({ data, costs, c }) {
     const quantity = scale(line.quantity);
     const cost = scale(costs[line.balanceId] ?? line.suggestedCost);
     if (cost === null || cost < 0n) return null;
-    before += roundedLineValue(quantity, scale(line.suggestedCost), digits);
-    after += roundedLineValue(quantity, cost, digits);
+    const suggested = scale(line.suggestedCost);
+    const original = scaleTotal(line.carryingValue) ?? roundedLineValue(quantity, suggested, digits);
+    before += original;
+    after += cost === suggested ? original : roundedLineValue(quantity, cost, digits);
   }
   if (before === after) return null;
   return (

@@ -42,6 +42,33 @@ receiving defaults to the approved order's cost. Draft edits preserve existing
 line costs when the caller cannot view/change them. General audit entries contain
 status, identifiers and field names, not financial values.
 
+## Receipt discounts and cost history
+
+The optional receipt discount is a fixed amount in the document currency. It
+requires catalogue cost access. Allocate integer minor units against rounded
+line totals by largest remainder, breaking ties by product ID. All discounted
+lines store the original quote and net amount, including lines allocated zero
+minor units. Reopening a draft starts from its original quotes. Settlement,
+supplier returns, history, CSV and reports use the net amounts.
+
+In FIFO, each new layer holds its exact net value. Without FIFO, the first
+discounted receipt combines its net amount with the receiving location’s existing
+stock value. Subsequent receipts there add their invoice costs to that balance.
+Sales and transfers take a proportional share of the remaining amount, with the
+final withdrawal taking the remainder. Depletion or explicit catalogue
+revaluation ends this local valuation. A receipt never edits the catalogue price
+or another location’s stock. Unaffected balances retain catalogue valuation.
+
+Payment terms describe the original receipt. Blank historical terms remain
+unknown. Unit edits correct labels without converting quantities. Existing
+receipt lines and movements keep their original units. Review affected drafts
+by removing and adding the product again before posting. Older opening-stock
+previews without unit snapshots need a fresh preview.
+
+Apply migrations 202612200001_receipt_discount and 202612200002_local_stock_cost
+before the updated API. The second snapshots the current unit for pre-migration
+movements without updating the append-only ledger.
+
 ## Supplier records
 
 Tenant-unique immutable code; name, contact person, phone, email, address, notes,

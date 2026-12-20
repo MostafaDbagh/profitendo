@@ -35,7 +35,7 @@ export class WorkflowService{
   }
   const d=await tx.purchaseDocument.findFirst({where:{id,businessId:bid,kind:'RECEIPT',status:'COMPLETED'},include:{lines:true}});if(!d?.locationId)fail('NOT_FOUND',404);
   await requireLocation(this.auth,tx,ctx,bid,d.locationId,'purchasing.view',false);const digits=currencyDigits(d.currency);
-  return {locationId:d.locationId,reference:purchaseReference(d),currency:d.currency,digits,lines:d.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.baseQuantity.toFixed(4),tax:'0.0000',total:lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits),unitCost:l.unitCost.toFixed(4)}))};
+  return {locationId:d.locationId,reference:purchaseReference(d),currency:d.currency,digits,lines:d.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.baseQuantity.toFixed(4),tax:'0.0000',total:l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits),unitCost:l.unitCost.toFixed(4)}))};
  }
  async sourceView(ctx:AuthContext,bid:string,kind:string,id:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,bid,'returns.view');const source=await this.source(tx,ctx,bid,kind,id),a=await requireLocation(this.auth,tx,ctx,bid,source.locationId,'returns.view',false);
@@ -74,6 +74,7 @@ export class WorkflowService{
     const origin=source?.lines.find(l=>l.id===entry.sourceLineId&&l.productId===entry.productId);if(source&&!origin)fail('SOURCE_LINE_INVALID',422);
     const balance=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:input.locationId,productId:p.id}}),expected=balance?.onHand.toFixed(4)??'0.0000',snapshotToken=await stockSnapshot(tx,bid,input.locationId,p.id);
     if(input.kind==='COUNT'&&(entry.snapshotToken!==snapshotToken||scaled(entry.expected!)!==scaled(expected)))fail('COUNT_STALE');
+    if(entry.unit!==undefined&&entry.unit!==p.unit)fail('COUNT_STALE');
     if(input.kind==='OPENING'&&snapshotToken)fail('OPENING_STOCK_EXISTS');
     let amount='0.0000',tax='0.0000';if(origin){const used=await this.used(tx,bid,origin.id);if(used.quantity+scaled(entry.quantity)>scaled(origin.quantity))fail('RETURN_QUANTITY_EXCEEDED');amount=credit(origin.total,origin.quantity,used.quantity,used.amount,scaled(entry.quantity),digits);if(scaled(origin.total)>0n)tax=credit(origin.tax,origin.total,used.amount,used.tax,scaled(amount),digits);}
     const delta=input.kind==='COUNT'?scaled(entry.quantity)-scaled(expected):input.kind==='DAMAGE'||input.kind==='SUPPLIER_RETURN'?-scaled(entry.quantity):entry.condition==='DAMAGED'?0n:scaled(entry.quantity);total+=scaled(amount);
@@ -95,8 +96,16 @@ export class WorkflowService{
    for(const l of [...d.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
     let amount=l.amount.toFixed(4),tax=l.tax.toFixed(4);
     if(source){const origin=source.lines.find(x=>x.id===l.sourceLineId)!;const used=await this.used(tx,bid,origin.id);if(used.quantity+scaled(l.quantity.toFixed(4))>scaled(origin.quantity))fail('RETURN_QUANTITY_EXCEEDED');amount=credit(origin.total,origin.quantity,used.quantity,used.amount,scaled(l.quantity.toFixed(4)),d.currencyDigits);if(scaled(origin.total)>0n)tax=credit(origin.tax,origin.total,used.amount,used.tax,scaled(amount),d.currencyDigits);if(scaled(amount)!==scaled(l.amount.toFixed(4))||scaled(tax)!==scaled(l.tax.toFixed(4)))fail('RETURN_VALUE_CHANGED');}
-    if(d.kind==='COUNT'||d.kind==='OPENING'){const latest=await stockSnapshot(tx,bid,d.locationId,l.productId);if(latest!==l.snapshotToken)fail('COUNT_STALE');const b=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:d.locationId,productId:l.productId}});if((b?.onHand.toFixed(4)??'0.0000')!==l.expected.toFixed(4))fail('COUNT_STALE');}
+    if(d.kind==='COUNT'||d.kind==='OPENING'){if(!await tx.product.count({where:{businessId:bid,id:l.productId,unit:l.unit}}))fail('COUNT_STALE');const latest=await stockSnapshot(tx,bid,d.locationId,l.productId);if(latest!==l.snapshotToken)fail('COUNT_STALE');const b=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:d.locationId,productId:l.productId}});if((b?.onHand.toFixed(4)??'0.0000')!==l.expected.toFixed(4))fail('COUNT_STALE');}
     let layers:CostSlice[]|undefined,costAmount:string|undefined;
+    if(d.kind==='CUSTOMER_RETURN'&&l.sourceLineId&&!a.business.fifoStartedAt){
+     const prior=await originalLayers(tx,bid,'SALE',l.sourceLineId);
+     if(prior){
+      const used=await this.used(tx,bid,l.sourceLineId);
+      layers=sliceCosts(prior,used.quantity,scaled(l.quantity.toFixed(4)),d.currencyDigits);
+      costAmount=sliceCostAmount(prior,used.quantity,scaled(l.quantity.toFixed(4)),d.currencyDigits);
+     }
+    }
     if(a.business.fifoStartedAt&&d.kind==='CUSTOMER_RETURN'&&l.sourceLineId){
      const original=await tx.saleLine.findFirstOrThrow({where:{businessId:bid,id:l.sourceLineId},include:{sale:{select:{completedAt:true}}}});
      const originalCost=await originalLayers(tx,bid,'SALE',l.sourceLineId)??[{amount:original.costAmount?.toFixed(4),quantity:original.baseQuantity.toFixed(4),unitCost:original.unitCost.toFixed(4),acquiredAt:(original.sale.completedAt??new Date()).toISOString(),originId:l.sourceLineId}];

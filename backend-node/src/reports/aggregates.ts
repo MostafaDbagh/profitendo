@@ -93,9 +93,9 @@ export async function receiptTotals(tx: Tx, businessId: string, range: Range, sc
     Prisma.sql`WHEN ${currency} THEN ${currencyDigits(currency)}::int`), ' ');
   const [result] = await tx.$queryRaw<{ amount: string; largest: string }[]>`
     WITH amounts AS (
-      SELECT round(l.base_quantity * l.unit_cost, CASE d.currency ${precision} END) AS amount
+      SELECT coalesce(l.net_amount,round(l.base_quantity * l.unit_cost, CASE d.currency ${precision} END)) AS amount
       FROM purchase_documents d CROSS JOIN LATERAL (
-        SELECT base_quantity, unit_cost
+        SELECT base_quantity, unit_cost, net_amount
         FROM purchase_lines WHERE business_id = d.business_id AND document_id = d.id OFFSET 0
       ) l
       WHERE d.business_id = ${businessId}::uuid AND d.kind = 'RECEIPT' AND d.status = 'COMPLETED'

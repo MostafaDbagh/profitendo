@@ -212,7 +212,7 @@ test('stock confirmation includes already staged products and retries with the s
  await click('Confirm import and receive stock');
  expect(host.querySelector('[role=alert]')).not.toBeNull();
  await click('Confirm import and receive stock');
- expect(postStock.mock.calls[0]).toEqual([[{productId:'p',quantity:'3',unitCost:'3'}],'test-import-id']);
+ expect(postStock.mock.calls[0]).toEqual([[{productId:'p',unit:'LITRE',quantity:'3',unitCost:'3'}],'test-import-id']);
  expect(postStock.mock.calls[1]).toEqual(postStock.mock.calls[0]);
  expect(host.querySelector('[role="dialog"]')).toBeNull();
  expect(host.querySelector('[role="status"]').textContent).toContain('Product stock updated');
@@ -305,7 +305,7 @@ test('bulk exclusion targets the selected group and confirms only the included q
  await click('Exclude rows needing review (2)');
  expect(button('Recheck rows')).toBeUndefined();
  await click('Confirm import and receive stock');
- expect(postStock.mock.calls[0][0]).toEqual([{productId:product.id,quantity:'2',unitCost:'3'}]);
+ expect(postStock.mock.calls[0][0]).toEqual([{productId:product.id,unit:'LITRE',quantity:'2',unitCost:'3'}]);
  expect(api).toHaveBeenCalledTimes(reads);
 });
 

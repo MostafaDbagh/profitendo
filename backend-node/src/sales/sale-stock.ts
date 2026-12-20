@@ -3,7 +3,7 @@ import { ApiError } from '../errors.js';
 import type { Prisma, SaleLine } from '../generated/prisma/client.js';
 import { fixed, scaled } from '../operations/decimal.js';
 import { costOf, takeLayerBatch } from '../operations/fifo.js';
-import { catalogueChange } from '../operations/valuation.js';
+import { catalogueChange, withdrawalCost } from '../operations/valuation.js';
 import { checked, currencyDigits, lineGross } from './money.js';
 
 type Line = Pick<SaleLine, 'id' | 'productId' | 'baseQuantity' | 'unitCost'>;
@@ -15,7 +15,7 @@ type Checkout = {
   currencyDigits: number;
   lines: Line[];
 };
-type Balance = { productId: string; onHand: string; reserved: string; price: string };
+type Balance = { productId: string; onHand: string; reserved: string; price: string; held: string|null };
 
 // Called only for an authorized, locked draft in its checkout transaction.
 // A product may occur on several lines (packs and singles). Lock each balance
@@ -42,7 +42,7 @@ export async function postSaleStock(
   const products = [...new Set(lines.filter(l => !posted.has(l.id)).map(l => l.productId))];
   const rows = await tx.$queryRaw<Balance[]>`
     SELECT b.product_id AS "productId", b.on_hand::text AS "onHand", b.reserved::text,
-           p.purchase_price::text AS price
+           p.purchase_price::text AS price,b.carrying_value::text AS held
     FROM stock_balances b JOIN products p ON p.business_id=b.business_id AND p.id=b.product_id
     WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid
       AND b.product_id=ANY(${products}::uuid[])
@@ -76,7 +76,14 @@ export async function postSaleStock(
     };
     if (business.fifo) withdrawals.push({ productId, amount: sold });
     else {
-      const amount = checked(-catalogueChange(before, after, scaled(balance.price), digits));
+      const amount = checked(balance.held===null
+        ? -catalogueChange(before, after, scaled(balance.price), digits)
+        : withdrawalCost(scaled(balance.held),before,sold,digits));
+      if(balance.held!==null){
+        balance.held=after?fixed(scaled(balance.held)-scaled(amount)):null;
+        move.costLayers=[{quantity:fixed(sold),unitCost:fixed((scaled(amount)*10000n+sold/2n)/sold),
+          amount,originId:line.id,acquiredAt:new Date().toISOString()}];
+      }
       move.costAmount = amount;
       cost += scaled(amount);
     }
@@ -94,8 +101,8 @@ export async function postSaleStock(
   }
   if (moves.length) {
     const updated = await tx.$executeRaw`
-      UPDATE stock_balances b SET on_hand=r."onHand", updated_at=now()
-      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("productId" uuid,"onHand" numeric)
+      UPDATE stock_balances b SET on_hand=r."onHand", carrying_value=r.held, updated_at=now()
+      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("productId" uuid,"onHand" numeric,held numeric)
       WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid
         AND b.product_id=r."productId" AND r."onHand">=b.reserved`;
     if (updated !== rows.length) throw new ApiError(409, 'INSUFFICIENT_STOCK', 'Insufficient available stock');

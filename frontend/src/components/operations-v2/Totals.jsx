@@ -13,7 +13,7 @@ const fixed = (n, p) => {
 };
 export const formatPurchaseAmount = (value, currency) =>
   formatMoneyAmount(value, undefined, 'en-US', currencyPrecision(currency));
-export default function Totals({ lines, c, currency, cost, base = false }) {
+export default function Totals({ lines, c, currency, cost, net, base = false }) {
   const digits = currencyPrecision(currency);
   const totals = new Map();
   let value = 0n,
@@ -45,12 +45,15 @@ export default function Totals({ lines, c, currency, cost, base = false }) {
       ))}
       {cost && valid && (
         <p className="font-semibold text-slate-900">
-          {c('totalValue')}:{' '}
+          {c(net?'beforeDiscount':'totalValue')}:{' '}
           <span dir="ltr" className="tabular-nums">
             {formatPurchaseAmount(fixed(value, 4), currency)} {currency}
           </span>
         </p>
       )}
+      {cost && valid && net && <p aria-live="polite" className="font-bold text-emerald-700">
+        {c('afterDiscount')} <bdi dir="ltr">{formatPurchaseAmount(net,currency)} {currency}</bdi>
+      </p>}
     </div>
   );
 }

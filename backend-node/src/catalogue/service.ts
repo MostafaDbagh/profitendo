@@ -21,25 +21,6 @@ function unique(error:unknown):never {
   throw error;
 }
 
-// Check only actual unit changes, in the same serializable transaction as the edit.
-// Even a zero balance can have history. Drafts and retired packs retain quantities.
-async function requireUnusedUnit(tx:Tx, businessId:string, productId:string) {
-  const [row] = await tx.$queryRaw<{used:boolean}[]>`
-    SELECT EXISTS (SELECT 1 FROM stock_balances WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM stock_movements WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM fifo_layers WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM product_packs WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM purchase_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM sale_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM transfer_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM adjustment_lines WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid)
-        OR EXISTS (SELECT 1 FROM loyalty_rewards WHERE business_id=${businessId}::uuid AND product_id=${productId}::uuid AND NOT voided)
-        OR EXISTS (SELECT 1 FROM migration_previews WHERE business_id=${businessId}::uuid
-                   AND completed_id IS NULL AND expires_at > now()
-                   AND payload->'lines' @> ${JSON.stringify([{productId}])}::jsonb) AS used`;
-  if(row!.used)throw new ApiError(409,'PRODUCT_UNIT_IN_USE','This product already has quantities recorded in its current unit');
-}
-
 export class CatalogueService {
   constructor(readonly auth:AuthService){}
   async list(ctx:AuthContext,businessId:string,query:{page:number;search?:string;state:'active'|'inactive'|'all'}){
@@ -131,7 +112,7 @@ export class CatalogueService {
       if(input.active && !current.active && !(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required to reactivate products');
       const newUnit=input.unit!==current.unit?input.unit:undefined;
       await validateReferences(tx,businessId,{category:input.category,unit:newUnit},current.category);
-      if(newUnit)await requireUnusedUnit(tx,businessId,current.id);
+      // Unit corrections only relabel the catalogue item. Keep quantities, pack factors and document snapshots intact.
       const {revision,barcodes,...data}=input;
       const changed=await tx.product.updateMany({where:{id,businessId,revision},data:{...data,revision:{increment:1}}});if(!changed.count)throw conflict();
       if(input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice) && !access.business.fifoStartedAt){

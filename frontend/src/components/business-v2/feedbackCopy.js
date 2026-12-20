@@ -1,5 +1,6 @@
 export const feedbackCopy={
  en:{
+ RECEIPT_UNIT_CHANGED:'The product unit has changed. Edit the draft, remove the affected item, then add it again and check the quantity and cost.',
  PLAN_CAPACITY_EXCEEDED:'This plan cannot cover your current shops, warehouses, team or pending invitations. Review usage or choose a larger plan.',
  PAYMENT_METHOD_MISMATCH:'The approved payment method does not match. Review the subscription request.',
  PAYMENT_LIMIT_EXCEEDED:'This upgrade exceeds the payment limit. Contact support before sending payment.',
@@ -12,7 +13,6 @@ export const feedbackCopy={
  VALIDATION_ERROR:"Some details are missing or invalid. Check the required fields and try again.",
  NOT_FOUND:"This record is no longer available, or you do not have access to it. Reload the list.",
  REVISION_CONFLICT:"Someone updated this record. Reload it and review the latest details before saving.",
- PRODUCT_UNIT_IN_USE:"This product is linked to existing records or packs. We restored its original unit. You can still save your other changes.",
  RETURN_INPUT_QUANTITY:"Enter a quantity above zero, within the remaining returnable amount.",
  RETURN_INPUT_REASON:"Enter a return reason (at least 5 characters).",
  OFFLINE_NOT_SENT:'You are offline. This request was not sent. Reconnect, then try again.',
@@ -38,6 +38,7 @@ export const feedbackCopy={
  reopen:'Reopen screen',support:'Contact support',
  },
  ar:{
+ RECEIPT_UNIT_CHANGED:'تغيّرت وحدة المنتج. عدّل المسودة واحذف الصنف المتأثر ثم أضفه مجدداً وراجع الكمية والتكلفة.',
  PLAN_CAPACITY_EXCEEDED:'تتجاوز المتاجر أو المستودعات أو أعضاء الفريق أو الدعوات المعلّقة حدود الخطة. راجع الاستخدام أو اختر خطة أكبر.',
  PAYMENT_METHOD_MISMATCH:'طريقة الدفع لا تطابق الطريقة المعتمدة. راجع طلب الاشتراك.',
  PAYMENT_LIMIT_EXCEEDED:'تجاوزت قيمة الترقية حد الدفع. تواصل مع الدعم قبل إرسال المبلغ.',
@@ -50,7 +51,6 @@ export const feedbackCopy={
  VALIDATION_ERROR:"بعض البيانات ناقصة أو غير صحيحة. راجع الحقول المطلوبة ثم حاول مجدداً.",
  NOT_FOUND:"هذا السجل لم يعد متاحاً أو ليس لديك صلاحية لعرضه. أعد تحميل القائمة.",
  REVISION_CONFLICT:"تم تعديل السجل من شخص آخر. أعد تحميله وراجع آخر البيانات قبل الحفظ.",
- PRODUCT_UNIT_IN_USE:"هذا المنتج مرتبط بسجلات أو عبوات. أعدنا الوحدة الأصلية، ويمكنك حفظ باقي التعديلات.",
  RETURN_INPUT_QUANTITY:"أدخل كمية أكبر من صفر ولا تتجاوز الكمية المتاحة للإرجاع.",
  RETURN_INPUT_REASON:"اكتب سبب الإرجاع (٥ أحرف على الأقل).",
  OFFLINE_NOT_SENT:'لا يوجد اتصال بالإنترنت. لم يُرسل الطلب. أعد الاتصال ثم حاول مجدداً.',

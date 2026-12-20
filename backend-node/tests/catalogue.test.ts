@@ -186,10 +186,9 @@ it('manages tenant units and images, and retires packs without rewriting history
  expect((await write(`${path}/image`,{revision:0,fileBase64:null},owner,'put')).status).toBe(409);
  expect((await write(`${path}/image`,{revision:1,fileBase64:null},owner,'put')).status).toBe(200);
  const pack=await write(`${path}/packs`,{name:'Old carton',baseQuantity:'12'});expect(pack.status).toBe(201);
- const changeUnit=()=>write(path,{revision:2,unit:'GRAM'},owner,'patch');
- expect((await changeUnit()).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
+ expect((await write(path,{revision:2,unit:'GRAM'},owner,'patch').expect(200)).body.unit).toBe('GRAM');
  expect((await write(`${path}/packs/${pack.body.id}/retire`,{confirm:true})).status).toBe(200);
- expect((await changeUnit()).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
+ expect((await write(path,{revision:3,unit:'PIECE'},owner,'patch').expect(200)).body.unit).toBe('PIECE');
  expect((await get(`${path}/packs`)).body.items[0].retiredAt).toBeTruthy();
  expect((await write(`${path}/packs/${pack.body.id}/convert`,{quantity:'2'})).body.baseQuantity).toBe('24.0000');
 });

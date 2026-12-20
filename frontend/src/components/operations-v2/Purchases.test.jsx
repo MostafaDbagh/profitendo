@@ -48,6 +48,21 @@ test.each(['ar','en'])('history opens invoices by ID without showing the interna
   expect(host.querySelector('[data-invoice]').dataset.invoice).toBe('o');
 });
 
+test.each(['ar','en'])('shows recorded terms after the document date, leaving unknown terms unspecified (%s)', lang => {
+  const items = [
+    {...rows[0], id: 'cash', paymentTerms: 'CASH'},
+    {...rows[0], id: 'credit', paymentTerms: 'CREDIT'},
+    {...rows[0], paymentTerms: null}, rows[1],
+  ];
+  useResource.mockReturnValue({data: {items, page: 1, pageSize: 25, total: items.length}});
+  renderPurchases({lang});
+  const c = businessCopy[lang];
+  expect([...host.querySelectorAll('th')].slice(2, 5).map(th => th.textContent))
+    .toEqual([c.documentDate, c.purchasePaymentStatus, c.status]);
+  expect([...host.querySelectorAll('tbody tr td:nth-child(4)')].map(td => td.textContent))
+    .toEqual([c.purchaseCash, c.purchaseCredit, '—', '—']);
+});
+
 test('paging a supplier’s history keeps the supplier scope and both document kinds', () => {
   renderPurchases({lang: 'en', initialSupplier: {id: 'supplier', name: 'Shop A'}});
   act(() => button(businessCopy.en.next).click());
@@ -66,7 +81,7 @@ test.each(['ar','en'])('shows document values and replaces the count with purcha
   renderPurchases({lang, context: {business: {id: 'b'}, permissions: {'catalogue.cost': true}}});
   const c = businessCopy[lang];
   expect([...host.querySelectorAll('th')].map(th => th.textContent)).toContain(c.purchaseValue);
-  expect([...host.querySelectorAll('tbody tr td:nth-child(4)')].map(td => td.textContent)).toEqual(['5,892.60 USD', '—']);
+  expect([...host.querySelectorAll('tbody tr td:nth-child(5)')].map(td => td.textContent)).toEqual(['5,892.60 USD', '—']);
   expect(host.textContent).toContain(c.totalPurchaseValue);
   expect(host.textContent).toContain('10,000,000,000,000,001.00 USD');
   expect(host.textContent).toContain('2.42 AED');

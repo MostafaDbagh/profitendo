@@ -94,7 +94,7 @@ export async function chartActivity(tx: Tx, businessId: string, timezone: string
     const purchases=await tx.$queryRaw<{currency:string;gross:string;credit:string;due:string;advance:string;count:number}[]>`
       WITH receipts AS (
         SELECT d.currency,
-          COALESCE((SELECT SUM(ROUND(l.base_quantity*l.unit_cost,CASE d.currency ${precision} END))
+          COALESCE((SELECT SUM(COALESCE(l.net_amount,ROUND(l.base_quantity*l.unit_cost,CASE d.currency ${precision} END)))
             FROM purchase_lines l WHERE l.business_id=d.business_id AND l.document_id=d.id),0) AS gross,
           COALESCE((SELECT SUM(a.total) FROM adjustments a WHERE a.business_id=d.business_id
             AND a.source_id=d.id AND a.currency=d.currency AND a.kind='SUPPLIER_RETURN' AND a.status='COMPLETED'),0) AS credit,

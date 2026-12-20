@@ -122,6 +122,11 @@ it('requires CSRF, location assignments and cost permission; never exposes draft
  expect((await request(app).post(`/api/businesses/${business}/operations/purchases`).set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).send(input())).status).toBe(403);
  expect((await write('/purchases',input({locationId:hiddenLocation,lines:[{productId:product,quantity:'1'}]}),staff)).status).toBe(404);
  expect((await write('/purchases',input(),staff)).status).toBe(403);
+ expect((await write('/purchases',input({discount:'1',lines:[{productId:product,quantity:'1'}]}),staff)).status).toBe(403);
+ const discounted=await draft({discount:'1'});
+ const hidden=await get('/purchases/'+discounted.id,staff);
+ expect(hidden.status).toBe(200);
+ expect(hidden.text).not.toMatch(/originalUnitCost|unitCost|discount|netAmount|invoiceTotal|lineTotal/);
  const doc=await write('/purchases',input({lines:[{productId:product,quantity:'1'}]}),staff);expect(doc.status).toBe(201);
  expect(doc.text).not.toContain('unitCost');expect(doc.text).not.toContain('totalValue');
  expect((await get(`/purchases/${doc.body.id}`,staff)).text).not.toContain('1.2345');
@@ -582,7 +587,7 @@ it('receives credit stock once without cash and settles only the remaining suppl
  expect(await stock()).toBe(before+144);
 });
 
-it('prevents a unit correction from relabeling opening previews, draft receipts or posted quantities',async()=>{
+it('corrects units with previews, drafts and posted stock while preserving quantities and receipt snapshots',async()=>{
  const item=await db.product.create({data:{businessId:business,sku:'COFFEE',name:'Coffee',unit:'PIECE',purchasePrice:'0.07',sellingPrice:'0'}});
  const root='/api/businesses/'+business;
  const patch=(revision:number,unit:string,name='Coffee')=>request(app).patch(root+'/products/'+item.id)
@@ -593,18 +598,72 @@ it('prevents a unit correction from relabeling opening previews, draft receipts 
   .send({clientKey:randomUUID(),locationId:location,reason:'Initial quantity',rows:[{sku:item.sku,quantity:'3'}]})
   .expect(201);
  try {
-  expect((await patch(0,'GRAM').expect(409)).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
-  await db.migrationPreview.update({where:{id:preview.body.id},data:{expiresAt:new Date(0)}});
   expect((await patch(0,'GRAM').expect(200)).body.unit).toBe('GRAM');
+  const stale=await request(app).post(root+'/workflows/migration/'+preview.body.id+'/confirm')
+   .set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token))
+   .send({confirm:true}).expect(409);
+  expect(stale.body.error.code).toBe('COUNT_STALE');
  } finally {
   await db.migrationPreview.delete({where:{id:preview.body.id}});
  }
  const receipt=await draft({paymentTerms:'CREDIT',lines:[{productId:item.id,quantity:'10'}]});
  expect(receipt.lines[0].unit).toBe('GRAM');
- expect((await patch(1,'KG','Rejected name').expect(409)).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
- expect(await db.product.findUniqueOrThrow({where:{id:item.id}})).toMatchObject({name:'Coffee',unit:'GRAM',revision:1});
- expect((await receiveDirect(receipt)).status).toBe(200);
- expect((await patch(1,'KG').expect(409)).body.error.code).toBe('PRODUCT_UNIT_IN_USE');
- expect((await patch(1,'GRAM','Fresh coffee').expect(200)).body.name).toBe('Fresh coffee');
- expect((await get('/purchases/'+receipt.id)).body.lines[0]).toMatchObject({unit:'GRAM',baseQuantity:'10.0000'});
+ expect((await patch(1,'KG','Fresh coffee').expect(200)).body).toMatchObject({name:'Fresh coffee',unit:'KG',revision:2});
+ expect((await get('/purchases/'+receipt.id)).body.lines[0].unit).toBe('GRAM');
+ expect((await receiveDirect(receipt)).body.error.code).toBe('RECEIPT_UNIT_CHANGED');
+ const reviewed=await write('/purchases/'+receipt.id,{revision:0,documentDate:receipt.documentDate,
+  lines:[{productId:item.id,quantity:'10',unit:'KG'}]},owner,'patch');
+ expect((await receiveDirect(reviewed.body)).status).toBe(200);
+ expect((await patch(2,'PIECE').expect(200)).body.unit).toBe('PIECE');
+ const balance=await db.stockBalance.findFirstOrThrow({where:{businessId:business,productId:item.id,locationId:location}});
+ expect(balance.onHand.toFixed(4)).toBe('10.0000');
+ const next=await draft({paymentTerms:'CREDIT',lines:[{productId:item.id,quantity:'1'}]});
+ expect(next.lines[0].unit).toBe('PIECE');
+ expect((await get('/purchases/'+receipt.id)).body.lines[0]).toMatchObject({unit:'KG',baseQuantity:'10.0000'});
+});
+
+it('allocates invoice discounts, keeps original quotes on edits and posts only the net cost',async()=>{
+ const make=(sku:string)=>db.product.create({data:{businessId:business,sku,name:sku,unit:'GRAM',purchasePrice:'0.06',sellingPrice:'1'}});
+ const a=await make('DISCOUNT-A'),b=await make('DISCOUNT-B');
+ const lines=[{productId:a.id,quantity:'250',unitCost:'0.06'},{productId:b.id,quantity:'1',unitCost:'5'}];
+ for(const discount of ['20.01','-1','0.001'])expect((await write('/purchases',input({discount,lines}))).status).toBe(422);
+ const d=await draft({discount:'4',lines,paymentTerms:'CREDIT'});
+ expect(d).toMatchObject({discount:'4.0000',invoiceTotal:'16.0000'});
+ expect(d.lines).toEqual(expect.arrayContaining([
+  expect.objectContaining({productId:a.id,unitCost:'0.0480',originalUnitCost:'0.0600',lineTotal:'12.00000000'}),
+  expect.objectContaining({productId:b.id,unitCost:'4.0000',lineTotal:'4.00000000'}),
+ ]));
+ const edit=await write('/purchases/'+d.id,{revision:0,documentDate:d.documentDate,lines:lines.map(({productId,quantity})=>({productId,quantity}))},owner,'patch');
+ expect(edit.body).toMatchObject({discount:'4.0000',invoiceTotal:'16.0000'});
+ expect((await receiveDirect(edit.body)).status).toBe(200);
+ const saved=await db.product.findUniqueOrThrow({where:{id:a.id}});
+ expect(saved.purchasePrice.toFixed(4)).toBe('0.0600');
+ const balance=()=>db.stockBalance.findFirstOrThrow({where:{businessId:business,locationId:location,productId:a.id}});
+ expect((await balance()).carryingValue?.toFixed(4)).toBe('12.0000');
+ expect(saved.sellingPrice.toFixed(4)).toBe('1.0000');
+ const history=await get('/purchases?includeValues=true');
+ expect(history.body.items.find((r:{id:string})=>r.id===d.id).invoiceTotal).toBe('16.0000');
+ const free=await draft({discount:'20',lines,paymentTerms:'CASH'});
+ expect(free.invoiceTotal).toBe('0.0000');
+ const clear=await write('/purchases/'+free.id,{revision:0,documentDate:free.documentDate,discount:'0',lines:lines.map(({productId,quantity})=>({productId,quantity}))},owner,'patch');
+ expect(clear.body).toMatchObject({discount:'0.0000',invoiceTotal:'20.0000'});
+ const restock=await draft({discount:'6',lines:[lines[0]],paymentTerms:'CREDIT'});
+ expect((await receiveDirect(restock)).status).toBe(200);
+ expect((await balance()).carryingValue?.toFixed(4)).toBe('21.0000');
+});
+
+it('keeps a one-cent adjustment exact across FIFO, cash and invoice totals',async()=>{
+ const item=await db.product.create({data:{businessId:business,sku:'DISCOUNT-C',name:'DISCOUNT-C',unit:'GRAM',purchasePrice:'1',sellingPrice:'2'}});
+ await db.business.update({where:{id:business},data:{fifoStartedAt:new Date()}});
+ try{
+  const d=await draft({discount:'0.01',paymentTerms:'CASH',lines:[{productId:item.id,quantity:'1000',unitCost:'0.05'}]});
+  expect(d.invoiceTotal).toBe('49.9900');
+  const result=await receiveDirect(d);
+  expect(result.status,result.text).toBe(200);
+  expect((await db.moneyEntry.findFirstOrThrow({where:{businessId:business,sourceId:d.id}})).amount.toFixed(4)).toBe('49.9900');
+  expect((await db.fifoLayer.findFirstOrThrow({where:{businessId:business,productId:item.id}})).totalCost.toFixed(4)).toBe('49.9900');
+ }finally{
+  await db.fifoLayer.deleteMany({where:{businessId:business,productId:item.id}});
+  await db.business.update({where:{id:business},data:{fifoStartedAt:null}});
+ }
 });

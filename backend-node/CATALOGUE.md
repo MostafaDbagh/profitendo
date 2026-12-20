@@ -12,13 +12,12 @@ original verification history; this section supersedes their remaining-work list
   keep their base units after retirement. Category text remains backwards-compatible;
   active definitions appear as suggestions, retired exact names cannot be newly used.
 - `PATCH /products/:id` with `revision` and `unit` lets a user with `catalogue.edit`
-  correct an unused product's base unit. A new unit must be built in or active in
+  correct a product's base unit even after stock or packs have been recorded. A new unit must be built in or active in
   this business (`422 UNIT_UNAVAILABLE`). The edit preserves numeric prices and
   the minimum-stock threshold unless explicitly changed. The audit records both unit codes.
-  Existing stock balances, movements, FIFO layers, document lines (including drafts),
-  packs (including retired ones), non-voided rewards, or an unexpired opening-stock
-  preview for this product block the entire change (`409 PRODUCT_UNIT_IN_USE`).
-  Keeping the same unit still permits edits to other fields.
+  This is a one-to-one label correction. Stock counts, FIFO layers and pack factors
+  are unchanged. Existing document lines retain their recorded units. New lines
+  use the corrected unit. No automatic quantity or price conversion is performed.
 - `/products/:id/image`: authenticated GET and revision-checked PUT of
   `{revision,fileBase64}` (null removes). JPEG/PNG/WebP up to 1 MB and 12 megapixels;
   animated/vector formats are rejected. Sharp decodes, strips metadata and re-encodes

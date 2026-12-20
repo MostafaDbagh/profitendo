@@ -13,7 +13,7 @@ export class MigrationService{
   const products=await tx.product.findMany({where:{businessId:bid,sku:{in:input.rows.map(r=>r.sku)}},select:{sku:true,barcodes:{select:{value:true}}}});
   const rows=input.rows.map(row=>({...row,barcodes:products.find(p=>p.sku===row.sku)?.barcodes.map(b=>b.value)??[]}));
   const previous=await tx.migrationPreview.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}}});if(previous){if(previous.requestHash!==hash(input))fail('IDEMPOTENCY_CONFLICT');return {...previous,rows};}
-  const lines=[];for(const row of input.rows){const p=await tx.product.findUnique({where:{businessId_sku:{businessId:bid,sku:row.sku}}});if(!p||!p.active)fail('MIGRATION_SKU_INVALID',422);if(await stockSnapshot(tx,bid,input.locationId,p.id))fail('OPENING_STOCK_EXISTS');lines.push({productId:p.id,quantity:row.quantity,condition:'RESTOCK' as const});}
+  const lines=[];for(const row of input.rows){const p=await tx.product.findUnique({where:{businessId_sku:{businessId:bid,sku:row.sku}}});if(!p||!p.active)fail('MIGRATION_SKU_INVALID',422);if(await stockSnapshot(tx,bid,input.locationId,p.id))fail('OPENING_STOCK_EXISTS');lines.push({productId:p.id,unit:p.unit,quantity:row.quantity,condition:'RESTOCK' as const});}
   const payload={clientKey:input.clientKey,kind:'OPENING',locationId:input.locationId,reason:input.reason,lines};
   const preview=await tx.migrationPreview.create({data:{businessId:bid,locationId:input.locationId,clientKey:input.clientKey,requestHash:hash(input),payload,actorId:ctx.user.id,expiresAt:new Date(Date.now()+30*60*1000)}});return {...preview,rows};
  });}
@@ -21,7 +21,9 @@ export class MigrationService{
   // Preview only creates a draft. Approval uses the same opening-stock workflow,
   // which rechecks live authority and unchanged stock before an atomic posting.
   const preview=await this.auth.transaction(async tx=>{const p=await tx.migrationPreview.findFirst({where:{id,businessId:bid}});if(!p)fail('NOT_FOUND',404);await requireLocation(this.auth,tx,ctx,bid,p.locationId,'migration.manage');if(p.expiresAt<=new Date()&&!p.completedId&&!(await tx.adjustment.findFirst({where:{businessId:bid,clientKey:p.clientKey,status:'COMPLETED'}})))fail('MIGRATION_EXPIRED');return p;});
-  const workflow=new WorkflowService(this.auth),draft=await workflow.create(ctx,bid,adjustmentSchema.parse(preview.payload));
+  const payload=adjustmentSchema.parse(preview.payload);
+  if(!preview.completedId&&payload.lines.some(l=>!l.unit))fail('MIGRATION_EXPIRED');
+  const workflow=new WorkflowService(this.auth),draft=await workflow.create(ctx,bid,payload);
   const result=draft.status==='COMPLETED'?draft:await workflow.transition(ctx,bid,draft.id,{revision:draft.revision,action:'confirm'});
   await this.auth.transaction(async tx=>{await requireLocation(this.auth,tx,ctx,bid,preview.locationId,'migration.manage',false);await tx.migrationPreview.update({where:{id},data:{completedId:result.id}});});return result;
  }

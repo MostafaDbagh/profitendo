@@ -1,8 +1,8 @@
 import { pageTotal, productFilter } from '../catalogue/product-search.js';
 import { receiptAliases } from './purchase-reference.js';
 import {addLayers,takeLayers,costOf,fifoLayerData,type CostSlice} from './fifo.js';
-import { catalogueChange } from './valuation.js';
-import {checked,currencyDigits} from '../sales/money.js';
+import { catalogueValue, catalogueChange, withdrawalCost } from './valuation.js';
+import {checked,currencyDigits,roundedLineValue} from '../sales/money.js';
 import {Prisma} from '../generated/prisma/client.js';
 import { randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -25,11 +25,12 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
  // cover concurrent inserts as well as concurrent changes to an existing balance.
  await tx.$executeRaw`INSERT INTO stock_balances(id,business_id,location_id,product_id) VALUES(${randomUUID()}::uuid,${key.businessId}::uuid,${key.locationId}::uuid,${key.productId}::uuid) ON CONFLICT(business_id,location_id,product_id) DO NOTHING`;
  await tx.$queryRaw`SELECT id FROM stock_balances WHERE business_id=${key.businessId}::uuid AND location_id=${key.locationId}::uuid AND product_id=${key.productId}::uuid FOR UPDATE`;
- const balance=await tx.stockBalance.findUniqueOrThrow({where:{businessId_locationId_productId:key},select:{id:true,onHand:true,reserved:true,product:{select:{purchasePrice:true}}}});
+ const balance=await tx.stockBalance.findUniqueOrThrow({where:{businessId_locationId_productId:key},select:{id:true,onHand:true,carryingValue:true,reserved:true,product:{select:{purchasePrice:true}}}});
  const next=scaled(balance.onHand.toFixed(4))+scaled(delta);
  if(next<scaled(balance.reserved.toFixed(4)))throw new ApiError(409,'INSUFFICIENT_STOCK','Insufficient available stock');
  const business=await tx.business.findUniqueOrThrow({where:{id:input.businessId}});
  let costLayers:CostSlice[]|undefined,costAmount:string;
+ let carryingValue:string|null|undefined;
  if(business.fifoStartedAt){
   if(scaled(delta)<0n)costLayers=await takeLayers(tx,key,-scaled(delta),currencyDigits(business.baseCurrency));
   else{
@@ -39,18 +40,34 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
    await addLayers(tx,key,costLayers,currencyDigits(business.baseCurrency));
   }
   costAmount=costOf(costLayers,currencyDigits(business.baseCurrency));
+ }else if(balance.carryingValue!==null||providedLayers?.length){
+  const digits=currencyDigits(business.baseCurrency),before=scaled(balance.onHand.toFixed(4));
+  const price=scaled(balance.product.purchasePrice.toFixed(4));
+  const held=balance.carryingValue===null?catalogueValue(before,price,digits):scaled(balance.carryingValue.toFixed(4));
+  if(scaled(delta)<0n){
+   const taken=-scaled(delta);
+   costAmount=checked(withdrawalCost(held,before,taken,digits));
+   carryingValue=next?fixed(held-scaled(costAmount)):null;
+   if(input.type==='TRANSFER_OUT'){
+    costLayers=[{quantity:fixed(taken),unitCost:fixed((held*10000n+before/2n)/before),amount:costAmount,
+     originId:input.sourceLineId,acquiredAt:new Date().toISOString()}];
+   }
+  }else{
+   costAmount=providedLayers?.length?costOf(providedLayers,digits):checked(catalogueChange(before,next,price,digits));
+   carryingValue=fixed(held+scaled(costAmount));
+  }
  }else{
   const change=catalogueChange(scaled(balance.onHand.toFixed(4)),next,
     scaled(balance.product.purchasePrice.toFixed(4)),currencyDigits(business.baseCurrency));
   costAmount=checked(change<0n?-change:change);
  }
- await tx.stockBalance.update({where:{id:balance.id},data:{onHand:quantity(next)}});
+ await tx.stockBalance.update({where:{id:balance.id},data:{onHand:quantity(next),carryingValue}});
  return tx.stockMovement.create({data:{...data,quantity:delta,costAmount,...(costLayers?{costLayers}:{})}});
 }
 // Receipts have one positive line per product. Balances, movement history and
 // FIFO layers share the caller's serializable document-status transaction.
 export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:string;sourceId:string;reference:string;actorId:string;notes:string},
- lines:{productId:string;sourceLineId:string;quantity:string;unitCost:string}[]){
+ lines:{productId:string;sourceLineId:string;quantity:string;amount?:string;unitCost:string}[]){
  const {businessId,locationId}=doc,type='PURCHASE_RECEIPT';
  const [business]=await tx.$queryRaw<{fifo:boolean;currency:string}[]>`
   SELECT fifo_started_at IS NOT NULL AS fifo, base_currency AS currency
@@ -74,7 +91,7 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  const balances=pending.map(l=>({id:randomUUID(),product:l.productId,qty:l.quantity}));
  // Price the exact quantities returned by the write. This avoids reading
  // stock balances again and a second relation query for catalogue prices.
- const updated=await tx.$queryRaw<{product:string;quantity:string;price:string}[]>`
+ const updated=await tx.$queryRaw<{product:string;quantity:string;price:string;held:string|null}[]>`
   WITH received AS (
   INSERT INTO stock_balances (id,business_id,location_id,product_id,on_hand)
   SELECT r.id,${businessId}::uuid,${locationId}::uuid,r.product,r.qty
@@ -83,25 +100,39 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
   ON CONFLICT (business_id,location_id,product_id) DO UPDATE
   SET on_hand=stock_balances.on_hand+EXCLUDED.on_hand,updated_at=now()
   WHERE stock_balances.on_hand+EXCLUDED.on_hand<=99999999999999.9999
-  RETURNING business_id,product_id,on_hand
+  RETURNING business_id,product_id,on_hand,carrying_value
   )
-  SELECT r.product_id AS product, r.on_hand::text AS quantity, p.purchase_price::text AS price
+  SELECT r.product_id AS product, r.on_hand::text AS quantity, p.purchase_price::text AS price,r.carrying_value::text AS held
   FROM received r JOIN products p ON p.business_id=r.business_id AND p.id=r.product_id`;
  if(updated.length!==balances.length)throw new ApiError(422,'QUANTITY_OVERFLOW','Quantity exceeds supported limit');
  const acquiredAt=new Date().toISOString(),layers:ReturnType<typeof fifoLayerData>[]=[];
  const digits=currencyDigits(business.currency);
  const byProduct=new Map(updated.map(b=>[b.product,b]));
- const moves=pending.map(({sourceLineId,productId,quantity,unitCost})=>{
+ const carried:{product:string;value:string}[]=[];
+ const moves=pending.map(({sourceLineId,productId,quantity,unitCost,amount})=>{
   const movement={...doc,type,sourceLineId,productId,quantity};
   if(!business.fifo){
    const b=byProduct.get(productId)!,after=scaled(b.quantity);
-   return {...movement,costAmount:checked(catalogueChange(after-scaled(quantity),after,scaled(b.price),digits))};
+   const before=after-scaled(quantity),price=scaled(b.price);
+   if(amount!==undefined||b.held!==null){
+    const previous=b.held===null?catalogueValue(before,price,digits):scaled(b.held);
+    const costAmount=amount??checked(roundedLineValue(scaled(quantity),scaled(unitCost),digits));
+    carried.push({product:productId,value:fixed(previous+scaled(costAmount))});
+    return {...movement,costAmount};
+   }
+   return {...movement,costAmount:checked(catalogueChange(before,after,price,digits))};
   }
-  const slice={quantity,unitCost,originId:sourceLineId,acquiredAt};
+  const slice={quantity,unitCost,...(amount?{amount}:{}),originId:sourceLineId,acquiredAt};
   const layer=fifoLayerData({businessId,locationId,productId},slice,digits);
   layers.push(layer);
   return {...movement,costLayers:[slice],costAmount:layer.totalCost};
  });
+ if(carried.length){
+  const count=await tx.$executeRaw`UPDATE stock_balances b SET carrying_value=r.value
+   FROM jsonb_to_recordset(${JSON.stringify(carried)}::jsonb) AS r(product uuid,value numeric)
+   WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid AND b.product_id=r.product`;
+  if(count!==carried.length)throw new ApiError(409,'REVISION_CONFLICT','Inventory changed');
+ }
  if(layers.length)await tx.fifoLayer.createMany({data:layers});
  await tx.stockMovement.createMany({data:moves});
  return moves.reduce((sum,m)=>sum+scaled(m.costAmount),priorValue);
@@ -114,7 +145,8 @@ async function stockValues(tx:Tx,businessId:string,locationId:string,currency:st
    SELECT product_id,SUM(remaining) AS qty,SUM(remaining_cost) AS cost FROM fifo_layers
    WHERE business_id=${businessId}::uuid AND location_id=${locationId}::uuid AND remaining>0 GROUP BY product_id
   ) l ON l.product_id=b.product_id`:Prisma.sql`
-  SELECT b.id,p.purchase_price AS unit_cost,ROUND(b.on_hand*p.purchase_price,${currencyDigits(currency)}::int) AS value
+  SELECT b.id,COALESCE(ROUND(b.carrying_value/NULLIF(b.on_hand,0),4),p.purchase_price) AS unit_cost,
+   COALESCE(b.carrying_value,ROUND(b.on_hand*p.purchase_price,${currencyDigits(currency)}::int)) AS value
   FROM stock_balances b JOIN products p ON p.business_id=b.business_id AND p.id=b.product_id`;
  // Sum the same per-product values shown in the table, including off-page stock.
  // An unreconciled FIFO quantity has an unknown cost, including in the total.
@@ -147,6 +179,10 @@ export class InventoryService{
    const values=access.permissions['catalogue.cost']?await stockValues(tx,businessId,locationId,currency,!!access.business.fifoStartedAt,balances.map(r=>r.id)):null;
    const summary=values?{stockValuation:{currency,total:values.total}}:{};
    if(movements){const rows=await tx.stockMovement.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true}}},skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
+    const legacyIds=rows.filter(r=>r.recordedUnit===null).map(r=>r.productId);
+    const legacy=new Map(legacyIds.length?(await tx.legacyStockUnit.findMany({
+     where:{businessId,productId:{in:legacyIds}},
+    })).map(r=>[r.productId,r.unit]):[]);
     const transferIds=rows.filter(row=>['TRANSFER_OUT','TRANSFER_IN','TRANSFER_RETURN'].includes(row.type)).map(row=>row.sourceId);
     const receiptIds=rows.filter(row=>row.type==='PURCHASE_RECEIPT').map(row=>row.sourceId);
     const aliases=await receiptAliases(tx,businessId,rows.filter(r=>r.type==='PURCHASE_RECEIPT').map(r=>r.reference));
@@ -162,7 +198,7 @@ export class InventoryService{
     const locationNames=new Map(locations.map(location=>[location.id,location.name]));
     const transferById=new Map(transfers.map(doc=>[doc.id,doc]));
     const supplierByReceipt=new Map(receipts.map(doc=>[doc.id,doc.supplier?.name]));
-    return {...summary,page,pageSize:25,total:await pageTotal(page,rows.length,()=>tx.stockMovement.count({where})),items:rows.map(({costAmount,costLayers,...row})=>{
+    return {...summary,page,pageSize:25,total:await pageTotal(page,rows.length,()=>tx.stockMovement.count({where})),items:rows.map(({costAmount,costLayers,recordedUnit,...row})=>{
      const outgoing=row.quantity.isNegative();
      let from=outgoing?access.location.name:null;
      let to=outgoing?null:access.location.name;
@@ -175,9 +211,9 @@ export class InventoryService{
       from=supplierByReceipt.get(row.sourceId)??null;
      }
      const reference=row.type==='PURCHASE_RECEIPT'?aliases.get(row.reference)??row.reference:row.reference;
-     return {...row,reference,quantity:row.quantity.toFixed(4),from,to};
+     return {...row,product:{...row.product,unit:recordedUnit??legacy.get(row.productId)??row.product.unit},reference,quantity:row.quantity.toFixed(4),from,to};
     })};}
-   return {...summary,page,pageSize:25,total:await pageTotal(page,balances.length,()=>tx.stockBalance.count({where})),items:balances.map(r=>({...r,...values?.byId[r.id],onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
+   return {...summary,page,pageSize:25,total:await pageTotal(page,balances.length,()=>tx.stockBalance.count({where})),items:balances.map(({carryingValue,...r})=>({...r,...values?.byId[r.id],onHand:r.onHand.toFixed(4),reserved:r.reserved.toFixed(4),available:fixed(scaled(r.onHand.toFixed(4))-scaled(r.reserved.toFixed(4))),lowStock:r.onHand.minus(r.reserved).lte(r.product.minimumStock),product:{...r.product,minimumStock:r.product.minimumStock.toFixed(4)}}))};
   });
  }
 }

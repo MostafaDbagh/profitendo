@@ -1,3 +1,4 @@
+import {discountLines,receiptDiscount} from './receipt-discount.js';
 import {FinanceService} from '../finance/service.js';
 import { nextPurchaseReference, purchaseReference } from './purchase-reference.js';
 import {post} from '../books/post.js';
@@ -25,14 +26,14 @@ const stateError=()=>new ApiError(409,'DOCUMENT_STATE','This action is not avail
 function invoiceTotal(doc:Doc){
  const digits=currencyDigits(doc.currency);
  return doc.lines.reduce((sum,l)=>
-   sum+roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits),0n);
+   sum+(l.netAmount?scaled(l.netAmount.toFixed(4)):roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits)),0n);
 }
 const present=(doc:Doc,cost:boolean)=>({
  ...doc,reference:purchaseReference(doc),shortReference:undefined,requestHash:undefined,clientKey:undefined,
  documentDate:doc.documentDate.toISOString().slice(0,10),
- ...(cost&&doc.locationId?{invoiceTotal:fixed(invoiceTotal(doc)),totalValue:fixed(doc.lines.reduce((sum,l)=>sum+scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4)),0n),8)}:{}),
+ ...(cost&&doc.locationId?{discount:fixed(receiptDiscount(doc.lines,doc.currency)),invoiceTotal:fixed(invoiceTotal(doc)),totalValue:fixed(doc.lines.reduce((sum,l)=>sum+(l.netAmount?scaled(l.netAmount.toFixed(4))*10000n:scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4))),0n),8)}:{}),
  plannedItems:doc.plannedItems.map(item=>({...item,quantity:item.quantity.toFixed(4),receivedQuantity:item.receivedQuantity.toFixed(4)})),
- lines:doc.lines.map(({unitCost,...l})=>({...l,factor:l.factor.toFixed(4),quantity:l.quantity.toFixed(4),baseQuantity:l.baseQuantity.toFixed(4),receivedQuantity:l.receivedQuantity.toFixed(4),...(cost?{unitCost:unitCost.toFixed(4),lineTotal:fixed(scaled(l.baseQuantity.toFixed(4))*scaled(unitCost.toFixed(4)),8)}:{})}))
+ lines:doc.lines.map(({unitCost,originalUnitCost,netAmount,...l})=>({...l,factor:l.factor.toFixed(4),quantity:l.quantity.toFixed(4),baseQuantity:l.baseQuantity.toFixed(4),receivedQuantity:l.receivedQuantity.toFixed(4),...(cost?{...(originalUnitCost?{originalUnitCost:originalUnitCost.toFixed(4)}:{}),unitCost:unitCost.toFixed(4),lineTotal:netAmount?.toFixed(8)??fixed(scaled(l.baseQuantity.toFixed(4))*scaled(unitCost.toFixed(4)),8)}:{})}))
 });
 async function entitled(tx:Tx,businessId:string){if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');}
 function checkPlanAccess(access:BusinessAccess,doc:{actorId:string}){
@@ -64,8 +65,8 @@ export class PurchasingService{
    const currencies=await tx.purchaseDocument.groupBy({by:['currency'],where});
    const digits=currencies.length?Prisma.sql`CASE doc.currency ${Prisma.join(currencies.map(row=>
      Prisma.sql`WHEN ${row.currency} THEN ${currencyDigits(row.currency)}::int`),' ')} END`:Prisma.sql`2`;
-   const sums=Prisma.sql`SUM(line.base_quantity * line.unit_cost)::text AS value,
-     SUM(ROUND(line.base_quantity * line.unit_cost,${digits}))::numeric(38,4)::text AS invoice`;
+   const sums=Prisma.sql`SUM(COALESCE(line.net_amount,line.base_quantity * line.unit_cost))::text AS value,
+     SUM(COALESCE(line.net_amount,ROUND(line.base_quantity * line.unit_cost,${digits})))::numeric(38,4)::text AS invoice`;
    const ids=items.filter(row=>row.locationId).map(row=>row.id);
    const values=ids.length?await tx.$queryRaw<{id:string;value:string;invoice:string}[]>`
      SELECT line.document_id AS id, ${sums}
@@ -82,7 +83,7 @@ export class PurchasingService{
      SELECT doc.currency, ${sums}
      FROM purchase_documents doc
      CROSS JOIN LATERAL (
-       SELECT base_quantity, unit_cost FROM purchase_lines
+       SELECT base_quantity, unit_cost, net_amount FROM purchase_lines
        WHERE business_id=doc.business_id AND document_id=doc.id OFFSET 0
      ) line
      WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
@@ -115,9 +116,11 @@ export class PurchasingService{
    if(line.packId&&pack?.productId!==product.id)throw new ApiError(404,'PACK_NOT_FOUND','Pack not found');
    const factor=pack?.baseQuantity.toFixed(4)??'1.0000';
    const old=previous.get(line.productId);
-   output.push({businessId,plannedItemId:line.plannedItemId,productId:product.id,sku:product.sku,name:product.name,unit:product.unit,barcodes:product.barcodes.map(b=>b.value),
+   if(line.unit!==undefined&&line.unit!==product.unit&&line.unit!==old?.unit)
+    throw new ApiError(409,'RECEIPT_UNIT_CHANGED','Review quantities after a unit change');
+   output.push({businessId,plannedItemId:line.plannedItemId,productId:product.id,sku:product.sku,name:product.name,unit:line.unit??old?.unit??product.unit,barcodes:product.barcodes.map(b=>b.value),
     packName:pack?.name??null,factor,quantity:line.quantity,baseQuantity:convertPack(line.quantity,factor),
-    unitCost:line.unitCost??old?.unitCost.toFixed(4)??product.purchasePrice.toFixed(4)});
+    unitCost:line.unitCost??old?.originalUnitCost?.toFixed(4)??old?.unitCost.toFixed(4)??product.purchasePrice.toFixed(4)});
   }
   return output;
  }
@@ -198,10 +201,11 @@ export class PurchasingService{
    const lines=await this.lines(tx,businessId,input.lines,access.permissions['catalogue.cost']);
    const order=await this.order(tx,businessId,input.orderId,input.supplierId,input.locationId,lines,access);
    if(order?.locationId)for(const line of lines){if(input.lines.find(l=>l.productId===line.productId)?.unitCost===undefined)line.unitCost=order.lines.find(l=>l.productId===line.productId)!.unitCost.toFixed(4);}
-   const id=randomUUID(),{lines:ignored,...data}=input;
+   const id=randomUUID(),{lines:ignored,discount,...data}=input;
+   const priced=discount===undefined?lines:discountLines(lines,discount,access.business.baseCurrency,access.permissions['catalogue.cost']);
    const doc=await tx.purchaseDocument.create({data:{...data,id,businessId,requestHash:hash,reference:await nextPurchaseReference(tx,businessId,input.kind),supplierId:supplier?.id??null,supplierName:supplier?.name??'',locationName:access.location.name,currency:access.business.baseCurrency,
     documentDate:new Date(input.documentDate),actorId:ctx.user.id,actorName:ctx.user.name}});
-   await tx.purchaseLine.createMany({data:lines.map(l=>({...l,documentId:id}))});
+   await tx.purchaseLine.createMany({data:priced.map(l=>({...l,documentId:id}))});
    if(!access.business.currencyLockedAt)await tx.business.update({where:{id:businessId},data:{currencyLockedAt:new Date(),revision:{increment:1}}});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.created',targetId:id,changes:{kind:doc.kind,reference:doc.reference}}});
    return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
@@ -232,11 +236,13 @@ export class PurchasingService{
     if(!doc.lines.some(old=>old.productId===line.productId)&&input.lines.find(l=>l.productId===line.productId)?.unitCost===undefined)
      line.unitCost=order.lines.find(l=>l.productId===line.productId)!.unitCost.toFixed(4);
    }
-   if(input.paymentTerms&&doc.kind!=='RECEIPT')throw stateError();
+   if((input.paymentTerms||input.discount!==undefined)&&doc.kind!=='RECEIPT')throw stateError();
+   const discount=input.discount??fixed(receiptDiscount(doc.lines,doc.currency));
+   const priced=input.discount===undefined&&!scaled(discount)?lines:discountLines(lines,discount,doc.currency,access.permissions['catalogue.cost']);
    const changed=await tx.purchaseDocument.updateMany({where:{id,businessId,revision:input.revision,status:'DRAFT'},data:{paymentTerms:input.paymentTerms,documentDate:new Date(input.documentDate),notes:input.notes,supplierReference:input.supplierReference,revision:{increment:1}}});
    if(!changed.count)throw conflict();
    await tx.purchaseLine.deleteMany({where:{businessId,documentId:id}});
-   await tx.purchaseLine.createMany({data:lines.map(l=>({...l,documentId:id}))});
+   await tx.purchaseLine.createMany({data:priced.map(l=>({...l,documentId:id}))});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.updated',targetId:id,changes:{revision:input.revision+1}}});
    return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
   });
@@ -271,7 +277,15 @@ export class PurchasingService{
     if(locationAccess?.location.archivedAt)throw new ApiError(409,'LOCATION_ARCHIVED','Location archived');
     await entitled(tx,businessId);
     if(supplierId&&!(await tx.supplier.findFirst({where:{id:supplierId,businessId,active:true}})))throw new ApiError(409,'SUPPLIER_INACTIVE','Supplier inactive');
-    if(await tx.product.count({where:{businessId,id:{in:doc.lines.map(l=>l.productId)},active:true}})!==doc.lines.length)throw new ApiError(409,'PRODUCT_INACTIVE','Product inactive');
+    const units=await tx.product.findMany({where:{businessId,id:{in:doc.lines.map(l=>l.productId)},active:true},select:{id:true,unit:true}});
+    if(units.length!==doc.lines.length)throw new ApiError(409,'PRODUCT_INACTIVE','Product inactive');
+    if(doc.kind==='RECEIPT'){
+     if(doc.currency!==access.business.baseCurrency&&doc.lines.some(l=>l.netAmount!==null))
+      throw new ApiError(409,'PAYMENT_CURRENCY_MISMATCH','Discounted receipt currency has changed');
+     const current=new Map(units.map(p=>[p.id,p.unit]));
+     if(doc.lines.some(l=>current.get(l.productId)!==l.unit))
+      throw new ApiError(409,'RECEIPT_UNIT_CHANGED','Review quantities after a unit change');
+    }
     if(input.action==='submit'){if(doc.status!=='DRAFT')throw stateError();status=doc.kind==='ORDER'?'OPEN':'PENDING';}
     else{
      if(doc.kind!=='RECEIPT'||doc.status!==(input.action==='receive'?'DRAFT':'PENDING')||!locationId)throw stateError();
@@ -281,7 +295,7 @@ export class PurchasingService{
      amount=invoiceTotal(doc);
      checked(amount);
      inventory=await postReceiptStock(tx,{businessId,locationId,sourceId:id,reference:purchaseReference(doc),actorId:ctx.user.id,notes:doc.notes},
-      doc.lines.map(line=>({productId:line.productId,sourceLineId:line.id,quantity:line.baseQuantity.toFixed(4),unitCost:line.unitCost.toFixed(4)})));
+      doc.lines.map(line=>({productId:line.productId,sourceLineId:line.id,quantity:line.baseQuantity.toFixed(4),amount:line.netAmount?.toFixed(4),unitCost:line.unitCost.toFixed(4)})));
      if(order)for(const line of doc.lines){
       if(line.plannedItemId)await tx.purchasePlanItem.update({where:{id:line.plannedItemId},data:{receivedQuantity:{increment:line.baseQuantity}}});
       else{const planned=order.lines.find(l=>l.productId===line.productId)!;await tx.purchaseLine.update({where:{id:planned.id},data:{receivedQuantity:{increment:line.baseQuantity}}});}

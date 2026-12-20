@@ -119,7 +119,7 @@ export class TransferService{
     let change=0n;
     for(const line of [...doc.lines].sort((a,b)=>a.productId.localeCompare(b.productId))){
      const movement=await postStock(tx,{businessId,locationId:doc.sourceId,productId:line.productId,delta:fixed(-scaled(line.quantity.toFixed(4))),type:'TRANSFER_OUT',sourceId:id,sourceLineId:line.id,reference:doc.reference,actorId:ctx.user.id,notes:doc.notes});
-     if(!access.business.fifoStartedAt){
+     if(!access.business.fifoStartedAt&&!movement.costLayers){
       const inTransit=catalogueValue(scaled(line.quantity.toFixed(4)),prices.get(line.productId)!,currencyDigits(currency));
       change+=inTransit-scaled(movement.costAmount!.toFixed(4));
      }

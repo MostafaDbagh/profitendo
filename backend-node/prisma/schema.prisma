@@ -401,7 +401,16 @@ model BillingReceipt {
 }
 
 
+model LegacyStockUnit {
+  businessId String @map("business_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  unit String
+  product Product @relation(fields:[businessId,productId],references:[businessId,id],onDelete:Cascade)
+  @@id([businessId,productId])
+  @@map("legacy_stock_units")
+}
 model Product {
+  legacyStockUnit LegacyStockUnit?
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid
   sku String
@@ -512,6 +521,7 @@ model Supplier {
   @@map("suppliers")
 }
 model StockBalance {
+  carryingValue Decimal? @map("carrying_value") @db.Decimal(32,4)
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid
   locationId String @map("location_id") @db.Uuid
@@ -525,6 +535,7 @@ model StockBalance {
   @@map("stock_balances")
 }
 model StockMovement {
+  recordedUnit String? @map("recorded_unit")
   costLayers Json? @map("cost_layers")
   costAmount Decimal? @map("cost_amount") @db.Decimal(18,4)
   id String @id @default(uuid()) @db.Uuid
@@ -594,6 +605,8 @@ model PurchaseDocument {
   @@map("purchase_documents")
 }
 model PurchaseLine {
+  originalUnitCost Decimal? @map("original_unit_cost") @db.Decimal(18,4)
+  netAmount Decimal? @map("net_amount") @db.Decimal(18,4)
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid
   documentId String @map("document_id") @db.Uuid

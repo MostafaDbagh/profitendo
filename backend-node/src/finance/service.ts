@@ -20,7 +20,7 @@ async function requireDrawerAccess(auth:AuthService,tx:Tx,ctx:AuthContext,bid:st
 }
 export async function supplierBalance(tx:Tx,bid:string,id:string){
  const d=await tx.purchaseDocument.findFirst({where:{businessId:bid,id,kind:'RECEIPT',status:'COMPLETED'},include:{lines:true}});if(!d?.locationId)fail('NOT_FOUND',404);
- const digits=currencyDigits(d.currency),gross=d.lines.reduce((s,l)=>s+scaled(lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits)),0n);
+ const digits=currencyDigits(d.currency),gross=d.lines.reduce((s,l)=>s+scaled(l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits)),0n);
  const credits=(await tx.adjustment.findMany({where:{businessId:bid,sourceId:id,kind:'SUPPLIER_RETURN',status:'COMPLETED'}})).reduce((s,r)=>s+scaled(r.total.toFixed(4)),0n);
  const entries=await tx.moneyEntry.findMany({where:{businessId:bid,sourceId:id,kind:{in:['SUPPLIER_PAYMENT','SUPPLIER_REFUND']}}}),paid=entries.filter(e=>e.kind==='SUPPLIER_PAYMENT').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n),refunded=entries.filter(e=>e.kind==='SUPPLIER_REFUND').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n),net=gross-credits,remaining=net-paid+refunded;
  return {doc:{...d,locationId:d.locationId},gross,credits,paid,refunded,outstanding:remaining>0n?remaining:0n,refundDue:remaining<0n?-remaining:0n,net};

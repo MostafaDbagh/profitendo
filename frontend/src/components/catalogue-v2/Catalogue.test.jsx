@@ -231,7 +231,7 @@ test.each([
 });
 
 describe('product unit corrections', () => {
-  async function editor(lang, unit='PIECE', blocked=false) {
+  async function editor(lang, unit='PIECE') {
     localStorage.setItem('profitlens_lang',lang);
     const items=[
       {kind:'UNIT',code:'BOTTLE',name:'Bottle',active:true},
@@ -239,7 +239,6 @@ describe('product unit corrections', () => {
     ];
     const api=jest.fn(async (path, options)=>{
       if (options.method!=='PATCH') return {items};
-      if (blocked && options.body.unit) throw new Error('PRODUCT_UNIT_IN_USE');
       return options.body;
     });
     const product={...milk,unit,revision:2};
@@ -282,19 +281,12 @@ describe('product unit corrections', () => {
     expect(api.mock.calls.at(-1)[1].body.unit).toBe('BOTTLE');
   });
 
-  test('restores a locked unit and retains other edits for a separate save',async()=>{
-    const {api,select,change,save,done}=await editor('ar','PIECE',true);
+  test('saves the corrected unit and product name in one edit',async()=>{
+    const {api,change,save,done}=await editor('ar');
     act(()=>fill(host.querySelector('#product-name'),'Fresh milk'));
     change('GRAM');
     await save();
-    expect(done).not.toHaveBeenCalled();
-    expect(host.querySelector('[role=alert]').textContent).toContain('الوحدة الأصلية');
-    expect(select.value).toBe('PIECE');
-    expect(select.disabled).toBe(true);
-    await save();
-    const body=api.mock.calls.at(-1)[1].body;
-    expect(body.name).toBe('Fresh milk');
-    expect(body).not.toHaveProperty('unit');
+    expect(api.mock.calls.at(-1)[1].body).toMatchObject({name:'Fresh milk',unit:'GRAM'});
     expect(done).toHaveBeenCalledTimes(1);
   });
 });

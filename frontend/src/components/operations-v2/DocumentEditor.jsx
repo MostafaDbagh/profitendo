@@ -1,3 +1,4 @@
+import {receiptDiscount} from './receiptDiscount';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {EmptyState} from '../page-layout/PageResults';
 import LocationChips from '../business-v2/LocationChips';
@@ -27,9 +28,14 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const formId=useId(),productSearchRef=useRef(null);
  const cost=context.permissions['catalogue.cost'],root=`/businesses/${context.business.id}`,source=doc||seed;
  const [clientKey,setClientKey]=useState(()=>crypto.randomUUID()),[location,setLocation]=useState(source?.locationId?{id:source.locationId,name:source.locationName}:null),[supplier,setSupplier]=useState(source?.supplierId?{id:source.supplierId,name:source.supplierName}:null);
+ const currency=doc?.currency||context.business.baseCurrency;
+ const originalDiscount=Number(doc?.discount)?formatQuantity(doc.discount):'';
+ const [discount,setDiscount]=useState(originalDiscount);
  const [paymentTerms,setPaymentTerms]=useState(doc?.paymentTerms||'CREDIT');
  const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
- const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
+ const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.originalUnitCost??l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
+ const canDiscount=kind==='RECEIPT'&&cost;
+ const preview=canDiscount?receiptDiscount(lines,discount,currency):null;
  const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [addingSupplier,setAddingSupplier]=useState(false);
  const [importing,setImporting]=useState(false);
@@ -39,8 +45,9 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [focusProduct,setFocusProduct]=useState('');
  const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
- const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,paymentTerms,date,reference,notes,lines,scan},saved=>{
+ const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,paymentTerms,discount,date,reference,notes,lines,scan},saved=>{
   setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);
+  setDiscount(saved.discount??originalDiscount);
   setPaymentTerms(saved.paymentTerms||doc?.paymentTerms||'CREDIT');
   setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setScan(saved.scan);
   setLines(saved.lines.map(line=>({
@@ -48,7 +55,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    // Older drafts may contain a padded database cost. Keep shorter edits such as "0.00" editable.
    unitCost:/\.\d{4}$/.test(line.unitCost)?formatUnitCost(line.unitCost):(line.unitCost??''),
   })));
- },undefined,{paymentTerms:doc?.paymentTerms||'CREDIT'});
+ },undefined,{discount:originalDiscount,paymentTerms:doc?.paymentTerms||'CREDIT'});
  function add(product){
   setError('');
   setLines(old=>{
@@ -91,8 +98,8 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    ...previous,
   ]);
  }
- async function save(e){e.preventDefault();if(busy||scanning||importing)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
-  try{const common={...(kind==='RECEIPT'?{paymentTerms}:{}),documentDate:date,supplierReference:reference,notes,lines:lines.map(l=>({productId:l.productId,quantity:l.quantity,...(l.plannedItemId?{plannedItemId:l.plannedItemId}:{}),...(cost?{unitCost:l.unitCost}:{} )}))};
+ async function save(e){e.preventDefault();if(busy||scanning||importing||preview?.error)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
+  try{const common={...(canDiscount&&(discount||originalDiscount)?{discount:discount||'0'}:{}),...(kind==='RECEIPT'?{paymentTerms}:{}),documentDate:date,supplierReference:reference,notes,lines:lines.map(l=>({productId:l.productId,unit:l.unit,quantity:l.quantity,...(l.plannedItemId?{plannedItemId:l.plannedItemId}:{}),...(cost?{unitCost:l.unitCost}:{} )}))};
    const result=await api(doc?`${root}/operations/purchases/${doc.id}`:`${root}/operations/purchases`,{method:doc?'PATCH':'POST',body:doc?{...common,revision:doc.revision}:{...common,clientKey,kind,locationId:location?.id,supplierId:supplier?.id,...(seed?{orderId:seed.id}:{})}});
    draft.clear();done(result);
   }catch(e){setError(e.message);}finally{setBusy(false);}
@@ -103,7 +110,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   const receipt=await api(path,{method:'POST',body:{
    clientKey:importKey,paymentTerms,kind:'RECEIPT',locationId:location.id,supplierId:supplier?.id,
    documentDate:date,supplierReference:reference,notes,
-   lines:items.map(({productId,quantity,unitCost})=>({productId,quantity,...(cost?{unitCost}:{})})),
+   lines:items.map(({productId,quantity,unitCost,unit})=>({productId,unit,quantity,...(cost?{unitCost}:{})})),
   }});
   // A retried import can return the current version of a previously edited draft.
   if(receipt.paymentTerms!==paymentTerms)throw Error('REVISION_CONFLICT');
@@ -118,7 +125,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const lineTotal=line=>{
   if(!amountPattern.test(line.quantity)||!amountPattern.test(line.unitCost))return '—';
   const value=scaled(line.quantity)*scaled(line.unitCost);
-  return formatPurchaseAmount(`${value/100000000n}.${String(value%100000000n).padStart(8,'0')}`,context.business.baseCurrency);
+  return formatPurchaseAmount(`${value/100000000n}.${String(value%100000000n).padStart(8,'0')}`,currency);
  };
  const validNumber='(0|[1-9][0-9]{0,13})([.][0-9]{1,4})?';
  const addingPurchase=kind==='RECEIPT'&&!doc&&!seed;
@@ -162,7 +169,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   {!embedded&&<PageHeader title={c(kind==='ORDER'?'newOrder':'newReceipt')}/>}
   {navigationAction}
  </header>}
- {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} paymentField={paymentField('importTerms',busy)} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
+ {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} paymentField={paymentField('importTerms',busy)} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&!preview&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
  <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,12fr)_minmax(0,7fr)]">
  <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:order-last lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
@@ -227,7 +234,8 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
      }}/>
     <div className="receipt-line-total min-w-0 text-sm">
      <p className="text-slate-500">{c('total')}</p>
-     <p className="flex min-h-[var(--page-control-height)] items-center font-bold tabular-nums [overflow-wrap:anywhere]"><bdi dir="ltr">{lineTotal(line)} {context.business.baseCurrency}</bdi></p>
+     <p className="flex min-h-[var(--page-control-height)] items-center font-bold tabular-nums [overflow-wrap:anywhere]"><bdi dir="ltr">{preview?.lines?formatPurchaseAmount(preview.lines[index].total,currency):lineTotal(line)} {currency}</bdi></p>
+     {preview?.lines&&<p className="text-xs font-medium text-emerald-800">{c('netUnitCost')} <bdi dir="ltr">{preview.lines[index].cost} {currency}</bdi></p>}
     </div>
    </>}
    <button type="button" className="[grid-area:remove] inline-flex size-[var(--page-control-height)] items-center justify-center justify-self-end self-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50"
@@ -238,11 +246,18 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  </ul>:<EmptyState icon={ShoppingBasket} className="grid min-h-40 content-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6">
   {c('noLines')}
  </EmptyState>}
+ {canDiscount&&<div className="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4">
+  <Field id="receipt-discount" wrapperClassName="w-full sm:max-w-[14rem]" label={c('receiptDiscount')+' ('+currency+')'}
+   inputMode="decimal" dir="ltr" placeholder="0" disabled={busy||importing} value={discount}
+   onChange={e=>setDiscount(e.target.value)} aria-invalid={Boolean(preview?.error&&lines.length)}
+   aria-describedby={preview?.error&&lines.length?'discount-error':undefined}/>
+  {preview?.error&&lines.length>0&&<p role="alert" id="discount-error" className="text-sm text-red-700">{c('RECEIPT_DISCOUNT_INVALID')}</p>}
+ </div>}
  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
-  <button type="submit" className={primaryClass} disabled={busy||scanning||importing||!location||(kind==='ORDER'&&!supplier)||!lines.length}>
+  <button type="submit" className={primaryClass} disabled={preview?.error||busy||scanning||importing||!location||(kind==='ORDER'&&!supplier)||!lines.length}>
    {c(busy?'saving':kind==='RECEIPT'?'reviewReceipt':'saveDraft')}
   </button>
-  {lines.length>0&&<Totals {...{lines,c,cost}} currency={context.business.baseCurrency}/>}
+  {lines.length>0&&<Totals {...{lines,c,cost,currency}} net={preview?.net}/>}
  </div></form>
  </section>
  </div>

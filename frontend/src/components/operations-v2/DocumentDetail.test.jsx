@@ -163,3 +163,28 @@ test('blocks repeated confirmations while a request is pending',async()=>{
  expect(writes()).toHaveLength(1);expect(confirm.disabled).toBe(true);
  await act(async()=>release());expect(host.textContent).toContain(operationsCopy.en.receiptCompletedHint);
 });
+
+test.each(['ar','en'])('shows discounted unit cost with full precision and exports the invoice discount (%s)',async lang=>{
+ doc={...doc,discount:'3.0000',invoiceTotal:'12.0000',totalValue:'12.00000000',
+  lines:[{...doc.lines[0],baseQuantity:'250',unitCost:'0.0480',originalUnitCost:'0.0600',lineTotal:'12.00000000'}]};
+ await render({},lang);
+ expect(host.textContent).toContain('0.048');
+ expect(host.textContent).toContain('12.00 USD');
+ expect(host.textContent).toContain(operationsCopy[lang].receiptDiscount);
+ button(operationsCopy[lang].exportDocumentCsv).click();
+ expect(downloadCsv.mock.calls[0][0].csv).toContain('"'+operationsCopy[lang].receiptDiscount+'","3.00"');
+});
+
+test('discounted CSV reconciles zero-share lines to the currency-rounded payable',async()=>{
+ doc={...doc,discount:'0.0100',invoiceTotal:'0.0200',totalValue:'0.02000000',
+  lines:[0,1,2].map(i=>({...doc.lines[0],id:String(i),quantity:'1',baseQuantity:'1',originalUnitCost:'0.0050',
+   unitCost:i?'0.0050':'0.0000',lineTotal:i?'0.01000000':'0.00000000'}))};
+ await render();
+ button(operationsCopy.en.exportDocumentCsv).click();
+ const {csv}=downloadCsv.mock.calls[0][0];
+ expect(csv).toContain('"Before discount","0.03"');
+ expect(csv).toContain('"Invoice discount","0.01"');
+ expect(csv).toContain('"Net total","0.02"');
+ expect(csv).toContain('"0.0050","0.01","0.01","0.0000","0.00"');
+ expect(csv.match(/"0.0050","0.01","0.00","0.0050","0.01"/g)).toHaveLength(2);
+});

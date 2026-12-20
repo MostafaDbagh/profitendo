@@ -9,16 +9,16 @@ export const supplierSchema=z.object({
  address:z.string().trim().max(500).default(''),notes:z.string().trim().max(2000).default(''),
 }).strict();
 export const supplierPatch=supplierSchema.omit({code:true}).partial().extend({active:z.boolean().optional(),revision:z.number().int().nonnegative()}).strict();
-const line=z.object({productId:z.uuid(),quantity:positive,packId:z.uuid().optional(),plannedItemId:z.uuid().optional(),unitCost:decimal.optional()}).strict();
+const line=z.object({productId:z.uuid(),unit:z.string().min(1).max(80).optional(),quantity:positive,packId:z.uuid().optional(),plannedItemId:z.uuid().optional(),unitCost:decimal.optional()}).strict();
 const paymentTerms=z.enum(['CASH','CREDIT']).optional();
 const inventoryDocument=z.object({
  clientKey:z.uuid(),kind:z.enum(['ORDER','RECEIPT']),locationId:z.uuid(),supplierId:z.uuid().nullable().optional(),
- orderId:z.uuid().optional(),documentDate:z.iso.date(),paymentTerms,supplierReference:z.string().trim().max(120).default(''),
+ orderId:z.uuid().optional(),documentDate:z.iso.date(),paymentTerms,discount:decimal.optional(),supplierReference:z.string().trim().max(120).default(''),
  notes:z.string().trim().max(2000).default(''),lines:z.array(line).min(1)
  .refine(lines=>new Set(lines.map(l=>l.productId)).size===lines.length),
-}).strict().refine(v=>v.kind!=='ORDER'||(!v.paymentTerms&&!v.orderId&&Boolean(v.supplierId)));
+}).strict().refine(v=>v.kind!=='ORDER'||(v.discount===undefined&&!v.paymentTerms&&!v.orderId&&Boolean(v.supplierId)));
 const inventoryPatch=z.object({
- revision:z.number().int().nonnegative(),documentDate:z.iso.date(),paymentTerms,supplierReference:z.string().trim().max(120).default(''),
+ revision:z.number().int().nonnegative(),documentDate:z.iso.date(),paymentTerms,discount:decimal.optional(),supplierReference:z.string().trim().max(120).default(''),
  notes:z.string().trim().max(2000).default(''),lines:z.array(line).min(1)
  .refine(lines=>new Set(lines.map(l=>l.productId)).size===lines.length),
 }).strict();

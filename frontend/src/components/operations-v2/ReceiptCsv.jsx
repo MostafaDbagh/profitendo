@@ -205,7 +205,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
     if(!canConfirm(checked)){setRows(checked);setSelectedGroup('issues');return;}
     const items=readyLines(checked);
     if(postStock){
-     const included=checked.filter(row=>!row.skip).map(row=>({productId:row.product.id,quantity:row.quantity,unitCost:row.unitCost}));
+     const included=checked.filter(row=>!row.skip).map(row=>({productId:row.product.id,unit:row.product.unit,quantity:row.quantity,unitCost:row.unitCost}));
      setProgress({posting:true});
      try{await postStock(included,importKey);}catch(e){
       if(['PRODUCT_NOT_FOUND','PRODUCT_INACTIVE'].includes(e.message)){await verifyRows();setSelectedGroup('issues');}

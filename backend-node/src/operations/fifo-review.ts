@@ -1,5 +1,5 @@
 import { post } from '../books/post.js';
-import { scaled } from './decimal.js';
+import { fixed, scaled } from './decimal.js';
 import { currencyDigits, lineGross } from '../sales/money.js';
 import { z } from 'zod';
 import type { AuthService, AuthContext, Tx } from '../auth/service.js';
@@ -76,7 +76,7 @@ async function review(tx: Tx, bid: string) {
     snapshot: hash({
       revision: business.revision,
       movements,
-      rows: rows.map((r) => [r.id, r.onHand.toFixed(4), r.product.purchasePrice.toFixed(4)]),
+      rows: rows.map((r) => [r.id, r.onHand.toFixed(4), r.product.purchasePrice.toFixed(4),r.carryingValue?.toFixed(4)]),
     }),
     lines: rows.map((r) => ({
       balanceId: r.id,
@@ -86,7 +86,9 @@ async function review(tx: Tx, bid: string) {
       name: r.product.name,
       sku: r.product.sku,
       quantity: r.onHand.toFixed(4),
-      suggestedCost: r.product.purchasePrice.toFixed(4),
+      ...(r.carryingValue!==null?{carryingValue:r.carryingValue.toFixed(4)}:{}),
+      suggestedCost: r.carryingValue===null?r.product.purchasePrice.toFixed(4):
+        fixed((scaled(r.carryingValue.toFixed(4))*10000n+scaled(r.onHand.toFixed(4))/2n)/scaled(r.onHand.toFixed(4))),
     })),
   };
 }
@@ -137,15 +139,17 @@ export async function activateFifo(
     for (const line of current.lines) {
       const { locationId, productId, quantity, balanceId, suggestedCost } = line;
       const unitCost = costs.get(balanceId)!;
+      const previous=line.carryingValue??lineGross(quantity,suggestedCost,digits);
+      const amount=scaled(unitCost)===scaled(suggestedCost)?previous:lineGross(quantity,unitCost,digits);
       await addLayers(
         tx,
         { businessId: bid, locationId, productId },
-        [{ quantity, unitCost, acquiredAt: at.toISOString(), originId: `opening:${balanceId}` }],
+        [{ quantity, unitCost, amount, acquiredAt: at.toISOString(), originId: `opening:${balanceId}` }],
         digits,
       );
       // Only post the owner's change from the reviewed catalogue valuation.
       // Unrelated historical discrepancies must remain visible for review.
-      const change = scaled(lineGross(quantity, unitCost, digits)) - scaled(lineGross(quantity, suggestedCost, digits));
+      const change = scaled(amount) - scaled(previous);
       changes.set(locationId, (changes.get(locationId) ?? 0n) + change);
     }
     for (const [locationId, inventory] of changes) {
@@ -165,6 +169,7 @@ export async function activateFifo(
         { inventory, variance: -inventory },
       );
     }
+    await tx.stockBalance.updateMany({where:{businessId:bid,carryingValue:{not:null}},data:{carryingValue:null}});
     const updated = await tx.business.update({
       where: { id: bid },
       data: { fifoStartedAt: at, currencyLockedAt: access.business.currencyLockedAt ?? at, revision: { increment: 1 } },

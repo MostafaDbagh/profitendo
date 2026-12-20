@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {decimal} from '../catalogue/contracts.js';
 export const kinds=z.enum(['CUSTOMER_RETURN','SUPPLIER_RETURN','COUNT','DAMAGE','OPENING']);
-export const adjustmentSchema=z.object({clientKey:z.uuid(),kind:kinds,locationId:z.uuid(),sourceId:z.uuid().optional(),reason:z.string().trim().min(5).max(2000),lines:z.array(z.object({productId:z.uuid(),sourceLineId:z.uuid().optional(),snapshotToken:z.uuid().nullable().optional(),expected:decimal.optional(),quantity:decimal,condition:z.enum(['RESTOCK','DAMAGED']).default('RESTOCK')}).strict()).min(1).max(100)}).strict().superRefine((v,ctx)=>{
+export const adjustmentSchema=z.object({clientKey:z.uuid(),kind:kinds,locationId:z.uuid(),sourceId:z.uuid().optional(),reason:z.string().trim().min(5).max(2000),lines:z.array(z.object({productId:z.uuid(),unit:z.string().min(1).max(80).optional(),sourceLineId:z.uuid().optional(),snapshotToken:z.uuid().nullable().optional(),expected:decimal.optional(),quantity:decimal,condition:z.enum(['RESTOCK','DAMAGED']).default('RESTOCK')}).strict()).min(1).max(100)}).strict().superRefine((v,ctx)=>{
  if(v.kind==='COUNT'&&v.lines.some(l=>l.snapshotToken===undefined||l.expected===undefined))ctx.addIssue({code:'custom',message:'Count snapshot required'});
  const returns=['CUSTOMER_RETURN','SUPPLIER_RETURN'].includes(v.kind);if(returns!==!!v.sourceId)ctx.addIssue({code:'custom',message:'Source required for returns'});
  if(!returns&&v.lines.some(l=>l.sourceLineId))ctx.addIssue({code:'custom',message:'Source lines only belong to returns'});

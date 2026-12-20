@@ -1,6 +1,8 @@
 export const operationsCopy={
  en:{
- paymentTerms:'Payment terms',purchaseCash:'Cash',purchaseCredit:'On credit',
+ receiptDiscount:'Invoice discount',beforeDiscount:'Before discount',afterDiscount:'Net total',netUnitCost:'Net unit cost',
+ RECEIPT_DISCOUNT_INVALID:'Enter a valid discount in the invoice currency, up to the invoice total.',
+ purchasePaymentStatus:'Payment terms',paymentTerms:'Payment terms',purchaseCash:'Cash',purchaseCredit:'On credit',
  purchaseCashHint:'Confirming pays the full invoice from the cash drawer.',
  exportDocumentCsv:'Export document CSV',documentCurrency:'Document currency',packName:'Pack',unitsPerPack:'Base units per pack',
  recordSearchPlaceholder:'Search by name or code',invoiceTotal:'Invoice total after rounding each line',editDocument:'Edit draft',
@@ -25,7 +27,9 @@ export const operationsCopy={
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
  ar:{
- paymentTerms:'طريقة الدفع',purchaseCash:'نقدي',purchaseCredit:'آجل',
+ receiptDiscount:'خصم الفاتورة',beforeDiscount:'قبل الخصم',afterDiscount:'الصافي بعد الخصم',netUnitCost:'تكلفة الوحدة بعد الخصم',
+ RECEIPT_DISCOUNT_INVALID:'أدخل خصماً بعملة الفاتورة لا يتجاوز إجماليها وبدقة العملة المسموحة.',
+ purchasePaymentStatus:'حالة الدفع',paymentTerms:'طريقة الدفع',purchaseCash:'نقدي',purchaseCredit:'آجل',
  purchaseCashHint:'عند التأكيد، يُخصم كامل مبلغ الفاتورة من الصندوق.',
  exportDocumentCsv:'تصدير المستند CSV',documentCurrency:'عملة المستند',packName:'العبوة',unitsPerPack:'عدد الوحدات الأساسية في العبوة',
  recordSearchPlaceholder:'ابحث بالاسم أو الرمز',invoiceTotal:'إجمالي الفاتورة بعد تقريب كل بند',editDocument:'تعديل المسودة',
