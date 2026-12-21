@@ -1,5 +1,6 @@
 export const operationsCopy={
  en:{
+ clearPurchaseDates:'Clear dates',
  amendInvoice:'Edit invoice',amendHistory:'Change history',noAmendments:'No changes to this invoice yet.',
  amendBefore:'Before',amendAfter:'After',amendReason:'Reason for change',reviewAmendment:'Review changes',saveAmendment:'Confirm changes',
  amendImpact:'Only the supplier document details will change. Stock, payments, costs and the accounting posting date stay the same.',
@@ -32,6 +33,7 @@ export const operationsCopy={
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
  ar:{
+ clearPurchaseDates:'مسح التواريخ',
  amendInvoice:'تعديل الفاتورة',amendHistory:'سجل التعديلات',noAmendments:'لم تُعدّل هذه الفاتورة بعد.',
  amendBefore:'قبل التعديل',amendAfter:'بعد التعديل',amendReason:'سبب التعديل',reviewAmendment:'مراجعة التعديلات',saveAmendment:'تأكيد التعديلات',
  amendImpact:'يتغير فقط ما يخص مستند المورد. تبقى الكميات والتكاليف والمدفوعات وتاريخ الترحيل المحاسبي كما هي.',

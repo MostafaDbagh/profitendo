@@ -1,3 +1,4 @@
+import { displayDay } from '../../lib/displayDate';
 import TableStatus from '../page-layout/TableStatus';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
@@ -85,7 +86,7 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
    {data?.items.map(r=><tr key={r.id}>
     <td className="p-4"><bdi>{r.reference}</bdi></td>
     {isCustomerReturn&&<td className="p-4 whitespace-nowrap"><bdi dir="ltr">{r.sourceReference||'—'}</bdi></td>}
-    <td className="p-4 whitespace-nowrap tabular-nums">{r.createdAt?<time dateTime={r.createdAt} dir="ltr">{dateFormat.format(new Date(r.createdAt))}</time>:'—'}</td>
+    <td className="p-4 whitespace-nowrap tabular-nums">{r.createdAt?<time dateTime={r.createdAt} dir="ltr">{displayDay(dateFormat.format(new Date(r.createdAt)), lang)}</time>:'—'}</td>
     <td className="p-4">{r.locationName}</td>
     <td className="p-4"><TableStatus status={r.status}>{c(r.status)}</TableStatus></td>
     <td className="p-4"><button className={buttonClass} disabled={busy} onClick={()=>open(r.id)}>{c('openInvoice')}</button></td>

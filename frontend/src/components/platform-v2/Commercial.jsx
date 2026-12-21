@@ -1,3 +1,4 @@
+import { displayDate } from '../../lib/displayDate';
 import PaymentDetails from './PaymentDetails';
 import TableStatus from '../page-layout/TableStatus';
 import Subscribers from './Subscribers';
@@ -70,7 +71,7 @@ export default function Commercial({kind,api,lang}){
      </td>
      {kind === 'revenue' ? <>
       <td className="whitespace-nowrap px-5 py-3">{currencyFormatter(lang,{style:'currency',currency:row.currency}).format(row.amountMinor/100)}</td>
-      <td className="whitespace-nowrap px-5 py-3">{new Date(row.paidAt).toLocaleDateString(lang,{timeZone:'UTC'})}</td>
+      <td className="whitespace-nowrap px-5 py-3">{displayDate(row.paidAt, lang,{timeZone:'UTC'})}</td>
       <td className="px-5 py-3"><bdi>{row.reference}</bdi></td>
      </> : <>
       <td className="px-5 py-3"><TableStatus status={row.status}>{c(row.status)}</TableStatus></td>

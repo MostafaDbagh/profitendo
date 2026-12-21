@@ -312,3 +312,7 @@ button[data-action="cancel"]:focus-visible {
 .sale-discount-input:user-invalid {
     @apply text-red-700;
 }
+
+/* The calendar button remains native. Keyboard editing exposes the device's date segments. */
+input.calendar-dmy { color: transparent !important; -webkit-text-fill-color: transparent; }
+input.calendar-dmy::-webkit-calendar-picker-indicator { color: #475569; opacity: 1; }

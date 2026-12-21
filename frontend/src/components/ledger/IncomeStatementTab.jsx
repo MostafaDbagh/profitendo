@@ -1,3 +1,4 @@
+import CalendarInput from '../CalendarInput';
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -57,11 +58,11 @@ export function IncomeStatementTab() {
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="flex items-center gap-2">
           <label htmlFor="is-from-date" className="text-xs text-slate-500 whitespace-nowrap">{t("fromDate")}</label>
-          <input id="is-from-date" data-testid="is-from-date" type="date" max={toDate || undefined} value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={`${inputCls} tabular`} />
+          <CalendarInput id="is-from-date" data-testid="is-from-date" type="date" max={toDate || undefined} value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={`${inputCls} tabular`} />
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="is-to-date" className="text-xs text-slate-500 whitespace-nowrap">{t("toDate")}</label>
-          <input id="is-to-date" data-testid="is-to-date" type="date" min={fromDate || undefined} value={toDate} aria-invalid={reversed} aria-describedby={reversed ? "is-range-error" : undefined} onChange={(e) => setToDate(e.target.value)} className={`${inputCls} tabular`} />
+          <CalendarInput id="is-to-date" data-testid="is-to-date" type="date" min={fromDate || undefined} value={toDate} aria-invalid={reversed} aria-describedby={reversed ? "is-range-error" : undefined} onChange={(e) => setToDate(e.target.value)} className={`${inputCls} tabular`} />
         </div>
       </div>
 

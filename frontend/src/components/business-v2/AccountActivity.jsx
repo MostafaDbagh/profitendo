@@ -1,3 +1,4 @@
+import { dateFormatter } from '../../lib/displayDate';
 import {useState} from 'react';
 import {ChevronDown} from 'lucide-react';
 import {formatQuantity} from '../../lib/quantity';
@@ -52,7 +53,7 @@ function ExpenseHistory({context,api,lang,c,purpose}) {
   const [page,setPage]=useState(1);
   const path=`/businesses/${context.business.id}/workflows/payments?page=${page}&kind=EXPENSE&expenseCategory=${encodeURIComponent(purpose)}`;
   const {data,error,reload}=useResource(api,path);
-  const date=new Intl.DateTimeFormat(lang,{timeZone:context.business.timezone,dateStyle:'medium'});
+  const date=dateFormatter(lang,{timeZone:context.business.timezone,dateStyle:'medium'});
   return <div className="min-w-0 space-y-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
     <Feedback error={error} retry={reload} c={c}/>
     {!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}

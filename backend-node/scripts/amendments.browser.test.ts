@@ -45,6 +45,30 @@ it('persists owner corrections through the production UI and hides actions from 
         await button(page,ar?'فتح فاتورة':'Open invoice').waitFor();
       };
       await open();
+      if (isOwner && process.env.PURCHASE_SCREENSHOTS) {
+        await page.screenshot({path:process.env.PURCHASE_SCREENSHOTS+'-'+lang+'-'+width+'.png',fullPage:true,animations:'disabled'});
+      }
+      const from = page.locator('#purchases-from');
+      const to = page.locator('#purchases-to');
+      const receiptDate = day(isOwner ? (ar ? -2 : -1) : -3);
+      await from.fill(day());
+      await button(page,ar?'فتح فاتورة':'Open invoice').waitFor({state:'hidden'});
+      await from.fill(receiptDate);
+      await to.fill(receiptDate);
+      if (ar) {
+        const dmy = receiptDate.split('-').reverse().join('/');
+        expect(await from.inputValue()).toBe(receiptDate);
+        expect(await page.locator('#purchases-from + span').textContent()).toBe(dmy);
+        await page.locator('tbody time').filter({hasText:dmy}).first().waitFor();
+        if (process.env.PURCHASE_SCREENSHOTS) {
+          await page.screenshot({path:process.env.PURCHASE_SCREENSHOTS+'-filtered.png',animations:'disabled'});
+        }
+      }
+      await button(page,ar?'فتح فاتورة':'Open invoice').waitFor();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      await button(page,ar?'مسح التواريخ':'Clear dates').click();
+      expect(await from.inputValue()).toBe('');
+      expect(await to.inputValue()).toBe('');
       const edit=button(page,ar?'تعديل الفاتورة':'Edit invoice');
       const history=button(page,ar?'سجل التعديلات':'Change history');
       if(!isOwner) {

@@ -320,7 +320,10 @@ test.each(['UTC','Asia/Dubai'])('invoice timestamps use device time when the sav
  act(()=>root.render(<Receipt doc={doc} c={key=>key} lang="ar"/>));
  const timestamp=host.querySelector('time');
  expect(timestamp.dateTime).toBe(createdAt);
- expect(timestamp.textContent).toBe(new Intl.DateTimeFormat('ar',{dateStyle:'medium',timeStyle:'short'}).format(new Date(createdAt)));
+ const local = new Date(createdAt);
+ const date = local.toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric'});
+ const time = local.toLocaleTimeString('ar',{timeStyle:'short',numberingSystem:'latn'});
+ expect(timestamp.textContent).toBe(date+'، '+time);
 });
 test('sales default to the business day and filter every page by both dates and status',async()=>{
  jest.useFakeTimers();

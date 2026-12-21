@@ -1,3 +1,4 @@
+import { displayDay } from '../../lib/displayDate';
 import {useState} from 'react';
 import {formatMoneyAmount} from '../../lib/currencyFormat';
 import {NUMBER_LOCALES} from '../../lib/locale';
@@ -37,7 +38,7 @@ export default function PlanInsights({context,api,c,lang,range}) {
           {metrics.map(metric=><div key={metric} className="rounded-lg bg-slate-50 p-3"><dt className="text-sm text-slate-600">{text[metric]}</dt><dd><bdi>{money(data.consolidated[metric],data.consolidated.currency)}</bdi></dd></div>)}
         </dl>}
         {!data.consolidated.mixedCurrencies&&<button type="button" className={buttonClass} onClick={()=>printReport({
-          lang,title:text.consolidated,business:context.business.name,details:[`${range.from} – ${range.to}`],
+          lang,title:text.consolidated,business:context.business.name,details:[`${displayDay(range.from, lang)} – ${displayDay(range.to, lang)}`],
           headers:[c('reportMetric'),c('column_amount')],rows:metrics.map(metric=>[text[metric],money(data.consolidated[metric],data.consolidated.currency)]),
         })}>{c('exportPdf')}</button>}
         <p className="text-sm text-slate-600">{text.ranking}</p>

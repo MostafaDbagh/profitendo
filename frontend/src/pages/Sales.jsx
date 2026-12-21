@@ -28,7 +28,7 @@ export function fmtDateTime(iso, lang) {
     const dd = pad(d.getDate());
     const mm = pad(d.getMonth() + 1);
     const yyyy = d.getFullYear();
-    const date = prefs.date_format === "mdy" ? `${mm}/${dd}/${yyyy}`
+    const date = lang === "ar" ? `${dd}/${mm}/${yyyy}` : prefs.date_format === "mdy" ? `${mm}/${dd}/${yyyy}`
       : prefs.date_format === "ymd" ? `${yyyy}-${mm}-${dd}`
       : `${dd}/${mm}/${yyyy}`;
     const time = new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", { hour: "2-digit", minute: "2-digit" }).format(d);

@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import { useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { OwnerPinUnlock } from '../business-v2/OwnerPin';
@@ -9,8 +10,8 @@ const details = doc => ({documentDate: doc.documentDate, supplierReference: doc.
 const keys = ['documentDate', 'supplierReference', 'notes'];
 const changed = (previous, corrected) => keys.filter(key => (previous[key] ?? '') !== (corrected[key] ?? ''));
 
-function Differences({ previous, corrected, c, format }) {
-  const display = (key, value) => key === 'documentDate' ? formatBusinessDate(value, format) : value || '—';
+function Differences({ previous, corrected, c, format, lang }) {
+  const display = (key, value) => key === 'documentDate' ? formatBusinessDate(value, format, lang) : value || '—';
   return <dl className="space-y-3 text-sm">
     {changed(previous, corrected).map(key => <div key={key} className="min-w-0 rounded-lg border border-slate-200 p-3">
       <dt className="font-medium">{c(key)}</dt>
@@ -33,11 +34,11 @@ function History({ api, endpoint, c, lang, context }) {
     {data.items.map(item => <article key={item.revision} className="min-w-0 space-y-2 border-b pb-4 text-sm">
       <p className="flex flex-wrap justify-between gap-2">
         <bdi className="font-semibold break-words">{item.actorName}</bdi>
-        <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(lang === 'ar' ? 'ar-AE' : 'en-GB',
+        <time dateTime={item.createdAt}>{displayTimestamp(item.createdAt, lang === 'ar' ? 'ar-AE' : 'en-GB',
           {timeZone: context.business.timezone})}</time>
       </p>
       <p className="whitespace-pre-wrap break-words">{c('amendReason')} · <bdi>{item.reason}</bdi></p>
-      <Differences {...item} c={c} format={context.business.dateFormat}/>
+      <Differences {...item} c={c} lang={lang} format={context.business.dateFormat}/>
     </article>)}
     <div className="flex flex-wrap gap-2">
       {page > 1 && <button className={buttonClass} onClick={() => setPage(page-1)}>{c('newerAmendments')}</button>}
@@ -94,7 +95,7 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
         <form onSubmit={submit} className="min-w-0 space-y-4">
           <Feedback {...{error,c}} retry={error==='REVISION_CONFLICT'?reload:undefined}/>
           {review ? <>
-            <Differences previous={doc} corrected={corrected} c={c} format={context.business.dateFormat}/>
+            <Differences previous={doc} corrected={corrected} c={c} lang={lang} format={context.business.dateFormat}/>
             <p className="text-sm whitespace-pre-wrap break-words">{c('amendReason')} · <bdi>{reason.trim()}</bdi></p>
           </> : <>
             <Field {...field('documentDate')} type="date" required label={c('documentDate')}/>

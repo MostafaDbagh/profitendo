@@ -37,7 +37,7 @@ test.each(['ar','en'])('history opens invoices by ID without showing the interna
   const c = businessCopy[lang];
   expect(host.querySelector('summary').textContent).toBe(c.history);
   expect(host.querySelector('time').textContent).toBe('23/11/2026');
-  expect(host.querySelector('input, select')).toBeNull();
+  expect(host.querySelectorAll('input[type=date]')).toHaveLength(2);
   expect(host.querySelector('button[aria-expanded]')).toBeNull();
   expect(host.textContent).not.toMatch(/CSV|RCV-1|PO-1/);
   expect(host.textContent).not.toContain(c.operationType);
@@ -130,4 +130,27 @@ test.each(['ar','en'])('only completed receipts get owner correction actions (%s
  expect([...host.querySelectorAll('tbody button')].map(el=>el.textContent)).toEqual([
    c.openInvoice,c.amendInvoice,c.amendHistory,c.openInvoice,
  ]);
+});
+
+test.each(['ar','en'])('date changes reset pagination, retain supplier, reject reversed ranges and clear (%s)',lang=>{
+  renderPurchases({lang, initialSupplier:{id:'supplier'}});
+  const c = businessCopy[lang];
+  const latest = () => useResource.mock.calls.at(-1)[1];
+  const date = (field,value) => act(()=>{
+    const input = host.querySelector('#purchases-'+field);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  act(()=>button(c.next).click());
+  date('from','2026-11-23');
+  expect(latest()).toContain('page=1&supplierId=supplier&from=2026-11-23');
+  date('to','2026-11-22');
+  expect(latest()).toBeNull();
+  expect(host.querySelector('[role=alert]').textContent).toBe(c.dateRangeOrder);
+  expect(host.querySelector('table')).toBeNull();
+  date('to','2026-11-23');
+  act(()=>button(c.next).click());
+  expect(latest()).toContain('page=2&supplierId=supplier&from=2026-11-23&to=2026-11-23');
+  act(()=>button(c.clearPurchaseDates).click());
+  expect(latest()).toBe('/businesses/b/operations/purchases?kind=ALL&page=1&supplierId=supplier');
 });

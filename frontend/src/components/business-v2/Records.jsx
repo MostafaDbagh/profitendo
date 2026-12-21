@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import TableStatus from '../page-layout/TableStatus';
 import CopyableCode from '../CopyableCode';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
@@ -30,5 +31,5 @@ export function Invitations({ context, api, c, lang }) {
 export function Audit({ context, api, c, lang }) {
   const [page, setPage] = useState(1);
   const { data, error, reload } = useResource(api, `/businesses/${context.business.id}/audit?page=${page}`);
-  return <PageLayout><PageHeader title={c('audit')}/><Feedback error={error} c={c} retry={reload} />{!data && !error && <LoadingState>{c('loading')}</LoadingState>}{data && <><Table headers={['activity','actor','date']} empty={!data.items.length} c={c}>{data.items.map(a => <tr key={a.id}><td className="px-5 py-3 text-slate-800">{c(a.action, 'activityFallback')}</td><td className="px-5 py-3 text-slate-600">{a.actorName || c('system')}</td><td className="px-5 py-3 text-slate-600 whitespace-nowrap">{new Date(a.createdAt).toLocaleString(lang === 'ar' ? 'ar' : 'en', { timeZone: context.business.timezone })}</td></tr>)}</Table><Pager data={data} setPage={setPage} c={c} /></>}</PageLayout>;
+  return <PageLayout><PageHeader title={c('audit')}/><Feedback error={error} c={c} retry={reload} />{!data && !error && <LoadingState>{c('loading')}</LoadingState>}{data && <><Table headers={['activity','actor','date']} empty={!data.items.length} c={c}>{data.items.map(a => <tr key={a.id}><td className="px-5 py-3 text-slate-800">{c(a.action, 'activityFallback')}</td><td className="px-5 py-3 text-slate-600">{a.actorName || c('system')}</td><td className="px-5 py-3 text-slate-600 whitespace-nowrap">{displayTimestamp(a.createdAt, lang === 'ar' ? 'ar' : 'en', { timeZone: context.business.timezone })}</td></tr>)}</Table><Pager data={data} setPage={setPage} c={c} /></>}</PageLayout>;
 }

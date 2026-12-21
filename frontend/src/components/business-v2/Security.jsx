@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import CopyableCode from '../CopyableCode';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import { Monitor, UserRound } from 'lucide-react';
@@ -35,7 +36,7 @@ export default function Security({api,lang,context,c:businessCopy,onPinStatus}){
   {!sessions.data&&!sessions.error&&<p role="status">{c('checking')}</p>}
   <ul className="divide-y divide-slate-100">{sessions.data?.map(s=><li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm last:pb-0">
    <span className={s.current?'rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800':'text-slate-600'}>
-    {s.current?c('thisSession'):<bdi>{new Date(s.createdAt).toLocaleString(lang)}</bdi>}
+    {s.current?c('thisSession'):<bdi>{displayTimestamp(s.createdAt, lang)}</bdi>}
    </span>
    <button type="button" disabled={busy} className={buttonClass} onClick={()=>run(async()=>{
     await api('/auth/sessions/revoke',{method:'POST',body:{sessionId:s.id}});

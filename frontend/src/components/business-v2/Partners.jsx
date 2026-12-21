@@ -1,3 +1,4 @@
+import { displayDay } from '../../lib/displayDate';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { useRef, useState } from 'react';
@@ -134,7 +135,7 @@ function PartnerHistory({ embedded = false, id, path, context, api, c, lang, tex
       </p> : <PageHeader title={partner.name} accessory={<><p className="mt-1 text-sm text-slate-600">{text.balance} <bdi>{data.balance} {partner.currency}</bdi></p>{partner.active && <button ref={trigger} type="button" className={primaryClass} onClick={() => setAdding(true)}>{text.record}</button>}</>}/>}
       <Table tools={false} compact={embedded} headers={['day','kind','amount','notes']} empty={!data.items.length} c={c}>
         {data.items.map(entry => <tr key={entry.id}>
-          <td className="whitespace-nowrap p-4"><bdi>{entry.day}</bdi></td><td className="p-4">{text[entry.kind]}</td>
+          <td className="whitespace-nowrap p-4"><bdi>{displayDay(entry.day, lang)}</bdi></td><td className="p-4">{text[entry.kind]}</td>
           <td className="whitespace-nowrap p-4"><bdi>{entry.amount} {partner.currency}</bdi></td><td className="p-4">{entry.notes}</td>
         </tr>)}
       </Table>

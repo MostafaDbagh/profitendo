@@ -1,3 +1,4 @@
+import { displayDate } from '../lib/displayDate';
 import TableStatus from '../components/page-layout/TableStatus';
 import { useCallback, useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
@@ -28,14 +29,15 @@ const STATE_STYLE = {
   unverified: { cls: "bg-red-500/15 text-red-300 border border-red-500/30", icon: AlertTriangle },
 };
 
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString() : "—");
+
 
 const tileCls = "rounded-xl bg-slate-800/40 border border-slate-800 p-4";
 const tileLabel = "flex items-center gap-2 text-slate-400 text-xs mb-1";
 const tileValue = "text-sm font-semibold text-slate-100 tabular";
 
 export default function Subscription() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const fmtDate = iso => iso ? displayDate(iso, lang === 'ar' ? 'ar' : undefined) : '—';
   const { user } = useAuth();
   const [sub, setSub] = useState(null);
   const [payments, setPayments] = useState([]);

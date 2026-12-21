@@ -1,3 +1,4 @@
+import { dateFormatter } from '../../lib/displayDate';
 import {X} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {primaryClass} from './UI';
@@ -15,7 +16,7 @@ function TrialStartedNotice({storageKey, ar, endsAt, timezone}) {
     catch { /* The banner remains dismissed while this workspace is open. */ }
   }
 
-  const endDate = new Intl.DateTimeFormat(ar ? 'ar' : 'en', {
+  const endDate = dateFormatter(ar ? 'ar' : 'en', {
     dateStyle: 'long', timeZone: timezone,
   }).format(new Date(endsAt));
 

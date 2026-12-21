@@ -1,3 +1,4 @@
+import { displayDay } from '../../lib/displayDate';
 import { useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -31,7 +32,7 @@ const SUMMARY_ROWS = {
 };
 
 export function DrilldownModal({ metric, onClose }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [data, setData] = useState(null);
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export function DrilldownModal({ metric, onClose }) {
     let v = row[key];
     if (v === null || v === undefined || v === "") return "—";
     if (kind === "money") return fmtMoney(v);
-    if (key === "date" || key === "return_date") return String(v).slice(0, 10);
+    if (key === "date" || key === "return_date") return displayDay(String(v).slice(0, 10), lang);
     if (key === "share" || key === "profit_margin") return `${v}%`;
     return String(v);
   };

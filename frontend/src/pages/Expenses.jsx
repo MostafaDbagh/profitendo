@@ -1,3 +1,5 @@
+import CalendarInput from '../components/CalendarInput';
+import { displayDate } from '../lib/displayDate';
 import {panelClass} from '../components/page-layout/tokens';
 import {useLegacyDocumentPage} from '../hooks/useLegacyList';
 import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
@@ -103,7 +105,7 @@ export default function Expenses() {
 
   const fmtDate = (iso) => {
     try {
-      return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", { year: "numeric", month: "short", day: "numeric" }).format(new Date(iso));
+      return displayDate(iso, lang === "ar" ? "ar" : "en-US", { year: "numeric", month: "short", day: "numeric" });
     } catch { return iso; }
   };
 
@@ -189,7 +191,7 @@ export default function Expenses() {
               </div>
               <div>
                 <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("dateLabel")}</label>
-                <input data-testid="expense-date-input" type="date" value={form.date}
+                <CalendarInput data-testid="expense-date-input" type="date" value={form.date}
                   onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className={`${inputCls} tabular`} />
               </div>
             </div>

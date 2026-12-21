@@ -52,7 +52,12 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
    const sections=row.reportTypes.map(type=>({type,title:labels[type],metrics:groups[type]!.map(key=>({key,label:labels[key],value:['saleCount','closeCount'].includes(key)?String(metrics[key]):mixed||metrics[key]===null?c.unavailable:money.format(Number(metrics[key]))}))}));
    const profit=row.reportTypes.some(t=>['GROSS_PROFIT','NET_PROFIT'].includes(t));
    const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone:b.timezone,asOf:row.createdAt.toISOString(),language:lang,currency,sections,note:mixed?(lang==='ar'?'تتضمن الفترة أكثر من عملة، لذلك لم تُجمع المبالغ.':'The period contains multiple currencies, so amounts are unavailable.'):profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
-   const text=[`${c.title} — ${b.name}`,snapshot.location,`${c.range}: ${row.fromDay} → ${row.toDay}`,`${c.timezone}: ${b.timezone}`,`${c.asOf}: ${new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:b.timezone}).format(row.createdAt)}`,...sections.flatMap(s=>['',s.title,...s.metrics.map(m=>`${m.label}: ${m.value}`)]),'',snapshot.note,'',c.app,`${settings.appOrigin}/business-v2?tab=reports`].join('\n');
+   const showDay=(day:string)=>lang==='ar'?day.split('-').reverse().join('/'):day;
+   const asOf=lang==='ar'
+    ?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:b.timezone}).format(row.createdAt)
+      +'، '+new Intl.DateTimeFormat('ar',{timeStyle:'short',numberingSystem:'latn',timeZone:b.timezone}).format(row.createdAt)
+    :new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:b.timezone}).format(row.createdAt);
+   const text=[`${c.title} — ${b.name}`,snapshot.location,`${c.range}: ${showDay(row.fromDay)} → ${showDay(row.toDay)}`,`${c.timezone}: ${b.timezone}`,`${c.asOf}: ${asOf}`,...sections.flatMap(s=>['',s.title,...s.metrics.map(m=>`${m.label}: ${m.value}`)]),'',snapshot.note,'',c.app,`${settings.appOrigin}/business-v2?tab=reports`].join('\n');
    const addresses=new Map<string,string|true|null>([[recipient.user.email.toLowerCase(),null]]);
    if(recipient.role==='OWNER'){
     for(const email of row.extraEmails){

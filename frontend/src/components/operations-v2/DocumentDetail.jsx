@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import ReceiptAmendment from './ReceiptAmendment';
 import {PageHeader} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
@@ -31,7 +32,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
    ...(planned ? [] : [['selectedLocation', doc.locationName], ['supplierReference', doc.supplierReference]]),
    [planned ? 'orderDate' : 'documentDate', doc.documentDate], ['createdBy', doc.actorName],
    ...(doc.completedAt ? [['completedBy', doc.completedName], ['completedAt',
-     new Date(doc.completedAt).toLocaleString(lang === 'ar' ? 'ar-AE' : 'en-GB', {timeZone: context.business.timezone})]] : []),
+     displayTimestamp(doc.completedAt, lang === 'ar' ? 'ar-AE' : 'en-GB', {timeZone: context.business.timezone})]] : []),
  ] : [];
  const active=doc&&['DRAFT','PENDING','OPEN','PARTIAL'].includes(doc.status);
  return <section className="space-y-5"><button type="button" className={`${buttonClass} !bg-emerald-50 !text-emerald-700 !border-emerald-200 hover:!bg-emerald-100`} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button><Feedback {...{error,c}} notice={message} retry={reload}/>{!action&&failure&&<Feedback error={failure} c={c} retry={()=>{setFailure('');reload();}}/>}{!doc&&!error&&<LoadingState>{c('loading')}</LoadingState>}
@@ -47,7 +48,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  <dl className={`${panelClass} grid gap-4 sm:grid-cols-2`}>{fields.map(([key,value])=><div key={key} className="min-w-0">
    <dt className="text-xs text-slate-500">{c(key)}</dt>
    <dd className="text-sm font-medium mt-1 break-words">{value && (key==='documentDate'||key==='orderDate')
-     ? <time dir="ltr" dateTime={value}>{formatBusinessDate(value, context.business.dateFormat)}</time>
+     ? <time dir="ltr" dateTime={value}>{formatBusinessDate(value, context.business.dateFormat, lang)}</time>
      : value || '—'}</dd>
  </div>)}</dl>
  {doc.orderId&&<p className="text-sm text-slate-500 break-all">{c('linkedOrder')}: <span dir="ltr">{doc.orderId}</span></p>}

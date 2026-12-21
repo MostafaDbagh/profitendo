@@ -51,12 +51,17 @@ export class PurchasingService{
    return present(doc,access.permissions['catalogue.cost']);
   });
  }
- async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true'}){
+ async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true';from?:string;to?:string}){
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,businessId,'purchasing.view');
    if(!access.permissions['locations.view'])throw new ApiError(403,'FORBIDDEN','Location access required');
    if(query.locationId)await requireAssignedLocation(tx,access,query.locationId,false);
    const where:Prisma.PurchaseDocumentWhereInput={businessId,...(query.kind==='ALL'?{}:{kind:query.kind}),...(query.locationId?{locationId:query.locationId}:{}),...(query.supplierId?{supplierId:query.supplierId}:{}),...(query.status?{status:query.status}:{}),...(access.permissions['locations.all']?{}:{OR:[{location:{assignments:{some:{businessId,membershipId:access.membership.id}}}},{locationId:null,actorId:access.user.id}]} )};
+   // Supplier document dates are calendar dates, independent of posting time.
+   if(query.from||query.to)where.documentDate={
+     ...(query.from && {gte:new Date(query.from)}),
+     ...(query.to && {lte:new Date(query.to)}),
+   };
    const rows=await tx.purchaseDocument.findMany({where,skip:(query.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
    const items=rows.map(({requestHash,clientKey,...row})=>({...row,reference:purchaseReference(row),shortReference:undefined,documentDate:row.documentDate.toISOString().slice(0,10)}));
    const result={page:query.page,pageSize:25,total:await tx.purchaseDocument.count({where}),items};
@@ -87,6 +92,8 @@ export class PurchasingService{
        WHERE business_id=doc.business_id AND document_id=doc.id OFFSET 0
      ) line
      WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
+       ${query.from?Prisma.sql`AND doc.document_date >= ${query.from}::date`:Prisma.empty}
+       ${query.to?Prisma.sql`AND doc.document_date <= ${query.to}::date`:Prisma.empty}
        ${query.supplierId?Prisma.sql`AND doc.supplier_id=${query.supplierId}::uuid`:Prisma.empty}
        ${query.locationId?Prisma.sql`AND doc.location_id=${query.locationId}::uuid`:Prisma.empty}
        ${access.permissions['locations.all']?Prisma.empty:Prisma.sql`AND EXISTS (

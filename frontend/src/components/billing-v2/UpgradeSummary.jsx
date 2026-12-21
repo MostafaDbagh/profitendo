@@ -1,3 +1,4 @@
+import { displayDate, displayTimestamp } from '../../lib/displayDate';
 import { useEffect, useState } from 'react';
 import { formatPlanPrice } from './PlanCatalogue';
 import { planName } from './copy';
@@ -23,8 +24,8 @@ export default function UpgradeSummary({ plan, upgrade, lang, expired, pending=f
   const periods = upgrade.periods ?? 1;
   const ar = lang === 'ar';
   const money = amount => formatPlanPrice({currency:plan.currency, priceMinor:amount});
-  const date = new Date(upgrade.endsAt).toLocaleDateString(lang,{dateStyle:'medium',timeZone:'UTC'});
-  const validUntil = upgrade.validUntil && new Date(upgrade.validUntil).toLocaleString(lang,{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'});
+  const date = displayDate(upgrade.endsAt, lang,{dateStyle:'medium',timeZone:'UTC'});
+  const validUntil = upgrade.validUntil && displayTimestamp(upgrade.validUntil, lang,{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'});
   if (expired && pending) return <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
     {ar ? 'انتهت صلاحية عرض الترقية. لا تدفع هذا المبلغ. إذا دفعت بالفعل، تواصل مع الدعم. وإلا فألغِ الطلب وقدّم طلبًا جديدًا.' :
       'This upgrade quote has expired. Do not pay this amount. If you already paid, contact support. Otherwise, cancel the request and submit a new one.'}

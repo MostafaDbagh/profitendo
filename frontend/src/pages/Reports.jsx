@@ -1,3 +1,5 @@
+import CalendarInput from '../components/CalendarInput';
+import { displayDay } from '../lib/displayDate';
 import TableStatus from '../components/page-layout/TableStatus';
 import {LoadingState} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
@@ -209,11 +211,11 @@ export default function Reports() {
           <form className="flex flex-wrap items-end gap-2" data-testid="range-custom-bar" onSubmit={event => { event.preventDefault(); setApplied(draft); }}>
             <div>
               <label htmlFor="range-custom-from" className="text-xs font-medium text-slate-500 mb-1 block">{t("fromLabel")}</label>
-              <input id="range-custom-from" data-testid="range-custom-from" type="date" required max={draft.to || undefined} value={draft.from} onChange={e => changeDate("from", e.target.value)} className={`${inputCls} tabular`} />
+              <CalendarInput id="range-custom-from" data-testid="range-custom-from" type="date" required max={draft.to || undefined} value={draft.from} onChange={e => changeDate("from", e.target.value)} className={`${inputCls} tabular`} />
             </div>
             <div>
               <label htmlFor="range-custom-to" className="text-xs font-medium text-slate-500 mb-1 block">{t("toLabel")}</label>
-              <input id="range-custom-to" data-testid="range-custom-to" type="date" required min={draft.from || undefined} value={draft.to} onChange={e => changeDate("to", e.target.value)} className={`${inputCls} tabular`} />
+              <CalendarInput id="range-custom-to" data-testid="range-custom-to" type="date" required min={draft.from || undefined} value={draft.to} onChange={e => changeDate("to", e.target.value)} className={`${inputCls} tabular`} />
             </div>
             <button type="submit" data-testid="range-custom-apply"
               className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold transition-colors">
@@ -289,7 +291,7 @@ export default function Reports() {
                     <tr key={p.purchase_id} className="border-b border-slate-50">
                       <td className={`${cell} font-semibold tabular`}>{p.purchase_number}</td>
                       <td className={cell}>{p.supplier}</td>
-                      <td className={cell}>{p.purchase_date}</td>
+                      <td className={cell}>{displayDay(p.purchase_date, lang)}</td>
                       <td className={`${cell} tabular font-semibold`}>{fmtMoney(p.total)}</td>
                     </tr>
                   ))}
@@ -340,7 +342,7 @@ export default function Reports() {
                 <tbody>
                   {data.rows.map((e) => (
                     <tr key={e.expense_id} className="border-b border-slate-50">
-                      <td className={cell}>{e.date}</td>
+                      <td className={cell}>{displayDay(e.date, lang)}</td>
                       <td className={cell}>{t(`cat_${e.category}`)}</td>
                       <td className={cell}>{e.description || "—"}</td>
                       <td className={`${cell} tabular font-semibold`}>{fmtMoney(e.amount)}</td>

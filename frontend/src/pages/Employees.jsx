@@ -1,3 +1,4 @@
+import CalendarInput from '../components/CalendarInput';
 import TableStatus from '../components/page-layout/TableStatus';
 import {LoadingState} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
@@ -225,7 +226,7 @@ export default function Employees() {
               </div>
               <div>
                 <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("hireDateLabel")}</label>
-                <input data-testid="employee-hiredate-input" type="date" value={form.hire_date} onChange={(e) => setForm((f) => ({ ...f, hire_date: e.target.value }))} className={`${inputCls} tabular`} />
+                <CalendarInput data-testid="employee-hiredate-input" type="date" value={form.hire_date} onChange={(e) => setForm((f) => ({ ...f, hire_date: e.target.value }))} className={`${inputCls} tabular`} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">

@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { ChevronDown, ClipboardCheck, Download } from 'lucide-react';
@@ -58,7 +59,7 @@ export default function Migration({context,api,c,lang,initialLocation=null}){
    </fieldset>
    {!preview && <button className={primaryClass} disabled={busy||!location||!text.trim()||reason.trim().length<5}>{c('previewOpening')}</button>}
   </form>
- {preview&&<div className="space-y-4"><p className="text-sm text-slate-500">{c('openingPreviewHint')} · {new Date(preview.expiresAt).toLocaleString(lang,{timeZone:context.business.timezone})}</p><Table c={c} headers={['sku','barcodes','quantity']} empty={!rows.length}>{rows.map(r=><tr key={r.sku}><td className="p-4"><CopyableCode>{r.sku}</CopyableCode></td><td className="p-4">{r.barcodes?.length?r.barcodes.map(code=><span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>):'—'}</td><td className="p-4" dir="ltr">{formatQuantity(r.quantity)}</td></tr>)}</Table><div className="flex gap-2"><button className={buttonClass} disabled={busy} onClick={()=>setPreview(null)}>{c('editOpening')}</button><button className={primaryClass} disabled={busy} onClick={e=>setReview(e.currentTarget)}>{c('confirmOpening')}</button></div></div>}
+ {preview&&<div className="space-y-4"><p className="text-sm text-slate-500">{c('openingPreviewHint')} · {displayTimestamp(preview.expiresAt, lang,{timeZone:context.business.timezone})}</p><Table c={c} headers={['sku','barcodes','quantity']} empty={!rows.length}>{rows.map(r=><tr key={r.sku}><td className="p-4"><CopyableCode>{r.sku}</CopyableCode></td><td className="p-4">{r.barcodes?.length?r.barcodes.map(code=><span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>):'—'}</td><td className="p-4" dir="ltr">{formatQuantity(r.quantity)}</td></tr>)}</Table><div className="flex gap-2"><button className={buttonClass} disabled={busy} onClick={()=>setPreview(null)}>{c('editOpening')}</button><button className={primaryClass} disabled={busy} onClick={e=>setReview(e.currentTarget)}>{c('confirmOpening')}</button></div></div>}
   <details className={`${panelClass} group max-w-4xl !p-0`}>
    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 [&::-webkit-details-marker]:hidden">
     <span className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-emerald-700" aria-hidden="true" />{ar?'مراجعة حالة المخزون':'Review stock status'}</span>

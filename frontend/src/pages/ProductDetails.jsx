@@ -1,3 +1,4 @@
+import { displayDate } from '../lib/displayDate';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -25,11 +26,11 @@ function Stat({ label, value, tone = "text-slate-900", testid }) {
 export function fmtDate(iso, lang, empty) {
   if (!iso) return empty;
   try {
-    return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", {
+    return displayDate(iso, lang === "ar" ? "ar" : "en-US", {
       year: "numeric",
       month: "long",
       day: "numeric",
-    }).format(new Date(iso));
+    });
   } catch {
     return iso;
   }

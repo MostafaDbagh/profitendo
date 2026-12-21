@@ -1,3 +1,4 @@
+import { dateFormatter, displayTimestamp, displayDay } from '../../lib/displayDate';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import TableStatus from '../page-layout/TableStatus';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
@@ -34,7 +35,7 @@ const treasuryCopy = {
  en: { withdraw:'Record withdrawal', sales:'Cash sales', refunds:'Cash refunds', expenses:'Cash expenses', withdrawals:'Cash withdrawals', current:'Current balance', other:'Other net cash activity', history:'Closing history', noClosings:'No closings yet', withdrawalList:'Withdrawals', noWithdrawals:'No withdrawals yet', locationHint:'Choose a location to see its balance, closings, and withdrawals.' },
 };
 
-function CashHistory({api,c,text,location,root,money,selectDay,busy}) {
+function CashHistory({api,c,text,location,root,money,selectDay,busy,lang}) {
  const [page,setPage] = useState(1);
  const {data,error,reload} = useResource(api,`${root}/cash/history?locationId=${location.id}&page=${page}`);
  return <section className={`${panelClass} min-w-0 space-y-4`}>
@@ -45,7 +46,7 @@ function CashHistory({api,c,text,location,root,money,selectDay,busy}) {
   {data?.items.length > 0 && <>
    <Table tools={false} headers={['cashDay','expected','counted','variance','status']} c={c}>
     {data.items.map(row => <tr key={row.id}>
-     <td className="whitespace-nowrap p-3"><bdi>{row.day}</bdi></td>
+     <td className="whitespace-nowrap p-3"><bdi>{displayDay(row.day, lang)}</bdi></td>
      {['expected','counted','variance'].map(key => <td key={key} className="whitespace-nowrap p-3"><bdi>{money(row[key],row.currency)}</bdi></td>)}
      <td className="p-3">{row.varianceEntry ? c('posted')+' #'+row.varianceEntry : scale(row.variance)===0n ? c('match') : <button className={buttonClass} type="button" disabled={busy} onClick={()=>selectDay(row.day)}>{c('reviewVariance')}</button>}</td>
     </tr>)}
@@ -71,7 +72,7 @@ function WithdrawalHistory({api,c,text,location,root,money,timezone,lang,onDetai
   {data?.items.length > 0 && <>
    <Table tools={false} headers={['cashDay','amount','recordReason','status','actions']} c={c}>
     {data.items.map(row => <tr key={row.id}>
-     <td className="whitespace-nowrap p-3"><bdi>{new Date(row.createdAt).toLocaleString(lang,{timeZone:timezone})}</bdi></td>
+     <td className="whitespace-nowrap p-3"><bdi>{displayTimestamp(row.createdAt, lang,{timeZone:timezone})}</bdi></td>
      <td className="whitespace-nowrap p-3"><bdi>{money(row.amount,row.currency)}</bdi></td>
      <td className="min-w-32 break-words p-3">{row.reason}</td>
      <td className="p-3">{paymentStatusBadge(row, c)}</td>
@@ -148,7 +149,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
   }}/></div>
   <div className="col-span-full min-w-0 space-y-4">
   <Feedback c={c} error={error||loadError} retry={reload} />
-  {data?.pendingDay && data.pendingDay!==day && <button type="button" className={buttonClass} disabled={busy} onClick={()=>selectDay(data.pendingDay)}>{words.older} <bdi>{data.pendingDay}</bdi></button>}
+  {data?.pendingDay && data.pendingDay!==day && <button type="button" className={buttonClass} disabled={busy} onClick={()=>selectDay(data.pendingDay)}>{words.older} <bdi>{displayDay(data.pendingDay, lang)}</bdi></button>}
   {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
   <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
   {data && <aside className={`${panelClass} min-w-0 space-y-4 lg:col-start-2 lg:row-start-1`}>
@@ -179,7 +180,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
       </div>)}
      {approval && <Modal {...{c,lang,busy}} title={words.reviewVariance} description={words.approvalHint} returnFocus={approval} close={()=>setApproval(null)}>
       <div className="space-y-4">
-       <p>{location.name} · <bdi>{closed.day}</bdi></p>
+       <p>{location.name} · <bdi>{displayDay(closed.day, lang)}</bdi></p>
        <p className="font-bold">{words.variance} <bdi>{money(closed.variance,closed.currency)}</bdi></p>
        <p className="break-words">{closed.reason}</p>
        <Field id="variance-approval-reason" label={words.approveReason} value={approvalReason} onChange={e=>setApprovalReason(e.target.value)} minLength={5} maxLength={500} required disabled={busy}/>
@@ -189,7 +190,7 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
     </div> : data && <form className="space-y-4" onSubmit={event=>{event.preventDefault();if(canReview)setReview(event.nativeEvent.submitter||event.currentTarget.querySelector('button[type=submit]'));}}>
      <fieldset disabled={busy} className="min-w-0 space-y-4">
       {previous && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-       <p>{words.previous} <bdi>{previous.day}</bdi> · <bdi>{money(previous.counted,previous.currency)}</bdi></p>
+       <p>{words.previous} <bdi>{displayDay(previous.day, lang)}</bdi> · <bdi>{money(previous.counted,previous.currency)}</bdi></p>
        {previous.currency===data.currency && <button type="button" className={buttonClass} onClick={()=>setOpening(String(previous.counted))}>{words.usePrevious}</button>}
        {previous.currency===data.currency && openingValue!==null && openingValue!==scale(previous.counted) && <p className="text-amber-800">{words.openingMismatch}</p>}
       </div>}
@@ -206,9 +207,9 @@ export function CashDay({context,api,c:parentCopy,lang,location,onDetails}) {
    </section>
   </div>
   </div>
-  <Disclosure title={words.history}><CashHistory key={historyVersion} {...{api,c,text,location,root,money,selectDay,busy}} /><WithdrawalHistory {...{api,c,text,location,root,money,timezone,lang,onDetails}} /></Disclosure>
+  <Disclosure title={words.history}><CashHistory key={historyVersion} {...{api,c,text,location,root,money,selectDay,busy,lang}} /><WithdrawalHistory {...{api,c,text,location,root,money,timezone,lang,onDetails}} /></Disclosure>
   {review && <Modal {...{c,lang,busy}} title={c('closeCashDay')} description={c('cashCloseConfirm')} returnFocus={review} close={()=>setReview(null)}>
-   <p><bdi>{day}</bdi> · {location.name}</p>
+   <p><bdi>{displayDay(day, lang)}</bdi> · {location.name}</p>
    <dl className="my-4 space-y-3">{[['expected',expected],['counted',counted],['variance',variance===null?null:format(variance)]].map(([label,value])=><div key={label} className="flex flex-wrap justify-between gap-2"><dt>{c(label)}</dt><dd className="font-semibold"><bdi>{value===null?'—':money(value,data.currency)}</bdi></dd></div>)}</dl>{reason&&<p className="mb-4 text-sm text-slate-600">{reason}</p>}
    <button type="button" className={primaryClass} disabled={busy} onClick={save}>{c('confirm')}</button>
   </Modal>}
@@ -228,7 +229,7 @@ export default function Payments({context,api,c,lang,mode,initialAction}){const 
   setDates(current=>({...current,[field]:value}));
   setPage(1);
  }
- const entryDate = new Intl.DateTimeFormat(lang, {timeZone:context.business.timezone,year:'numeric',month:'2-digit',day:'2-digit'});
+ const entryDate = dateFormatter(lang, {timeZone:context.business.timezone,year:'numeric',month:'2-digit',day:'2-digit'});
  const locations=useResource(api,view==='cash'?`/businesses/${context.business.id}/locations?state=active`:null);
  const selectedLocation=location??(locations.data?.total===1?locations.data.items[0]:null);
  if(editing)return <PaymentForm {...shared} initialKind={editing==='refund'?'CUSTOMER_REFUND':undefined} withdrawalLocation={editing==='withdrawal'?selectedLocation:undefined} close={()=>setEditing(false)} done={()=>{setEditing(false);setCashVersion(version=>version+1);reload();}}/>;

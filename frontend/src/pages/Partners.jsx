@@ -1,3 +1,5 @@
+import CalendarInput from '../components/CalendarInput';
+import { displayDay } from '../lib/displayDate';
 import {PageHeader} from '../components/page-layout/PageLayout';
 import RequiredMark from '../components/RequiredMark';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -245,7 +247,7 @@ export default function Partners() {
                 <li key={txn.txn_id} className="flex items-center justify-between gap-3 border-b border-slate-50 pb-3" data-testid={`txn-${txn.txn_id}`}>
                   <div>
                     <p className="text-sm font-medium text-slate-800">{t(txnLabel[txn.type])}</p>
-                    <p className="text-xs text-slate-400">{txn.date} · {txn.created_by_name}{txn.notes ? ` · ${txn.notes}` : ""}</p>
+                    <p className="text-xs text-slate-400">{displayDay(txn.date, lang)} · {txn.created_by_name}{txn.notes ? ` · ${txn.notes}` : ""}</p>
                   </div>
                   <p className={`text-sm font-bold tabular ${txn.type === "withdrawal" ? "text-red-600" : "text-emerald-600"}`}>
                     {txn.type === "withdrawal" ? "-" : "+"}{fmtMoney(txn.amount)}
@@ -360,7 +362,7 @@ export default function Partners() {
             </div>
             <div>
               <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("dateLabel")}</label>
-              <input data-testid="txn-date-input" type="date" value={txnForm.date} onChange={(e) => setTxnForm((f) => ({ ...f, date: e.target.value }))} className={`${inputCls} tabular`} />
+              <CalendarInput data-testid="txn-date-input" type="date" value={txnForm.date} onChange={(e) => setTxnForm((f) => ({ ...f, date: e.target.value }))} className={`${inputCls} tabular`} />
             </div>
             <div>
               <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("notesLabel")}</label>

@@ -1,3 +1,4 @@
+import { displayTimestamp, displayDay } from '../../lib/displayDate';
 import CashVarianceNote from '../business-v2/CashVarianceNote';
 import {PageActions, PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
@@ -37,7 +38,7 @@ function presetRange(today, preset) {
 
 function reportValue({ name, value, lang, timezone, c, money, currency }) {
   if (value == null) return '—';
-  if (name === 'date' && value) return new Date(value).toLocaleString(lang, { timeZone: timezone });
+  if (name === 'date' && value) return displayTimestamp(value, lang, { timeZone: timezone });
   if (name === 'unit') return unitLabel(value, c);
   if (name === 'kind' || name === 'method') return c(value);
   if (amounts.has(name)) return money(value, currency);
@@ -71,7 +72,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const moneyView=['balances','refunds'].includes(view);
   const snapshotView=moneyView||view==='stock';
   const reportTitle=c(`report_${view}`);
-  const period=snapshotView?c(view==='stock'?'reportCurrentStock':'reportCurrentBalances'):`${range.from} – ${range.to}`;
+  const period=snapshotView?c(view==='stock'?'reportCurrentStock':'reportCurrentBalances'):`${displayDay(range.from, lang)} – ${displayDay(range.to, lang)}`;
   const restricted = pinLocked && ['profit','payments','expenses','cash','balances','refunds'].includes(view);
   const {data, error: loadError, reload} = useResource(api, restricted ? null : path, {refreshKey:pinLocked});
   const safeData = pinLocked && view === 'summary' && data

@@ -1,3 +1,4 @@
+import { displayDay } from '../../lib/displayDate';
 import { useState } from 'react';
 import { formatQuantity } from '../../lib/quantity';
 import { Field } from '../auth-v2/Fields';
@@ -321,11 +322,11 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
       {data && (
         <>
           <p className="text-sm text-slate-600">
-            {data.currency} · {t('start')} <bdi>{data.start}</bdi>
+            {data.currency} · {t('start')} <bdi>{displayDay(data.start, lang)}</bdi>
             {data.closedThrough && (
               <>
                 {' '}
-                · {t('closed')} <bdi>{data.closedThrough}</bdi>
+                · {t('closed')} <bdi>{displayDay(data.closedThrough, lang)}</bdi>
               </>
             )}
           </p>
@@ -421,7 +422,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                   <details key={e.number} className={panelClass + ' space-y-3 text-sm'}>
                     <summary className="cursor-pointer break-words">
                       <bdi>
-                        #{e.number} · {e.day}
+                        #{e.number} · {displayDay(e.day, lang)}
                       </bdi>{' '}
                       · <strong>{t(e.source)}</strong> {e.source !== 'FIFO_ACTIVATION' && e.reference} {location && ' · ' + location}
                       {change && (
@@ -444,7 +445,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                     ))}
                     {e.matches.map((m) => (
                       <p key={m.id}>
-                        {t('reference')} · {m.reference} · {m.day}
+                        {t('reference')} · {m.reference} · {displayDay(m.day, lang)}
                       </p>
                     ))}
                     {!['INITIAL', 'SETTLEMENT', 'LOYALTY_GIFT'].includes(e.source) && (

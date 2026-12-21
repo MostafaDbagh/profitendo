@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, PackageCheck, ShoppingCart } from 'lucide-react';
-import { rowButtonClass } from '../page-layout/tokens';
+import DateRangeFields from '../business-v2/DateRangeFields';
+import { mutedButtonClass, rowButtonClass } from '../page-layout/tokens';
 import TableStatus from '../page-layout/TableStatus';
 import { PageLayout } from '../page-layout/PageLayout';
 import { LoadingState } from '../page-layout/PageResults';
@@ -13,6 +14,12 @@ import { formatPurchaseAmount } from './Totals';
 import { formatBusinessDate } from '../../lib/locale';
 
 export default function Purchases({context, api, c, lang, initialSupplier, initialAction, onSection}) {
+  const [dates, setDates] = useState({from: '', to: ''});
+  const invalidRange = dates.from && dates.to && dates.from > dates.to;
+  function changeDates(next) {
+    setDates(next);
+    setPage(1);
+  }
   const [page, setPage] = useState(1);
   const [screen, setScreen] = useState(() => initialAction === 'new' && context.permissions['receiving.create']
     ? {type: 'edit', kind: 'RECEIPT'}
@@ -23,7 +30,9 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
   const showValues = context.permissions['catalogue.cost'];
   if (showValues) query.set('includeValues', 'true');
   if (initialSupplier) query.set('supplierId', initialSupplier.id);
-  const {data, error, reload} = useResource(api, screen ? null : `${path}?${query}`);
+  if (dates.from) query.set('from', dates.from);
+  if (dates.to) query.set('to', dates.to);
+  const {data, error, reload} = useResource(api, screen || invalidRange ? null : `${path}?${query}`);
 
   function close() {
     setScreen(null);
@@ -60,15 +69,23 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
         <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-lg py-2 text-base font-semibold text-slate-900 focus-visible:ring-2 focus-visible:ring-emerald-600 [&::-webkit-details-marker]:hidden">
           {c('history')}<ChevronDown aria-hidden="true" className="h-4 w-4 -rotate-90 group-open:rotate-0 rtl:rotate-90 rtl:group-open:rotate-0"/>
         </summary>
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="grid w-full min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:w-auto">
+            <DateRangeFields id="purchases" {...dates} c={c}
+              onChange={(field, value) => changeDates({...dates, [field]: value})}/>
+          </div>
+          {(dates.from || dates.to) && <button type="button" className={`${mutedButtonClass} sm:mt-7`}
+            onClick={() => changeDates({from: '', to: ''})}>{c('clearPurchaseDates')}</button>}
+        </div>
         <Feedback {...{error, c}} retry={reload}/>
-        {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
-        {data && <>
+        {!invalidRange && !data && !error && <LoadingState>{c('loading')}</LoadingState>}
+        {!invalidRange && data && <>
           <Table compact tools={false} c={c} headers={['selectedSupplier', 'selectedLocation', 'documentDate', 'purchasePaymentStatus', ...(showValues ? ['purchaseValue'] : []), 'status', 'actions']} numericHeaders={['purchaseValue']}
             empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap">
             {data.items.map(doc => <tr key={doc.id}>
               <td className="px-5 py-3">{doc.supplierName || '—'}</td>
               <td className="px-5 py-3">{doc.locationName || '—'}</td>
-              <td className="px-5 py-3"><time dir="ltr" dateTime={doc.documentDate}>{formatBusinessDate(doc.documentDate, context.business.dateFormat)}</time></td>
+              <td className="px-5 py-3"><time dir="ltr" dateTime={doc.documentDate}>{formatBusinessDate(doc.documentDate, context.business.dateFormat, lang)}</time></td>
               <td className="px-5 py-3">
                 {doc.paymentTerms === 'CASH' ? c('purchaseCash') : doc.paymentTerms === 'CREDIT' ? c('purchaseCredit') : '—'}
               </td>

@@ -1,3 +1,4 @@
+import { displayDay } from '../lib/displayDate';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
 import RequiredMark from '../components/RequiredMark';
 import { useCallback, useEffect, useState } from "react";
@@ -188,7 +189,7 @@ export default function Cash() {
                 <li key={w.withdrawal_id} className="flex items-center justify-between gap-3 border-b border-slate-50 pb-3" data-testid={`withdrawal-${w.withdrawal_id}`}>
                   <div>
                     <p className="text-sm font-medium text-slate-800">{w.person}</p>
-                    <p className="text-xs text-slate-400">{w.reason || w.notes || "—"} · {w.source === "cash" ? t("srcCash") : t("srcBank")} · {w.date}</p>
+                    <p className="text-xs text-slate-400">{w.reason || w.notes || "—"} · {w.source === "cash" ? t("srcCash") : t("srcBank")} · {displayDay(w.date, lang)}</p>
                   </div>
                   <p className="text-sm font-bold tabular text-red-600">-{fmtMoney(w.amount)}</p>
                 </li>

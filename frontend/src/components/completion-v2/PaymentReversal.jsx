@@ -1,3 +1,4 @@
+import { dateFormatter } from '../../lib/displayDate';
 import RequiredMark from '../RequiredMark';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
 import {useRef,useState} from 'react';
@@ -8,7 +9,7 @@ export default function PaymentReversal({entry,returnFocus,context,api,c,lang,cl
  const draft=useLocalDraft(`reversal:${entry.id}`,{reason},saved=>{setReason(saved.reason);setConfirmed(false);});
  const request=useRef(null),supplier=entry.kind.startsWith('SUPPLIER');
  const canReverse=!entry.reversalOfId&&!entry.reversedBy&&context.permissions['payments.reverse']&&context.permissions['payments.manage']&&(!supplier||(context.permissions['catalogue.cost']&&context.permissions['purchasing.manage']));
- const timestamp=value=>new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:context.business.timezone}).format(new Date(value));
+ const timestamp=value=>dateFormatter(lang,{dateStyle:'medium',timeStyle:'short',timeZone:context.business.timezone}).format(new Date(value));
  async function submit(event){event.preventDefault();setBusy(true);setError('');
   if(!request.current||request.current.reason!==reason)request.current={clientKey:crypto.randomUUID(),reason,confirm:true};
   try{await api(`/businesses/${context.business.id}/workflows/payments/${entry.id}/reverse`,{method:'POST',body:request.current});draft.clear();done();}

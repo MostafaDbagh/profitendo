@@ -1,3 +1,4 @@
+import CalendarInput from '../components/CalendarInput';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
 import {selectInputOnFocus} from '../lib/selectInputOnFocus';
 import RequiredMark from '../components/RequiredMark';
@@ -212,7 +213,7 @@ export default function PurchaseNew() {
           </div>
           <div>
             <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("purchaseDate")}</label>
-            <input data-testid="purchase-date-input" type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className={`${inputCls} tabular`} />
+            <CalendarInput data-testid="purchase-date-input" type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className={`${inputCls} tabular`} />
           </div>
           <div>
             <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("paymentMethod")}</label>

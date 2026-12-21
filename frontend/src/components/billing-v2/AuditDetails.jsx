@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import { currencyFormatter } from '../../lib/currencyFormat';
 const fields={code:'code',name:'nameEn',nameAr:'nameAr',priceMinor:'price',currency:'currency',interval:'interval',trialDays:'trialDays',maxMembers:'maxMembers',maxWarehouses:'maxWarehouses',maxShops:'maxShops'};
 const paymentFields={paymentId:'auditPaymentId',method:'auditPaymentMethod',reference:'receiptReference',amountMinor:'receiptAmount',currency:'currency',startsAt:'auditStartsAt',endsAt:'auditEndsAt',creditMinor:'auditCredit',transactionId:'auditTransactionId',receiptId:'auditReceiptId',paidUntil:'auditEndsAt'};
@@ -6,7 +7,7 @@ function PaymentDetails({changes,c,lang}){
  const value=(key,v)=>{
   if(v===null||v===undefined)return '—';
   if(['amountMinor','creditMinor'].includes(key))return money(v);
-  if(['startsAt','endsAt','paidUntil'].includes(key))return new Date(v).toLocaleString(lang);
+  if(['startsAt','endsAt','paidUntil'].includes(key))return displayTimestamp(v, lang);
   if(key==='method')return v==='SHAM_CASH'?c('auditShamCash'):v==='PAYPAL'?'PayPal':c(v);
   return String(v);
  };

@@ -44,7 +44,7 @@ export function BusinessSection({ biz, setBiz, savingBiz, onSave, t, lang }) {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("dateFormatLabel")}</label>
-            <select data-testid="biz-date-format-select" value={biz.date_format} onChange={(e) => setBiz((b) => ({ ...b, date_format: e.target.value }))} className={inputCls}>
+            <select data-testid="biz-date-format-select" disabled={lang==='ar'} value={lang==='ar'?'dmy':biz.date_format} onChange={(e) => setBiz((b) => ({ ...b, date_format: e.target.value }))} className={inputCls}>
               <option value="dmy">31/12/2026</option>
               <option value="mdy">12/31/2026</option>
               <option value="ymd">2026-12-31</option>

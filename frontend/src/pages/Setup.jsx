@@ -131,7 +131,7 @@ export default function Setup() {
                 <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("dateFormatLabel")}</label>
                 <select
                   data-testid="setup-date-format-select"
-                  value={form.date_format}
+                  disabled={lang==='ar'} value={lang==='ar'?'dmy':form.date_format}
                   onChange={(e) => setForm((f) => ({ ...f, date_format: e.target.value }))}
                   className={inputCls}
                 >

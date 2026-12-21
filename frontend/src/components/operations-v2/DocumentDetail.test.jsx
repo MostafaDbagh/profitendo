@@ -28,11 +28,13 @@ async function render(overrides={},lang='en',dateFormat='dmy',role='OPERATIONS_M
 const button=(label,within=host)=>[...within.querySelectorAll('button')].find(el=>el.textContent===label);
 const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
 test.each([['dmy','23/11/2026'],['mdy','11/23/2026'],['ymd','2026-11-23']])('formats the calendar day as %s while keeping its ISO value in CSV',async(format,expected)=>{
- await render({},'ar',format);
+ await render({},'en',format);
  const day=host.querySelector('time');
  expect(day.textContent).toBe(expected);
  expect(day.dateTime).toBe(doc.documentDate);
  expect(day.dir).toBe('ltr');
+ await render({},'ar',format);
+ expect(host.querySelector('time').textContent).toBe('23/11/2026');
  button(operationsCopy.ar.exportDocumentCsv).click();
  expect(downloadCsv.mock.calls[0][0].csv).toContain('"2026-11-23"');
 });

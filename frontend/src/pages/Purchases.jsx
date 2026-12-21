@@ -1,3 +1,4 @@
+import { displayDate } from '../lib/displayDate';
 import {LegacyDocumentStatus} from '../components/page-layout/TableStatus';
 import {panelClass} from '../components/page-layout/tokens';
 import {useLegacyDocumentPage} from '../hooks/useLegacyList';
@@ -56,7 +57,7 @@ export default function Purchases() {
   const fmtDate = (iso) => {
     if (!iso) return "—";
     try {
-      return new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en-US", { year: "numeric", month: "short", day: "numeric" }).format(new Date(iso));
+      return displayDate(iso, lang === "ar" ? "ar" : "en-US", { year: "numeric", month: "short", day: "numeric" });
     } catch { return iso; }
   };
 

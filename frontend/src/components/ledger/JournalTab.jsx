@@ -1,3 +1,4 @@
+import { displayDay } from '../../lib/displayDate';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Search, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
@@ -91,10 +92,11 @@ export function JournalTab() {
 }
 
 function EntryRows({ e, open, onToggle, t, acctName }) {
+  const { lang } = useLanguage();
   return (
     <>
       <tr className="border-b border-slate-100 hover:bg-slate-50/60 cursor-pointer" onClick={onToggle} data-testid={`journal-entry-${e.entry_number}`}>
-        <td className="py-2.5 tabular text-slate-500 whitespace-nowrap">{String(e.date).slice(0, 10)}</td>
+        <td className="py-2.5 tabular text-slate-500 whitespace-nowrap">{displayDay(String(e.date).slice(0, 10), lang)}</td>
         <td className="py-2.5 tabular font-semibold text-slate-700">{e.entry_number}</td>
         <td className="py-2.5">
           <span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${SRC_STYLE[e.source_type] || "bg-slate-100 text-slate-600"}`}>{t(`src${e.source_type.charAt(0).toUpperCase()}${e.source_type.slice(1)}`)}</span>

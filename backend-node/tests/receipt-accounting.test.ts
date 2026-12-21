@@ -353,3 +353,36 @@ it('respects the owner PIN on history and writes, and keeps history readable on 
   expect((await api(endpoint, input)).status).toBe(402);
   expect((await ok(endpoint)).items).toHaveLength(0);
 });
+
+it('filters receipt history and net totals by inclusive supplier dates including corrected dates', async () => {
+  const productId = await product('10');
+  const create = async (offset: number, quantity: string, locationId = shop) => {
+    const draft = await ok(path, { ...body([{ productId, quantity, unitCost: '10' }], '1'),
+      locationId, documentDate: day(offset) });
+    return ok(path + '/' + draft.id + '/status', post);
+  };
+  const a = await create(-3, '1');
+  const b = await create(-2, '2');
+  const c = await create(-1, '3', warehouse);
+  const list = path + '?kind=ALL&includeValues=true&supplierId=' + supplierId;
+  const check = async (filters: string, ids: string[], total: number) => {
+    const result = await ok(list + filters);
+    expect(result.total).toBe(ids.length);
+    expect(result.items.map((r:{id:string})=>r.id).sort()).toEqual(ids.sort());
+    expect(Number(result.invoiceTotals[0].value)).toBe(total);
+    expect(Number(result.purchaseTotals[0].value)).toBe(total);
+  };
+  await check('&from='+day(-2), [b.id,c.id], 48);
+  await check('&to='+day(-2), [a.id,b.id], 28);
+  await check('&from='+day(-2)+'&to='+day(-2), [b.id], 19);
+  await check('&from='+day(-3)+'&to='+day(-1)+'&locationId='+shop, [a.id,b.id], 28);
+  await check('&from='+day(), [], 0);
+  await ok(path+'/'+b.id+'/amendments', {revision:b.revision,documentDate:day(-3),supplierReference:'',
+    notes:'',reason:'Correct date',confirm:true});
+  await check('&from='+day(-2)+'&to='+day(-2), [], 0);
+  await check('&to='+day(-3), [a.id,b.id], 28);
+  await check('', [a.id,b.id,c.id], 57);
+  for (const filter of ['&from='+day()+'&to='+day(-1), '&from=2026-02-30', '&to=invalid']) {
+    expect((await api(list+filter)).status).toBe(422);
+  }
+});

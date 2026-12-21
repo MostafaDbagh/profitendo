@@ -1,3 +1,4 @@
+import CalendarInput from '../components/CalendarInput';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
 import {selectInputOnFocus} from '../lib/selectInputOnFocus';
 import RequiredMark from '../components/RequiredMark';
@@ -318,7 +319,7 @@ export default function ProductForm() {
                   {t("launchDate")}
                   <span className="ms-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-500 align-middle">{t("optionalBadge")}</span>
                 </label>
-                <input
+                <CalendarInput
                   data-testid="form-launch-date-input"
                   type="date"
                   value={form.launch_date || ""}

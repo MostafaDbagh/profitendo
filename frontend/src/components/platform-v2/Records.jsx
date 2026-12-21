@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import TableStatus from '../page-layout/TableStatus';
 import CopyableCode from '../CopyableCode';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
@@ -40,5 +41,5 @@ export function Overview({ api, c }) {
 export function Audit({ api, c, lang }) {
   const [page, setPage] = useState(1);
   const { data, error, reload } = useResource(api, `/platform/audit?page=${page}`);
-  return <PageLayout><PageHeader title={c('audit')}/><Feedback error={error} c={c} retry={reload} />{!data && !error && <LoadingState>{c('loading')}</LoadingState>}{data && <><Table headers={['activity','target','reason','actor','date']} c={c} empty={!data.items.length}>{data.items.map(row => <tr key={row.id}><td className="px-5 py-3 text-slate-800">{c(row.action)}</td><td className="px-5 py-3 text-slate-600">{row.targetName || row.targetId}</td><td className="px-5 py-3 text-slate-600 min-w-48 max-w-md break-words">{row.reason}</td><td className="px-5 py-3 text-slate-600">{row.actorName || row.actorId}</td><td className="px-5 py-3 text-slate-600 whitespace-nowrap">{new Date(row.createdAt).toLocaleString(lang === 'ar' ? 'ar' : 'en')}</td></tr>)}</Table><Pager data={data} setPage={setPage} c={c} /></>}</PageLayout>;
+  return <PageLayout><PageHeader title={c('audit')}/><Feedback error={error} c={c} retry={reload} />{!data && !error && <LoadingState>{c('loading')}</LoadingState>}{data && <><Table headers={['activity','target','reason','actor','date']} c={c} empty={!data.items.length}>{data.items.map(row => <tr key={row.id}><td className="px-5 py-3 text-slate-800">{c(row.action)}</td><td className="px-5 py-3 text-slate-600">{row.targetName || row.targetId}</td><td className="px-5 py-3 text-slate-600 min-w-48 max-w-md break-words">{row.reason}</td><td className="px-5 py-3 text-slate-600">{row.actorName || row.actorId}</td><td className="px-5 py-3 text-slate-600 whitespace-nowrap">{displayTimestamp(row.createdAt, lang === 'ar' ? 'ar' : 'en')}</td></tr>)}</Table><Pager data={data} setPage={setPage} c={c} /></>}</PageLayout>;
 }

@@ -1,3 +1,4 @@
+import { displayDate } from '../../lib/displayDate';
 import { CreditCard, LockKeyhole, Pause, Play } from 'lucide-react';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import CopyableCode from '../CopyableCode';
@@ -17,7 +18,7 @@ const listCopy = {
 };
 
 function rowValues(row, c, lang) {
-  const date = value => value ? new Date(value).toLocaleDateString(lang, { timeZone: 'UTC' }) : dash;
+  const date = value => value ? displayDate(value, lang, { timeZone: 'UTC' }) : dash;
   const access = row.suspendedAt && c(row.subscriptionBlocked ? 'blocked' : 'paused');
   const remaining = row.trialDaysRemaining != null
     ? `${currencyFormatter(lang).format(row.trialDaysRemaining)} ${c('daysRemaining')}`
@@ -28,7 +29,7 @@ function rowValues(row, c, lang) {
 
   return {
     business: row.businessName || row.name,
-    registeredAt: row.createdAt ? new Date(row.createdAt).toLocaleDateString(lang) : dash,
+    registeredAt: row.createdAt ? displayDate(row.createdAt, lang) : dash,
     plan: (lang === 'ar' ? row.plan?.nameAr : row.plan?.name) || (row.kind ? c(row.kind) : dash),
     status: c(row.status), access, remaining,
     trialPeriod: row.trialStartedAt || row.trialEndsAt ? `${date(row.trialStartedAt)} – ${date(row.trialEndsAt)}` : dash,

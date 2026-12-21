@@ -1,3 +1,4 @@
+import { displayTimestamp } from '../../lib/displayDate';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import RowActionsMenu from '../page-layout/RowActionsMenu';
@@ -82,5 +83,5 @@ export default function Plans({api,lang}) {
 export function BillingAudit({api,lang}) {
   const c=key=>billingCopy[lang]?.[key]||billingCopy.en[key]||billingCopy[lang].failed;
   const [page,setPage]=useState(1),{data,error,reload}=useResource(api,`/billing/audit?page=${page}`);
-  return <PageLayout><PageHeader title={c('billingAudit')}/><Feedback error={error} c={c} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}{data&&<><Table tableClassName="min-w-[680px]" headers={['activity','business','plans','details','actor','date']} c={c} empty={!data.items.length}>{data.items.map(r=><tr key={r.id}><td className="px-5 py-3">{c(r.action)}</td><td className="px-5 py-3">{r.businessName||'—'}</td><td className="px-5 py-3 text-slate-600">{(lang==='ar'?r.planNameAr:r.planName)||r.planId}</td><td className="px-5 py-3 text-slate-600 min-w-64"><AuditDetails row={r} {...{c,lang}}/></td><td className="px-5 py-3 text-slate-600">{r.actorName||r.actorId}</td><td className="px-5 py-3 text-slate-600 whitespace-nowrap">{new Date(r.createdAt).toLocaleString(lang==='ar'?'ar':'en')}</td></tr>)}</Table><Pager data={data} setPage={setPage} c={c}/></>}</PageLayout>;
+  return <PageLayout><PageHeader title={c('billingAudit')}/><Feedback error={error} c={c} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}{data&&<><Table tableClassName="min-w-[680px]" headers={['activity','business','plans','details','actor','date']} c={c} empty={!data.items.length}>{data.items.map(r=><tr key={r.id}><td className="px-5 py-3">{c(r.action)}</td><td className="px-5 py-3">{r.businessName||'—'}</td><td className="px-5 py-3 text-slate-600">{(lang==='ar'?r.planNameAr:r.planName)||r.planId}</td><td className="px-5 py-3 text-slate-600 min-w-64"><AuditDetails row={r} {...{c,lang}}/></td><td className="px-5 py-3 text-slate-600">{r.actorName||r.actorId}</td><td className="px-5 py-3 text-slate-600 whitespace-nowrap">{displayTimestamp(r.createdAt, lang==='ar'?'ar':'en')}</td></tr>)}</Table><Pager data={data} setPage={setPage} c={c}/></>}</PageLayout>;
 }

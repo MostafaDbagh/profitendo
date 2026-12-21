@@ -1,3 +1,4 @@
+import { displayTimestamp, displayDay } from '../../lib/displayDate';
 import {useState} from 'react';
 import {useResource} from '../business-v2/useBusinessApi';
 import {Feedback,buttonClass} from '../business-v2/UI';
@@ -22,9 +23,9 @@ export default function Card({api,path,id,locationId,c,lang,history=false,saleId
   <Feedback c={c} error={failure}/>
   {rewards.filter(r=>history||(!r.voided&&!r.redeemedAt)).map(r=><div key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 p-2">
    <strong>{r.name}</strong><span>{r.redeemedAt?(ar?'تم التسليم':'Redeemed'):r.voided?(ar?'ملغاة':'Voided'):(ar?'متاحة للاستلام':'Available')}</span>
-   {r.redeemedAt&&<small>{[r.redeemedName,new Date(r.redeemedAt).toLocaleString(lang,{dateStyle:'short',timeStyle:'short',timeZone:data.timezone})].filter(Boolean).join(' · ')}</small>}{r.voided&&r.redeemedAt&&<small>{ar?'أُعيدت الفاتورة بعد التسليم':'Invoice returned after redemption'}</small>}
+   {r.redeemedAt&&<small>{[r.redeemedName,displayTimestamp(r.redeemedAt, lang,{dateStyle:'short',timeStyle:'short',timeZone:data.timezone})].filter(Boolean).join(' · ')}</small>}{r.voided&&r.redeemedAt&&<small>{ar?'أُعيدت الفاتورة بعد التسليم':'Invoice returned after redemption'}</small>}
    {!r.redeemedAt&&!r.voided&&locationId&&<button type="button" disabled={busy} className={buttonClass} onClick={()=>redeem(r)}>{ar?'تسليم الهدية':'Redeem gift'}</button>}
   </div>)}
-  {history&&<><strong>{ar?'إجمالي الزيارات':'Total visits'} · {data.count}</strong><ul className="divide-y">{data.visits.map(v=><li key={v.id} className="py-2"><bdi>{v.day}</bdi> · {ar?'الدورة':'Cycle'} {v.cycle} · {ar?'الزيارة':'Visit'} {v.step}{v.reversed&&(ar?' · مرتجعة':' · Reversed')}</li>)}</ul><div className="flex gap-2">{page>1&&<button className={buttonClass} onClick={()=>setPage(n=>n-1)}>{ar?'السابق':'Previous'}</button>}{data.hasMore&&<button className={buttonClass} onClick={()=>setPage(n=>n+1)}>{ar?'التالي':'Next'}</button>}</div></>}
+  {history&&<><strong>{ar?'إجمالي الزيارات':'Total visits'} · {data.count}</strong><ul className="divide-y">{data.visits.map(v=><li key={v.id} className="py-2"><bdi>{displayDay(v.day, lang)}</bdi> · {ar?'الدورة':'Cycle'} {v.cycle} · {ar?'الزيارة':'Visit'} {v.step}{v.reversed&&(ar?' · مرتجعة':' · Reversed')}</li>)}</ul><div className="flex gap-2">{page>1&&<button className={buttonClass} onClick={()=>setPage(n=>n-1)}>{ar?'السابق':'Previous'}</button>}{data.hasMore&&<button className={buttonClass} onClick={()=>setPage(n=>n+1)}>{ar?'التالي':'Next'}</button>}</div></>}
  </div>;
 }

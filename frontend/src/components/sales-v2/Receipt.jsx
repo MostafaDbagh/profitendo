@@ -1,3 +1,4 @@
+import { dateFormatter } from '../../lib/displayDate';
 import {Fragment} from 'react';
 import {Pencil} from 'lucide-react';
 import TableStatus from '../page-layout/TableStatus';
@@ -27,7 +28,7 @@ export default function Receipt({doc,c,lang,renderLineDetails,onEditInvoiceDate}
    {customerName&&<div className="flex items-baseline gap-2"><dt className="text-slate-500">{ar?'اسم العميل':'Customer name'}</dt><dd className="font-medium text-end"><bdi>{customerName}</bdi></dd></div>}
    <div className="flex items-baseline gap-2"><dt className="text-slate-500">{saleStaff(doc,c).label}</dt><dd className="text-end"><bdi className="font-semibold text-emerald-700">{saleStaff(doc,c).name}</bdi></dd></div>
    {date&&<div className="basis-full flex flex-wrap items-baseline gap-2"><dt className="text-slate-500">{ar?'تاريخ الفاتورة':'Invoice date'}</dt>
-    <dd className="flex items-center gap-2"><bdi><time dateTime={date}>{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi>
+    <dd className="flex items-center gap-2"><bdi><time dateTime={date}>{dateFormatter(lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi>
      {onEditInvoiceDate&&<button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600" aria-label={ar?'تعديل تاريخ الفاتورة':'Edit invoice date'} onClick={onEditInvoiceDate}><Pencil aria-hidden="true" className="h-4 w-4"/></button>}
     </dd>
    </div>}

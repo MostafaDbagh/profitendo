@@ -1,3 +1,4 @@
+import { dateFormatter, displayDate } from '../../lib/displayDate';
 import UpgradeSummary, { useExpiredUpgrade } from './UpgradeSummary';
 import { createPortal } from 'react-dom';
 import { useId, useMemo, useRef, useState } from 'react';
@@ -81,7 +82,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
   const ownBilling = useResource(api, billing ? null : path);
   const state = billing || ownBilling;
   const [page, setPage] = useState(1);
-  const requestDate = useMemo(() => new Intl.DateTimeFormat(lang,{timeZone:timezone,dateStyle:'medium'}),[lang,timezone]);
+  const requestDate = useMemo(() => dateFormatter(lang,{timeZone:timezone,dateStyle:'medium'}),[lang,timezone]);
   const requests = useResource(api, path + '/approvals?page=' + page,{refreshKey:billing?.data,retainOnReload:true});
   const saving = useRef(false);
   const paidPlans = (state.data?.plans || []).filter(plan => plan.priceMinor > 0);
@@ -171,7 +172,7 @@ export default function PaidAccess({businessId, timezone="UTC", api, lang, compa
     } catch (error) { setCancelError(error.message); }
     finally { setBusy(false); }
   }
-  const paidThrough = state.data?.paidUntil && new Date(state.data.paidUntil).toLocaleDateString(lang, {timeZone:'UTC'});
+  const paidThrough = state.data?.paidUntil && displayDate(state.data.paidUntil, lang, {timeZone:'UTC'});
   const cancellingPlan = cancellation?.kind==='request'?pending?.plan:state.data?.subscription?.plan;
   const cancelLabel = c(cancellation?.kind==='request'?'cancelRequest':'cancelManual');
   const cancelClass = `${buttonClass} !bg-white !border-red-200 !text-red-700 hover:!bg-red-50`;
