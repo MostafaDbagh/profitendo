@@ -1,8 +1,4 @@
-import { useRef, useState } from 'react';
-import { Field, inputClass } from '../auth-v2/Fields';
-import { OwnerPinUnlock } from '../business-v2/OwnerPin';
-import { Feedback, Modal, buttonClass, primaryClass } from '../business-v2/UI';
-import { additionalDiscount } from './receiptDiscount';
+import { Field } from '../auth-v2/Fields';
 import { formatPurchaseAmount } from './Totals';
 
 export function DiscountSummary({ previous, corrected, lang }) {
@@ -31,53 +27,10 @@ export function DiscountSummary({ previous, corrected, lang }) {
   );
 }
 
-export default function LateDiscount({ api, context, doc, path, c, lang, saved, reload }) {
+export default function LateDiscount({ doc, lang, entry, setEntry, values }) {
   const ar = lang === 'ar';
-  const trigger = useRef(null),
-    saving = useRef(false);
-  const [mode, setMode] = useState('');
-  const [entry, setEntry] = useState({ field: 'total', value: '' });
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const title = ar ? 'خصم بعد اعتماد الفاتورة' : 'Discount after receipt';
-  const { currency, invoiceTotal } = doc;
-  const values = additionalDiscount(invoiceTotal, currency, entry.field, entry.value);
-  const review = mode === 'review';
-  function close() {
-    setMode('');
-    setReason('');
-    setError('');
-    setEntry({ field: 'total', value: '' });
-  }
-  async function submit(event) {
-    event.preventDefault();
-    if (!values.ready || !reason.trim() || saving.current) return;
-    if (!review) {
-      setMode('review');
-      return;
-    }
-    saving.current = true;
-    setBusy(true);
-    try {
-      await api(path + '/discounts', {
-        method: 'POST',
-        body: {
-          revision: doc.revision,
-          amount: values.amount,
-          reason: reason.trim(),
-          confirm: true,
-        },
-      });
-      close();
-      saved();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      saving.current = false;
-      setBusy(false);
-    }
-  }
+  const {currency, invoiceTotal} = doc;
+  const invalid = Boolean(entry.value && !values.ready);
   function field(key, label) {
     return (
       <Field
@@ -86,116 +39,36 @@ export default function LateDiscount({ api, context, doc, path, c, lang, saved, 
         value={values[key]}
         dir="ltr"
         inputMode="decimal"
-        wrapperClassName="min-w-0"
-        placeholder="0"
+        wrapperClassName={key === 'total' ? 'min-w-0 col-span-2 sm:col-span-1' : 'min-w-0'}
+        placeholder={key === 'total' ? formatPurchaseAmount(invoiceTotal, currency) : '0'}
         autoComplete="off"
-        aria-invalid={entry.field === key && !!entry.value && !values.ready}
+        aria-invalid={entry.field === key && invalid}
+        aria-describedby={entry.field === key && invalid ? 'late-discount-error' : 'late-discount-help'}
         onChange={(e) => setEntry({ field: key, value: e.target.value })}
       />
     );
   }
   return (
-    <>
-      <button
-        ref={trigger}
-        type="button"
-        className={`${buttonClass} !border-red-200 !bg-red-50 !text-red-700 hover:!bg-red-100`}
-        onClick={() => setMode('edit')}
-      >
-        {title}
-      </button>
-      {mode && (
-        <Modal
-          {...{ c, lang, busy, close }}
-          returnFocus={trigger.current}
-          title={title + ' · ' + doc.reference}
-          description={
-            ar
-              ? 'يُسجّل الخصم بتاريخ اليوم ويعدّل التكلفة ورصيد المورد دون تغيير الكميات أو المدفوعات.'
-              : 'Posted today. Updates costs and the supplier balance without changing quantities or payments.'
-          }
-        >
-          {error === 'OWNER_PIN_REQUIRED' ? (
-            <OwnerPinUnlock {...{ context, api, c, lang }} onPinStatus={() => setError('')} />
-          ) : (
-            <form className="space-y-4" onSubmit={submit}>
-              <Feedback {...{ error, c }} retry={error === 'REVISION_CONFLICT' ? reload : undefined} />
-              {review ? (
-                <>
-                  <DiscountSummary
-                    previous={doc}
-                    corrected={{ currency, discount: values.amount, invoiceTotal: values.total }}
-                    lang={lang}
-                  />
-                  <p className="break-words text-sm">
-                    {c('amendReason')} · <bdi>{reason}</bdi>
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    {ar
-                      ? 'إذا تجاوز المدفوع الإجمالي الجديد، يُسجّل الفرق كمبلغ مستحق من المورد.'
-                      : 'Any overpayment will be recorded as a balance due from the supplier.'}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="flex flex-wrap justify-between gap-2 font-semibold">
-                    {ar ? 'الإجمالي الحالي' : 'Current total'}
-                    <bdi dir="ltr">
-                      {formatPurchaseAmount(invoiceTotal, currency)} {currency}
-                    </bdi>
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    {ar
-                      ? 'أدخل الإجمالي الجديد أو مبلغ الخصم أو نسبته. سنحسب الحقلين الآخرين.'
-                      : 'Enter the new total, discount amount or percentage. The other fields update automatically.'}
-                  </p>
-                  {field('total', (ar ? 'الإجمالي الجديد' : 'New total') + ' (' + currency + ')')}
-                  <div className="grid grid-cols-2 items-end gap-3">
-                    {field('amount', (ar ? 'مبلغ الخصم' : 'Discount amount') + ' (' + currency + ')')}
-                    {field('percent', ar ? 'نسبة الخصم (%)' : 'Discount (%)')}
-                  </div>
-                  {entry.value && !values.ready && (
-                    <p role="alert" className="text-sm text-red-700">
-                      {ar
-                        ? 'أدخل خصماً أكبر من صفر لا يتجاوز الإجمالي، بدقة العملة.'
-                        : 'Use a positive discount within the invoice total and currency precision.'}
-                    </p>
-                  )}
-                  <label className="block text-sm font-medium">
-                    {c('amendReason')} *
-                    <textarea
-                      id="late-discount-reason"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      required
-                      className={inputClass}
-                      rows={2}
-                      maxLength={500}
-                    />
-                  </label>
-                </>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  className={primaryClass}
-                  disabled={!values.ready || !reason.trim() || busy || error === 'REVISION_CONFLICT'}
-                >
-                  {review ? (ar ? 'اعتماد الخصم' : 'Confirm discount') : c('reviewAmendment')}
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  disabled={busy}
-                  onClick={() => (review ? setMode('edit') : close())}
-                >
-                  {c(review ? 'back' : 'cancel')}
-                </button>
-              </div>
-            </form>
-          )}
-        </Modal>
+    <section aria-labelledby="late-discount-title" className="min-w-0 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <h3 id="late-discount-title" className="font-semibold">{ar?'خصم إضافي (اختياري)':'Additional discount (optional)'}</h3>
+        <span className="text-slate-600">{ar?'الإجمالي الحالي':'Current total'} <bdi className="font-semibold tabular-nums" dir="ltr">{formatPurchaseAmount(invoiceTotal,currency)} {currency}</bdi></span>
+      </div>
+      <p id="late-discount-help" className="text-slate-600">
+        {ar?'أدخل قيمة واحدة لحساب القيمتين الأخريين.':'Enter one value to calculate the other two.'}
+      </p>
+      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
+        {field('total',ar?'الإجمالي الجديد':'New total')}
+        {field('amount',ar?'مبلغ الخصم':'Discount amount')}
+        {field('percent',ar?'نسبة الخصم (%)':'Discount (%)')}
+      </div>
+      {invalid && (
+        <p id="late-discount-error" role="alert" className="text-red-700">
+          {ar
+            ? 'أدخل خصماً أكبر من صفر لا يتجاوز الإجمالي، بدقة العملة.'
+            : 'Use a positive discount within the invoice total and currency precision.'}
+        </p>
       )}
-    </>
+    </section>
   );
 }

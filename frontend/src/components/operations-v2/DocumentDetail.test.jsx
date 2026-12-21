@@ -194,7 +194,7 @@ test('discounted CSV reconciles zero-share lines to the currency-rounded payable
 
 test.each(['ar','en'])('owner reviews metadata and reason before submitting a completed receipt correction (%s)', async lang=>{
  const c=operationsCopy[lang];
- doc={...doc,status:'COMPLETED',supplierReference:'ABC',revision:3};
+ doc={...doc,status:'COMPLETED',supplierReference:'ABC',invoiceTotal:'6.0000',revision:3};
  await render({},lang);
  expect(button(c.amendInvoice)).toBeUndefined();
  expect(button(c.amendHistory)).toBeUndefined();
@@ -230,5 +230,58 @@ test('owner history shows author, reason and previous and new reference',async()
  await render({},'en','dmy','OWNER');
  await act(async()=>button(operationsCopy.en.amendHistory).click());
  for(const part of ['Owner account','Duplicate number','A-123','A-456'])expect(host.querySelector('[role=dialog]').textContent).toContain(part);
+ expect(writes()).toHaveLength(0);
+});
+
+test.each(['ar','en'])('reviews and posts the discount and document details once in the same editor (%s)', async lang=>{
+ const c=operationsCopy[lang];
+ doc={...doc,status:'COMPLETED',supplierReference:'OLD',revision:4,invoiceTotal:'1000.0000',currency:'SYP'};
+ await render({},lang,'dmy','OWNER');
+ expect(button(lang==='ar'?'خصم بعد اعتماد الفاتورة':'Discount after receipt')).toBeUndefined();
+ act(()=>button(c.amendInvoice).click());
+ const field=selector=>host.querySelector('[role=dialog] '+selector);
+ const fill=(selector,value)=>act(()=>{
+   const el=field(selector);
+   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ fill('#amend-supplierReference','NEW');
+ fill('textarea:not(#amend-notes)','  Supplier rebate  ');
+ fill('#late-discount-percent','110');
+ expect(button(c.reviewAmendment).disabled).toBe(true);
+ fill('#late-discount-total','900');
+ expect(field('#late-discount-amount').value).toBe('100');
+ expect(field('#late-discount-percent').value).toBe('10');
+ act(()=>button(c.reviewAmendment).click());
+ expect(writes()).toHaveLength(0);
+ const modal=host.querySelector('[role=dialog]');
+ for(const part of ['OLD','NEW','900 SYP','100 SYP','Supplier rebate'])expect(modal.textContent).toContain(part);
+ act(()=>button(c.back,modal).click());
+ expect(field('#late-discount-total').value).toBe('900');
+ act(()=>button(c.reviewAmendment).click());
+ await act(async()=>button(c.saveAmendment).click());
+ expect(writes()).toEqual([['/businesses/business/operations/purchases/receipt/discounts',
+   {method:'POST',body:{revision:4,amount:'100',reason:'Supplier rebate',confirm:true,
+     details:{documentDate:doc.documentDate,notes:'',supplierReference:'NEW'}}}]]);
+});
+
+test.each([[false,'6.00'],[true,'0.00']])('hides discount controls for cost access %s and invoice total %s',async(cost,invoiceTotal)=>{
+ doc={...doc,status:'COMPLETED',invoiceTotal};
+ await render({'catalogue.cost':cost},'en','dmy','OWNER');
+ act(()=>button(operationsCopy.en.amendInvoice).click());
+ expect(host.querySelector('#late-discount-total')).toBeNull();
+ expect(host.querySelector('#amend-documentDate')).not.toBeNull();
+});
+
+test('combined amendment history includes both the reference and the supplier credit',async()=>{
+ doc={...doc,status:'COMPLETED',invoiceTotal:'900.0000',currency:'SYP'};
+ api.mockImplementation(async path=>path.includes('/amendments')?{items:[{
+   revision:5,createdAt:'2026-11-24T00:00:00Z',actorName:'Owner account',reason:'Supplier rebate',
+   previous:{invoiceTotal:'1000.0000',supplierReference:'OLD'},
+   corrected:{invoiceTotal:'900.0000',supplierReference:'NEW',discount:'100.0000',currency:'SYP',refundDue:'100.0000',eventId:'event'},
+ }]}:doc);
+ await render({},'en','dmy','OWNER');
+ await act(async()=>button(operationsCopy.en.amendHistory).click());
+ for(const part of ['OLD','NEW','900 SYP','100 SYP','Due from supplier'])expect(host.querySelector('article').textContent).toContain(part);
  expect(writes()).toHaveLength(0);
 });

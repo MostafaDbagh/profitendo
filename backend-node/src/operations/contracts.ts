@@ -2,6 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { decimal } from '../catalogue/contracts.js';
 export const positive=decimal.refine(value=>decimal.safeParse(value).success && /[1-9]/.test(value));
+export const receiptDetailsSchema=z.object({
+  documentDate: z.iso.date().refine(value => value >= '0001-01-01'),
+  supplierReference: z.string().trim().max(120),
+  notes: z.string().trim().max(2000),
+}).strict();
 export const supplierSchema=z.object({
  code:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/).default(()=>'SUP-'+randomBytes(10).toString('hex').toUpperCase()),
  name:z.string().trim().min(2).max(160),contact:z.string().trim().max(160).default(''),

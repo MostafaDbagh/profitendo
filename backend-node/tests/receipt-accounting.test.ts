@@ -519,14 +519,57 @@ it('rounds cumulative discounts once per currency and settles only the overpayme
  await reconcile();
 });
 
-it('rolls back the entire discount when an item cannot be traced after damage',async()=>{
+it('saves the discount and details as a single protected revision and history entry',async()=>{
+ const {url,endpoint,doc,input}=await correctionFixture();
+ const {documentDate,supplierReference,notes}=input;
+ const details={documentDate,supplierReference,notes};
+ const request={...late,amount:'5',details};
+ const before=await ok(url);
+ for(const patch of [{documentDate:day(2)},{documentDate:'2026-02-30'},{locationId:warehouse},{lines:[]}]){
+   expect((await api(url+'/discounts',{...request,details:{...details,...patch}})).status).toBe(422);
+ }
+ await db.business.update({where:{id:businessId},data:{booksClosedThrough:day(-2)}});
+ expect((await api(url+'/discounts',request)).status).toBe(409);
+ expect(await ok(url)).toEqual(before);
+ await db.business.update({where:{id:businessId},data:{booksClosedThrough:null}});
+ expect(await ok(url+'/discounts',request)).toMatchObject({invoiceTotal:'40.0000',refundDue:'5.0000',revision:2});
+ expect((await api(endpoint,input)).status).toBe(409);
+ expect(await ok(url)).toMatchObject({...details,invoiceTotal:'40.0000',revision:2,completedAt:doc.completedAt});
+ const {items}=await ok(endpoint);
+ expect(items).toHaveLength(1);
+ expect(items[0].previous).toEqual({invoiceTotal:'45.0000',documentDate:day(-1),supplierReference:'OLD',notes:'Original'});
+ expect(items[0].corrected).toMatchObject({...details,invoiceTotal:'40.0000',discount:'5.0000'});
+ expect(items[0].corrected).not.toHaveProperty('lines');
+ await reconcile();
+});
+
+it('distinguishes an actual catalogue revaluation from an unchanged cost or another product',async()=>{
+ const first=await product('100'),second=await product('100');
+ const [a,b]=await Promise.all([first,second].map(productId=>
+   ok(path,body([{productId,quantity:'10',unitCost:'100'}],'0'))));
+ await ok(path+'/'+a.id+'/status',post);
+ await ok(path+'/'+b.id+'/status',post);
+ await ok('/products/'+first,{revision:0,purchasePrice:'110'},'patch');
+ await ok('/products/'+second,{revision:0,purchasePrice:'100.0000',name:'Renamed'},'patch');
+ const denied=await api(path+'/'+a.id+'/discounts',late);
+ expect(denied.status).toBe(409);
+ expect(denied.body.error.code).toBe('DISCOUNT_REVALUED');
+ expect((await ok(path+'/'+a.id)).invoiceTotal).toBe('1000.0000');
+ expect((await ok(path+'/'+b.id+'/discounts',late)).invoiceTotal).toBe('910.0000');
+ await reconcile();
+});
+
+it('rolls back the entire discount and metadata when an item cannot be traced after damage',async()=>{
  const first=await product('20'),second=await product('20');
  const draft=await ok(path,body([first,second].map(productId=>({productId,quantity:'3',unitCost:'20'})),'0'));
  const url=path+'/'+draft.id;
  await ok(url+'/status',post);
  await adjust('DAMAGE',{productId:second,quantity:'1'});
  const before=await ok(url);
- expect((await api(url+'/discounts',late)).status).toBe(409);
+ const details={documentDate:day(-1),supplierReference:'Do not save',notes:'Do not save'};
+ const denied=await api(url+'/discounts',{...late,details});
+ expect(denied.status).toBe(409);
+ expect(denied.body.error.code).toBe('DISCOUNT_OTHER_MOVEMENT');
  expect(await ok(url)).toEqual(before);
  expect((await ok(url+'/amendments')).items).toHaveLength(0);
  await reconcile();

@@ -1,4 +1,5 @@
 import LateDiscount,{DiscountSummary} from './LateDiscount';
+import { additionalDiscount } from './receiptDiscount';
 import { displayTimestamp } from '../../lib/displayDate';
 import { useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
@@ -12,9 +13,11 @@ const keys = ['documentDate', 'supplierReference', 'notes'];
 const changed = (previous, corrected) => keys.filter(key => (previous[key] ?? '') !== (corrected[key] ?? ''));
 
 function Differences({ previous, corrected, c, format, lang }) {
+  const fields = changed(previous, corrected);
+  if (!fields.length) return null;
   const display = (key, value) => key === 'documentDate' ? formatBusinessDate(value, format, lang) : value || '—';
   return <dl className="space-y-3 text-sm">
-    {changed(previous, corrected).map(key => <div key={key} className="min-w-0 rounded-lg border border-slate-200 p-3">
+    {fields.map(key => <div key={key} className="min-w-0 rounded-lg border border-slate-200 p-3">
       <dt className="font-medium">{c(key)}</dt>
       {[previous, corrected].map((snapshot, index) => <dd key={index} className="mt-1 whitespace-pre-wrap break-words">
         <span className="text-slate-500">{c(index ? 'amendAfter' : 'amendBefore')} </span>
@@ -39,8 +42,8 @@ function History({ api, endpoint, c, lang, context }) {
           {timeZone: context.business.timezone})}</time>
       </p>
       <p className="whitespace-pre-wrap break-words">{c('amendReason')} · <bdi>{item.reason}</bdi></p>
-      {item.corrected.eventId?<DiscountSummary {...item} lang={lang}/>:
-        <Differences {...item} c={c} lang={lang} format={context.business.dateFormat}/>}
+      <Differences {...item} c={c} lang={lang} format={context.business.dateFormat}/>
+      {item.corrected.eventId && <DiscountSummary {...item} lang={lang}/>}
     </article>)}
     <div className="flex flex-wrap gap-2">
       {page > 1 && <button className={buttonClass} onClick={() => setPage(page-1)}>{c('newerAmendments')}</button>}
@@ -49,9 +52,12 @@ function History({ api, endpoint, c, lang, context }) {
   </>;
 }
 
+const emptyEntry = {field:'total',value:''};
+
 export default function ReceiptAmendment({doc, context, api, path, c, lang, initial, reload, saved}) {
   const [mode, setMode] = useState(initial);
   const [values, setValues] = useState(()=>details(doc));
+  const [entry, setEntry] = useState(emptyEntry);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,7 +67,10 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
   const history = mode === 'history';
   const review = mode === 'review';
   const corrected = {...values, supplierReference: values.supplierReference.trim(), notes: values.notes.trim()};
-  const ready = values.documentDate && reason.trim() && changed(doc, corrected).length > 0;
+  const canDiscount = context.permissions['catalogue.cost'] && Number(doc.invoiceTotal)>0;
+  const discount = canDiscount ? additionalDiscount(doc.invoiceTotal, doc.currency, entry.field, entry.value) : null;
+  const hasDetails = changed(doc, corrected).length > 0;
+  const ready = values.documentDate && reason.trim() && (entry.value ? discount?.ready : hasDetails);
   function open(event, next) {
     trigger.current = event.currentTarget;
     setMode(next);
@@ -70,6 +79,7 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
     setMode('');
     setError('');
     setReason('');
+    setEntry(emptyEntry);
     setValues(details(doc));
   }
   async function submit(event) {
@@ -79,7 +89,14 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
     saving.current = true;
     setBusy(true);
     try {
-      await api(endpoint, {method:'POST', body:{...corrected, revision:doc.revision, reason:reason.trim(), confirm:true}});
+      const confirmation = {revision:doc.revision, reason:reason.trim(), confirm:true};
+      if (discount?.ready) {
+        await api(path+'/discounts', {method:'POST', body:{
+          ...confirmation, amount:discount.amount, ...(hasDetails ? {details:corrected} : {}),
+        }});
+      } else {
+        await api(endpoint, {method:'POST', body:{...corrected, ...confirmation}});
+      }
       close();
       saved();
     } catch (failure) { setError(failure.message); }
@@ -88,21 +105,27 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
   const field = key => ({id:'amend-'+key, value:values[key], onChange:e=>setValues({...values,[key]:e.target.value})});
   return <>
     <button className={primaryClass} onClick={e=>open(e,'edit')}>{c('amendInvoice')}</button>
-    {context.permissions['catalogue.cost']&&Number(doc.invoiceTotal)>0&&<LateDiscount {...{doc,api,context,path,c,lang,saved,reload}}/>}
     <button className={`${buttonClass} !border-slate-200 !bg-slate-100 !text-slate-700 hover:!bg-slate-200`} onClick={e=>open(e,'history')}>{c('amendHistory')}</button>
     {mode && <Modal {...{c,lang,busy,close}} returnFocus={trigger.current}
       title={c(history?'amendHistory':review?'reviewAmendment':'amendInvoice')+' · '+doc.reference}
-      description={history ? undefined : c('amendImpact')}>
+      description={history ? undefined : c(canDiscount && (!review || discount.ready) ? 'amendDiscountImpact' : 'amendImpact')}>
       {history ? <History {...{api,endpoint,c,lang,context}}/> :
         error === 'OWNER_PIN_REQUIRED' ? <OwnerPinUnlock {...{context,api,c,lang}} onPinStatus={()=>setError('')}/> :
-        <form onSubmit={submit} className="min-w-0 space-y-4">
+        <form onSubmit={submit} className="min-w-0 space-y-3 sm:space-y-4">
           <Feedback {...{error,c}} retry={error==='REVISION_CONFLICT'?reload:undefined}/>
           {review ? <>
             <Differences previous={doc} corrected={corrected} c={c} lang={lang} format={context.business.dateFormat}/>
+            {discount?.ready && <>
+              <DiscountSummary previous={doc} corrected={{currency:doc.currency,discount:discount.amount,invoiceTotal:discount.total}} lang={lang}/>
+              <p className="text-sm text-slate-600">{c('amendOverpayment')}</p>
+            </>}
             <p className="text-sm whitespace-pre-wrap break-words">{c('amendReason')} · <bdi>{reason.trim()}</bdi></p>
           </> : <>
-            <Field {...field('documentDate')} type="date" required label={c('documentDate')}/>
-            <Field {...field('supplierReference')} maxLength={120} label={c('supplierReference')}/>
+            <div className="grid min-w-0 items-end gap-3 min-[384px]:grid-cols-2">
+              <Field {...field('documentDate')} wrapperClassName="min-w-0" type="date" required label={c('documentDate')}/>
+              <Field {...field('supplierReference')} wrapperClassName="min-w-0" maxLength={120} label={c('supplierReference')}/>
+            </div>
+            {canDiscount && <LateDiscount {...{doc, lang, entry, setEntry}} values={discount}/>}
             <label className="block text-sm font-medium">{c('notes')}
               <textarea {...field('notes')} className={inputClass} rows={2} maxLength={2000}/>
             </label>

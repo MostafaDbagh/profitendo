@@ -1,3 +1,4 @@
+import { receiptDetailsSchema } from './contracts.js';
 import {lateDiscountSchema,postDiscount} from './late-discount.js';
 import { z } from 'zod';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
@@ -7,14 +8,21 @@ import { requireAssignedLocation } from '../locations/access.js';
 import { businessDay } from '../finance/cash.js';
 import { ApiError } from '../errors.js';
 
-export const amendmentSchema = z.object({
+export const amendmentSchema = receiptDetailsSchema.extend({
   revision: z.number().int().nonnegative(),
-  documentDate: z.iso.date().refine(value => value >= '0001-01-01'),
-  supplierReference: z.string().trim().max(120),
-  notes: z.string().trim().max(2000),
   reason: z.string().trim().min(1).max(500),
   confirm: z.literal(true),
 }).strict();
+
+function checkDates(business:{timezone:string;booksClosedThrough:string|null},completedAt:Date,
+  original:string,documentDate=original) {
+  const {timezone,booksClosedThrough}=business;
+  if (booksClosedThrough && [original,documentDate,businessDay(completedAt,timezone)]
+    .some(day=>day<=booksClosedThrough))
+    throw new ApiError(409,'PERIOD_CLOSED','Accounting period closed');
+  if (documentDate!==original && documentDate>businessDay(new Date(),timezone))
+    throw new ApiError(422,'FUTURE_DOCUMENT_DATE','Choose today or an earlier date');
+}
 
 export class PurchaseAmendments {
   constructor(readonly auth: AuthService) {}
@@ -36,9 +44,7 @@ export class PurchaseAmendments {
       const {access,doc,completedAt}=await this.receipt(tx,ctx,businessId,id,true);
       if(!access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Cost permission required');
       if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
-      const {booksClosedThrough,timezone}=access.business;
-      if(booksClosedThrough && [doc.documentDate.toISOString().slice(0,10),businessDay(completedAt,timezone)].some(day=>day<=booksClosedThrough))
-        throw new ApiError(409,'PERIOD_CLOSED','Accounting period closed');
+      checkDates(access.business,completedAt,doc.documentDate.toISOString().slice(0,10),input.details?.documentDate);
       return postDiscount(tx,businessId,id,access.user,input);
     });
   }
@@ -56,9 +62,13 @@ export class PurchaseAmendments {
         const after=row.corrected as Record<string,unknown>;
         if(!after.eventId)return row;
         if(!access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Cost permission required');
-        const {invoiceTotal,currency,discount,eventId,outstanding,refundDue}=after;
-        return {...row,previous:{invoiceTotal:(row.previous as Record<string,unknown>).invoiceTotal},
-          corrected:{invoiceTotal,currency,discount,eventId,outstanding,refundDue}};
+        const summary=(value:Record<string,unknown>)=>{
+          const {invoiceTotal,documentDate,supplierReference,notes}=value;
+          return {invoiceTotal,documentDate,supplierReference,notes};
+        };
+        const {currency,discount,eventId,outstanding,refundDue}=after;
+        return {...row,previous:summary(row.previous as Record<string,unknown>),
+          corrected:{...summary(after),currency,discount,eventId,outstanding,refundDue}};
       });
       return {items, more:rows.length>10};
     });
@@ -71,18 +81,13 @@ export class PurchaseAmendments {
       if (doc.revision !== input.revision) throw conflict();
       if (!(await billingState(tx, businessId)).active)
         throw new ApiError(402, 'SUBSCRIPTION_REQUIRED', 'Active subscription required');
-      const { timezone, booksClosedThrough } = access.business;
       const previous = {
         documentDate: doc.documentDate.toISOString().slice(0, 10),
         supplierReference: doc.supplierReference, notes: doc.notes,
       };
       const { documentDate, supplierReference, notes, reason } = input;
       const corrected = { documentDate, supplierReference, notes };
-      if (booksClosedThrough && [previous.documentDate, documentDate, businessDay(completedAt, timezone)]
-        .some(day => day <= booksClosedThrough))
-        throw new ApiError(409, 'PERIOD_CLOSED', 'Accounting period closed');
-      if (documentDate !== previous.documentDate && documentDate > businessDay(new Date(), timezone))
-        throw new ApiError(422, 'FUTURE_DOCUMENT_DATE', 'Choose today or an earlier date');
+      checkDates(access.business,completedAt,previous.documentDate,documentDate);
       if (previous.documentDate === documentDate && previous.supplierReference === supplierReference && previous.notes === notes)
         throw new ApiError(422, 'NO_AMENDMENT', 'Change at least one field');
 

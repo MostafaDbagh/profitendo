@@ -5,17 +5,18 @@ import { post } from '../books/post.js';
 import { supplierBalance } from '../finance/service.js';
 import { currencyDigits, exactMoney, checked, lineGross } from '../sales/money.js';
 import { fail } from '../workflows/shared.js';
-import { positive } from './contracts.js';
+import { positive, receiptDetailsSchema } from './contracts.js';
 import { fixed, scaled } from './decimal.js';
 import { costOf, correctedSales, type CostSlice } from './fifo.js';
 import { purchaseReference } from './purchase-reference.js';
 import { discountLines } from './receipt-discount.js';
-import { catalogueValue, withdrawalCost } from './valuation.js';
+import { catalogueValue, catalogueChange, withdrawalCost } from './valuation.js';
 
 export const lateDiscountSchema = z
   .object({
     revision: z.number().int().nonnegative(),
     amount: positive,
+    details: receiptDetailsSchema.optional(),
     reason: z.string().trim().min(1).max(500),
     confirm: z.literal(true),
   })
@@ -47,7 +48,10 @@ export async function postDiscount(
     fail('DISCOUNT_RETURN_EXISTS');
   const changed = await tx.purchaseDocument.updateMany({
     where: { id, businessId, status: 'COMPLETED', revision: input.revision },
-    data: { revision: { increment: 1 } },
+    data: {
+      revision: { increment: 1 },
+      ...(input.details && { ...input.details, documentDate: new Date(input.details.documentDate) }),
+    },
   });
   if (!changed.count) fail('REVISION_CONFLICT');
   const eventId = randomUUID(),
@@ -73,7 +77,7 @@ export async function postDiscount(
   const since = new Date(Math.min(...receipts.map((m) => m.createdAt.getTime())));
   const scope = { businessId, locationId, productId: { in: previous.map((l) => l.productId) } };
   const later = await tx.stockMovement.findMany({
-    where: { ...scope, createdAt: { gte: since }, NOT: { sourceId: id, type: 'PURCHASE_RECEIPT' } },
+    where: { ...scope, createdAt: { gte: since }, id: { notIn: receipts.map((m) => m.id) } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   const historyByProduct = new Map<string, typeof later>();
@@ -94,33 +98,59 @@ export async function postDiscount(
           businessId,
           id: { in: later.filter((m) => m.type === 'PURCHASE_RECEIPT').map((m) => m.sourceLineId) },
         },
-        select: { id: true, netAmount: true },
+        select: {
+          id: true,
+          productId: true,
+          documentId: true,
+          baseQuantity: true,
+          netAmount: true,
+          document: { select: { currency: true, locationId: true, status: true } },
+        },
       });
-  const received = new Map(incoming.map((r) => [r.id, r.netAmount]));
+  const received = new Map(incoming.map((r) => [r.id, r]));
+  // Early non-FIFO movements have no cost snapshot. The sale line still
+  // carries the amount (or quote) used by the sales and profit reports.
+  const unpricedSales = later.filter(
+    (m) => m.type === 'SALE' && m.costAmount === null && !corrected.has(m.sourceLineId),
+  );
+  const saleLines =
+    fifo || !unpricedSales.length
+      ? []
+      : await tx.saleLine.findMany({
+          where: {
+            businessId,
+            id: { in: unpricedSales.map((m) => m.sourceLineId) },
+            sale: { businessId, locationId, status: 'COMPLETED', currency },
+          },
+          select: {
+            id: true,
+            productId: true,
+            saleId: true,
+            baseQuantity: true,
+            costAmount: true,
+            unitCost: true,
+            sale: { select: { currencyDigits: true } },
+          },
+        });
+  const historicSales = new Map(saleLines.map((line) => [line.id, line]));
   const balances = fifo
     ? []
     : await tx.stockBalance.findMany({
         where: scope,
-        include: { product: { select: { purchasePrice: true } } },
+        include: { product: { select: { purchasePrice: true, sku: true } } },
       });
   const byProduct = new Map(balances.map((b) => [b.productId, b]));
   const fifoLayers = fifo
     ? await tx.fifoLayer.findMany({ where: { ...scope, originId: { in: previous.map((l) => l.id) } } })
     : [];
-  // A catalogue revaluation can reset pooled costs without changing stock quantities.
-  if (
-    !fifo &&
-    (await tx.authAudit.count({
-      where: {
-        businessId,
-        action: 'product.updated',
-        createdAt: { gte: since },
-        targetId: { in: scope.productId.in },
-        changes: { path: ['fields'], array_contains: ['purchasePrice'] },
-      },
-    }))
-  )
-    return review();
+  // A normal product edit also sends purchasePrice. Only an actual posted
+  // revaluation at this location can invalidate the pooled valuation.
+  const revaluations = fifo
+    ? []
+    : await tx.journalEntry.findMany({
+        where: { businessId, locationId, source: 'CATALOGUE_COST', postedAt: { gte: since } },
+        select: { reference: true, postedAt: true },
+      });
   let inventory = 0n,
     cost = 0n;
   for (const [i, l] of next.entries()) {
@@ -129,21 +159,17 @@ export async function postDiscount(
     if (old.netAmount === l.netAmount && doc.lines[i]!.netAmount !== null) continue;
     const receipt = byLine.get(l.id);
     if (
-      !receipt?.costAmount ||
+      !receipt ||
+      (fifo && receipt.costAmount === null) ||
       receipt.productId !== productId ||
       units(receipt.quantity) !== scaled(l.baseQuantity)
     )
       return review();
     const moves = (historyByProduct.get(productId) ?? []).filter((m) => m.createdAt >= receipt.createdAt);
     // Do not guess the destination of a transferred, counted, returned or written-off unit.
-    if (
-      moves.some(
-        (m) =>
-          m.createdAt.getTime() === receipt.createdAt.getTime() ||
-          !m.costAmount ||
-          (m.type !== 'SALE' && m.type !== 'PURCHASE_RECEIPT'),
-      )
-    )
+    if (moves.some((m) => m.type !== 'SALE' && m.type !== 'PURCHASE_RECEIPT'))
+      fail('DISCOUNT_OTHER_MOVEMENT');
+    if (moves.some((m) => m.createdAt.getTime() === receipt.createdAt.getTime() || (fifo && m.costAmount === null)))
       return review();
     const net = scaled(l.netAmount),
       qty = scaled(l.baseQuantity);
@@ -190,31 +216,84 @@ export async function postDiscount(
     } else {
       const b = byProduct.get(productId);
       if (!b) return review();
-      const onHand = units(b.onHand);
-      const held = b.carryingValue
-        ? units(b.carryingValue)
-        : catalogueValue(onHand, units(b.product.purchasePrice), digits);
-      // Reconstruct this location's pool immediately after receipt, then replay
-      // withdrawals at the corrected value. Never change catalogue prices or sale rows.
-      const history = moves.map((m) => {
-        const prior = corrected.get(m.sourceLineId);
-        const amount = prior
-          ? scaled(costOf(prior, digits))
-          : units(received.get(m.sourceLineId) ?? m.costAmount!);
-        return { m, amount, quantity: units(m.quantity) };
-      });
-      let left = onHand,
+      if (
+        revaluations.some(
+          (e) =>
+            e.postedAt >= receipt.createdAt &&
+            [doc.lines[i]!.sku, b.product.sku].some((sku) => e.reference.startsWith(sku + ' · ')),
+        )
+      )
+        fail('DISCOUNT_REVALUED');
+      const onHand = units(b.onHand),
+        price = units(b.product.purchasePrice);
+      const held = b.carryingValue ? units(b.carryingValue) : catalogueValue(onHand, price, digits);
+
+      // Walk the actual quantities first. Legacy stock was valued at the
+      // catalogue price, rounding the balance as a whole. A sale's reported
+      // cost can differ from that withdrawal by a rounding unit.
+      const opening = onHand - moves.reduce((sum, m) => sum + units(m.quantity), 0n);
+      if (opening < qty) return review();
+      let running = opening,
         value = held;
-      for (const h of history) {
-        left -= h.quantity;
-        value += h.m.type === 'SALE' ? h.amount : -h.amount;
-      }
-      const posted = doc.lines[i]!.netAmount ? scaled(old.netAmount) : units(receipt.costAmount);
-      if (left < qty || value < posted || (left === qty && value !== posted)) return review();
+      const history = moves.map((m) => {
+        const quantity = units(m.quantity),
+          before = running;
+        running += quantity;
+        if (running < 0n) return review();
+        if (m.type === 'PURCHASE_RECEIPT') {
+          const incomingLine = received.get(m.sourceLineId);
+          if (
+            !incomingLine ||
+            incomingLine.productId !== productId ||
+            incomingLine.documentId !== m.sourceId ||
+            incomingLine.document.locationId !== locationId ||
+            incomingLine.document.currency !== currency ||
+            incomingLine.document.status !== 'COMPLETED' ||
+            quantity <= 0n ||
+            units(incomingLine.baseQuantity) !== quantity
+          )
+            return review();
+          const saved = incomingLine.netAmount ?? m.costAmount;
+          const amount = saved ? units(saved) : catalogueChange(before, running, price, digits);
+          value -= amount;
+          return { m, amount, quantity, stockAmount: amount };
+        }
+        if (quantity >= 0n) return review();
+        const prior = corrected.get(m.sourceLineId);
+        if (prior || m.costAmount !== null) {
+          const amount = prior ? scaled(costOf(prior, digits)) : units(m.costAmount!);
+          value += amount;
+          return { m, amount, quantity, stockAmount: amount };
+        }
+        const sale = historicSales.get(m.sourceLineId);
+        if (
+          !sale ||
+          sale.saleId !== m.sourceId ||
+          sale.productId !== productId ||
+          units(sale.baseQuantity) !== -quantity
+        )
+          return review();
+        const amount = sale.costAmount
+          ? units(sale.costAmount)
+          : scaled(
+              lineGross(sale.baseQuantity.toFixed(4), sale.unitCost.toFixed(4), sale.sale.currencyDigits),
+            );
+        const stockAmount = catalogueChange(running, before, price, digits);
+        value += stockAmount;
+        return { m, amount, quantity, stockAmount };
+      });
+      let left = opening;
+      const posted = doc.lines[i]!.netAmount
+        ? scaled(old.netAmount)
+        : receipt.costAmount
+          ? units(receipt.costAmount)
+          : catalogueChange(opening - qty, opening, price, digits);
+      if (value < posted || (left === qty && value !== posted)) return review();
       value += net - posted;
+      let withdrawnDelta = 0n;
       let basis = value,
         base = left;
-      for (const { m, amount, quantity } of history) {
+      for (const { m, amount, quantity, stockAmount } of history) {
         // Once the pool sells out, later purchases have an independent cost basis.
         if (!left) break;
         if (m.type === 'PURCHASE_RECEIPT') {
@@ -227,7 +306,7 @@ export async function postDiscount(
         const take = -quantity;
         if (take <= 0n || take > left) return review();
         const adjusted = withdrawalCost(value, left, take, digits, basis, base);
-        if (adjusted !== amount) {
+        if (adjusted !== amount || adjusted !== stockAmount) {
           sales[m.sourceLineId] = [
             {
               originId: m.sourceLineId,
@@ -239,13 +318,14 @@ export async function postDiscount(
           ];
         }
         delta += adjusted - amount;
+        withdrawnDelta += adjusted - stockAmount;
         left -= take;
         value -= adjusted;
       }
       if (!left) {
-        if (value !== 0n || delta !== net - posted) return review();
+        if (value !== 0n || withdrawnDelta !== net - posted) return review();
       } else {
-        if (left !== onHand || value < 0n || value - held + delta !== net - posted) return review();
+        if (left !== onHand || value < 0n || value - held + withdrawnDelta !== net - posted) return review();
         inventory += value - held;
         await tx.stockBalance.update({
           where: { id: b.id },
@@ -296,9 +376,18 @@ export async function postDiscount(
       actorName: user.name,
       revision,
       reason: input.reason,
-      previous: { invoiceTotal: fixed(gross), lines: previous },
+      previous: {
+        invoiceTotal: fixed(gross),
+        lines: previous,
+        ...(input.details && {
+          documentDate: doc.documentDate.toISOString().slice(0, 10),
+          supplierReference: doc.supplierReference,
+          notes: doc.notes,
+        }),
+      },
       corrected: {
         ...result,
+        ...input.details,
         eventId,
         entry: entry!.number,
         currency,
