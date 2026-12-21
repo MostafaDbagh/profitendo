@@ -386,3 +386,52 @@ it('filters receipt history and net totals by inclusive supplier dates including
     expect((await api(list+filter)).status).toBe(422);
   }
 });
+
+it('returns only uncredited receipt quantities, rejects a stale preview and does not double post', async () => {
+  const first = await product('2'), second = await product('5');
+  const draft = await ok(path, body([
+    {productId:first,quantity:'2',unitCost:'2'}, {productId:second,quantity:'2.5',unitCost:'5'},
+  ], '0.01'));
+  const receipt = await ok(path+'/'+draft.id+'/status',post);
+  const url = '/workflows/adjustments';
+  const source = url+'/source/'+receipt.id+'?kind=SUPPLIER_RETURN';
+  const request = async () => ({kind:'SUPPLIER_RETURN',locationId:shop,sourceId:receipt.id,
+    reason:'Return remaining quantities',clientKey:randomUUID(),remainingToken:(await ok(source)).remainingToken});
+  const original = await request();
+  expect((await api(url,{...original,locationId:warehouse})).body.error.code).toBe('SOURCE_LOCATION_MISMATCH');
+  expect((await api(url,{...original,lines:[]})).status).toBe(422);
+  const one = await adjust('SUPPLIER_RETURN',{productId:first,quantity:'2',
+    sourceLineId:receipt.lines.find((line:{productId:string})=>line.productId===first).id},receipt.id);
+  const two = await adjust('SUPPLIER_RETURN',{productId:second,quantity:'0.5',
+    sourceLineId:receipt.lines.find((line:{productId:string})=>line.productId===second).id},receipt.id);
+  expect((await api(url,original)).body.error.code).toBe('RETURN_QUANTITY_EXCEEDED');
+  const input = await request();
+  const result = await ok(url,input);
+  expect((await ok(url,input)).id).toBe(result.id);
+  expect(result.lines).toHaveLength(1);
+  expect(result.lines[0].productId).toBe(second);
+  expect(Number(result.lines[0].quantity)).toBe(2);
+  const confirm = {action:'confirm',revision:0,confirm:true};
+  const complete = await ok(url+'/'+result.id+'/status',confirm);
+  await ok(url+'/'+result.id+'/status',confirm);
+  expect(Number(one.total)+Number(two.total)+Number(complete.total)).toBeCloseTo(16.49,4);
+  expect((await api(url,await request())).body.error.code).toBe('RETURN_QUANTITY_EXCEEDED');
+  expect((await db.stockBalance.findMany({where:{businessId}})).every(b=>b.onHand.isZero())).toBe(true);
+  await reconcile();
+});
+
+it('returns a complete 101-line purchase in a single reviewed adjustment',async()=>{
+  const products=Array.from({length:101},(_,i)=>({id:randomUUID(),businessId,sku:'RETURN-'+i,name:'Item '+i,
+    unit:'PIECE',purchasePrice:'1',sellingPrice:'2'}));
+  await db.product.createMany({data:products});
+  const receipt=await ok(path,body(products.map(p=>({productId:p.id,quantity:'1',unitCost:'1'})),'1'));
+  await ok(path+'/'+receipt.id+'/status',post);
+  const url='/workflows/adjustments';
+  const source=await ok(url+'/source/'+receipt.id+'?kind=SUPPLIER_RETURN');
+  const adjustment=await ok(url,{kind:'SUPPLIER_RETURN',sourceId:receipt.id,locationId:shop,reason:'Entire purchase',
+    remainingToken:source.remainingToken,clientKey:randomUUID()});
+  expect(adjustment.lines).toHaveLength(101);
+  const completed=await ok(url+'/'+adjustment.id+'/status',{action:'confirm',revision:0,confirm:true});
+  expect(Number(completed.total)).toBe(100);
+  await reconcile();
+},30000);

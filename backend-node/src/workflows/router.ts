@@ -8,7 +8,7 @@ import {authHttp} from '../auth/http.js';
 import {validateBody} from '../errors.js';
 import {fail} from './shared.js';
 import {WorkflowService} from './service.js';
-import {adjustmentSchema,adjustmentAction,kinds} from './contracts.js';
+import {adjustmentRequest,adjustmentAction,kinds} from './contracts.js';
 import {FinanceService} from '../finance/service.js';
 import {approveVariance} from '../finance/variance.js';
 import {expenseCategory,paymentSchema,closeSchema,reversalSchema,varianceSchema} from '../finance/contracts.js';
@@ -32,7 +32,7 @@ export function completionRouter(auth:AuthService){
  });
  r.get('/adjustments/source/:id',async(req,res)=>{const q=query(z.object({kind:z.enum(['CUSTOMER_RETURN','SUPPLIER_RETURN'])}).strict(),req.query);res.json(await workflow.sourceView(ctx(res),bid(req),q.kind,id(req)));});
  r.get('/adjustments/:id',async(req,res)=>res.json(await workflow.read(ctx(res),bid(req),id(req))));
- r.post('/adjustments',validateBody(adjustmentSchema),async(req,res)=>res.status(201).json(await workflow.create(ctx(res),bid(req),req.body)));
+ r.post('/adjustments',validateBody(adjustmentRequest),async(req,res)=>res.status(201).json(await workflow.create(ctx(res),bid(req),req.body)));
  r.post('/adjustments/:id/status',validateBody(adjustmentAction),async(req,res)=>res.json(await workflow.transition(ctx(res),bid(req),id(req),req.body)));
  r.get('/payments',async(req,res)=>{const q=query(z.object({page,locationId:z.uuid().optional(),kind:z.enum(['EXPENSE','CASH_OUT']).optional(),expenseCategory:expenseCategory.optional(),...dateRangeFields}).strict().refine(orderedDateRange).refine(q=>!q.expenseCategory||q.kind==='EXPENSE'),req.query);res.json(await finance.list(ctx(res),bid(req),q));});
  r.post('/payments',validateBody(paymentSchema),async(req,res)=>res.status(201).json(await finance.create(ctx(res),bid(req),req.body)));

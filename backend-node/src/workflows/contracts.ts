@@ -10,4 +10,10 @@ export const adjustmentSchema=z.object({clientKey:z.uuid(),kind:kinds,locationId
  if(v.kind!=='CUSTOMER_RETURN'&&v.lines.some(l=>l.condition!=='RESTOCK'))ctx.addIssue({code:'custom',message:'Condition is only used on customer returns'});
 });
 export const adjustmentAction=z.object({revision:z.number().int().nonnegative(),action:z.enum(['confirm','cancel']),confirm:z.literal(true)}).strict();
-export type AdjustmentInput=z.infer<typeof adjustmentSchema>;
+// The server expands the reviewed receipt. Keep the manual line limit unchanged.
+export const adjustmentRequest = adjustmentSchema.or(z.object({
+ clientKey:z.uuid(),kind:z.literal('SUPPLIER_RETURN'),locationId:z.uuid(),sourceId:z.uuid(),
+ reason:z.string().trim().min(5).max(2000), remainingToken:z.string().regex(/^[a-f0-9]{64}$/),
+}).strict());
+export type AdjustmentInput=z.infer<typeof adjustmentRequest>;
+export type ManualLines=z.infer<typeof adjustmentSchema>['lines'];

@@ -216,14 +216,14 @@ async function adjust(kind: string, line: object, sourceId?: string) {
   });
   return ok('/workflows/adjustments/' + draft.id + '/status', { action: 'confirm', revision: 0, confirm: true });
 }
-const report = (view: string, locationId?: string) =>
+const report = (view: string, locationId?: string, page = 1) =>
   ok(
     '/workflows/reports?from=' +
       day(-5) +
       '&to=' +
       day() +
       '&view=' +
-      view +
+      view + '&page=' + page +
       (locationId ? '&locationId=' + locationId : ''),
   );
 const books = (locationId?: string) => ok('/books' + (locationId ? '?locationId=' + locationId : ''));
@@ -263,6 +263,11 @@ async function reconcile() {
     expect(summary.grossProfit).toBe(totals.gross);
     expect(summary.netSalesExTax).toBe(totals.sales);
     const stock = await report('stock', locationId);
+    for (let page = 2; page <= Math.ceil(stock.total / stock.pageSize); page++) {
+      const next = await report('stock', locationId, page);
+      expect(next.total).toBe(stock.total);
+      stock.items.push(...next.items);
+    }
     expect(stock.total).toBe(stock.items.length);
     const value = stock.items.reduce(
       (sum: bigint, item: { estimatedValue: string }) => sum + units(item.estimatedValue),

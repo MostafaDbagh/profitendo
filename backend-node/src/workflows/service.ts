@@ -13,7 +13,7 @@ import {postStock} from '../operations/inventory.js';
 import {scaled,fixed} from '../operations/decimal.js';
 import {checked,currencyDigits,lineGross} from '../sales/money.js';
 import {fail,hash,entitled,permission,isReturn,locationScope,stockSnapshot} from './shared.js';
-import type {AdjustmentInput} from './contracts.js';
+import type {AdjustmentInput,ManualLines} from './contracts.js';
 type Doc=Prisma.AdjustmentGetPayload<{include:{lines:true}}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
 const present=async(tx:Tx,d:Doc,a:Access)=>({
@@ -39,11 +39,18 @@ export class WorkflowService{
  }
  async sourceView(ctx:AuthContext,bid:string,kind:string,id:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,bid,'returns.view');const source=await this.source(tx,ctx,bid,kind,id),a=await requireLocation(this.auth,tx,ctx,bid,source.locationId,'returns.view',false);
+  const {lines,remainingToken}=await this.remaining(tx,bid,kind,id,source.lines);
+  return {...source,...(kind==='SUPPLIER_RETURN'?{remainingToken}:{}),lines:lines.map(({unitCost,tax,total,...line})=>({
+   ...line,...(kind==='CUSTOMER_RETURN'||a.permissions['catalogue.cost']?{total}:{})
+  }))};
+ });}
+ private async remaining(tx:Tx,bid:string,kind:string,id:string,sourceLines:Awaited<ReturnType<WorkflowService['source']>>['lines']){
   const returned=await tx.adjustmentLine.groupBy({by:['sourceLineId'],where:{businessId:bid,document:{businessId:bid,sourceId:id,kind,status:'COMPLETED'}},_sum:{quantity:true}});
   const used=new Map(returned.map(line=>[line.sourceLineId,scaled(line._sum.quantity!.toFixed(4))]));
-  const lines=source.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.quantity,remaining:fixed(scaled(l.quantity)-(used.get(l.id)??0n)),...(kind==='CUSTOMER_RETURN'||a.permissions['catalogue.cost']?{total:l.total}:{})}));
-  return {...source,lines};
- });}
+  const lines=sourceLines.map(l=>({...l,remaining:fixed(scaled(l.quantity)-(used.get(l.id)??0n))}));
+  const remainingToken=hash([bid,id,lines.map(l=>[l.id,l.remaining]).sort()]);
+  return {lines,remainingToken};
+ }
  private async used(tx:Tx,bid:string,lineId:string){const rows=await tx.adjustmentLine.findMany({where:{businessId:bid,sourceLineId:lineId,document:{status:'COMPLETED',kind:{in:['CUSTOMER_RETURN','SUPPLIER_RETURN']}}}});return {quantity:rows.reduce((s,l)=>s+scaled(l.quantity.toFixed(4)),0n),tax:rows.reduce((s,l)=>s+scaled(l.tax.toFixed(4)),0n),amount:rows.reduce((s,l)=>s+scaled(l.amount.toFixed(4)),0n)};}
  private async doc(tx:Tx,ctx:AuthContext,bid:string,id:string,lock=false){
   const d=await tx.adjustment.findFirst({where:{businessId:bid,id},include:{lines:true}});if(!d)fail('NOT_FOUND',404);
@@ -69,7 +76,17 @@ export class WorkflowService{
    if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
    const source=input.sourceId?await this.source(tx,ctx,bid,input.kind,input.sourceId):null;if(source&&source.locationId!==input.locationId)fail('SOURCE_LOCATION_MISMATCH',422);
    const lines=[];let total=0n;const digits=source?.digits??currencyDigits(a.business.baseCurrency);
-   for(const entry of input.lines){
+   let entries:ManualLines;
+   if('remainingToken' in input){
+    if(!source)fail('NOT_FOUND',404);
+    const current=await this.remaining(tx,bid,input.kind,input.sourceId,source.lines);
+    if(current.remainingToken!==input.remainingToken)fail('RETURN_QUANTITY_EXCEEDED');
+    entries=current.lines.filter(l=>scaled(l.remaining)>0n).map(l=>({
+     productId:l.productId,sourceLineId:l.id,quantity:l.remaining,condition:'RESTOCK' as const,
+    }));
+    if(!entries.length)fail('RETURN_QUANTITY_EXCEEDED');
+   }else entries=input.lines;
+   for(const entry of entries){
     const p=await tx.product.findFirst({where:{businessId:bid,id:entry.productId}});if(!p)fail('PRODUCT_NOT_FOUND',404);
     const origin=source?.lines.find(l=>l.id===entry.sourceLineId&&l.productId===entry.productId);if(source&&!origin)fail('SOURCE_LINE_INVALID',422);
     const balance=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:input.locationId,productId:p.id}}),expected=balance?.onHand.toFixed(4)??'0.0000',snapshotToken=await stockSnapshot(tx,bid,input.locationId,p.id);

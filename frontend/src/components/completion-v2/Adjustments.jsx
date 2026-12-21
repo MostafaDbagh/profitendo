@@ -15,29 +15,92 @@ import { unitLabel } from '../catalogue-v2/units';
 import {useRef,useState} from 'react';
 import {Field} from '../auth-v2/Fields';
 import {useResource} from '../business-v2/useBusinessApi';
-import {Feedback,Select,Table,Pager,Modal,buttonClass,primaryClass,panelClass} from '../business-v2/UI';
+import {Feedback,Table,Pager,buttonClass,primaryClass,panelClass} from '../business-v2/UI';
 import ProductSearch from '../operations-v2/ProductSearch';
-import {LocationChoice,DocumentPicker,decimalPattern} from './Shared';
+import PurchaseInvoices from './PurchaseInvoices';
+import {LocationChoice,decimalPattern} from './Shared';
 function Editor({context,api,c,lang,kind,done,close,initialSupplier}){
- const root=`/businesses/${context.business.id}`,[location,setLocation]=useState(null),[source,setSource]=useState(null),[rows,setRows]=useState([]),[reason,setReason]=useState(''),[picker,setPicker]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),key=useRef(crypto.randomUUID()),last=useRef('');const returns=kind.includes('RETURN');
- const draft=useLocalDraft(`adjustment:${kind}:${initialSupplier?.id||'all'}`,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
- async function selectSource(r){setBusy(true);setError('');try{const source=await api(`${root}/workflows/adjustments/source/${r.id}?kind=${kind}`);setSource({...source,id:r.id});setRows(source.lines.filter(l=>Number(l.remaining)>0).map(l=>({...l,sourceLineId:l.id,quantity:'',condition:'RESTOCK'})));setPicker(null);}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function addProduct(p){setPicker(null);if(rows.some(r=>r.productId===p.id))return;setBusy(true);try{const snapshot=kind==='COUNT'?await api(`${root}/workflows/snapshot?locationId=${location.id}&productId=${p.id}`):{};setRows(old=>[...old,{productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'',condition:'RESTOCK',...snapshot}]);}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function save(e){e.preventDefault();if(!location)return;setError('');setBusy(true);const body={kind,locationId:location.id,...(source?{sourceId:source.id}:{}),reason,lines:rows.filter(r=>r.quantity!=='').map(r=>({productId:r.productId,...(r.sourceLineId?{sourceLineId:r.sourceLineId}:{}),...(kind==='COUNT'?{expected:r.expected,snapshotToken:r.snapshotToken}:{}),quantity:r.quantity,condition:r.condition}))};if(last.current!==JSON.stringify(body)){last.current=JSON.stringify(body);key.current=crypto.randomUUID();}draft.checkpoint({clientKey:key.current,fingerprint:last.current});try{const result=await api(`${root}/workflows/adjustments`,{method:'POST',body:{...body,clientKey:key.current}});draft.clear();done(result);}catch(e){setError(e.message);}finally{setBusy(false);}}
+ const root=`/businesses/${context.business.id}`,[chosen,setLocation]=useState(null),[source,setSource]=useState(null),[rows,setRows]=useState([]),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),key=useRef(crypto.randomUUID()),last=useRef('');const returns=kind==='SUPPLIER_RETURN';
+ const ar=lang==='ar';
+ const location=returns?context.activeLocation:chosen;
+ const full=!!source?.full;
+ const [invoicePage,setInvoicePage]=useState(1);
+ const draftKey=`adjustment:${kind}:${initialSupplier?.id||'all'}`+(returns?':'+location?.id:'');
+ const draft=useLocalDraft(draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
+ async function selectSource(row,whole){
+  if(busy)return;
+  setBusy(true);
+  setError('');
+  try{
+   const original=await api(`${root}/workflows/adjustments/source/${row.id}?kind=${kind}`);
+   if(original.locationId!==location.id)throw new Error('SOURCE_LOCATION_MISMATCH');
+   const remaining=original.lines.filter(line=>Number(line.remaining)>0);
+   const partial=original.lines.some(line=>line.quantity!==line.remaining);
+   setSource({id:row.id,reference:original.reference,remainingToken:original.remainingToken,full:whole,partial});
+   setRows(remaining.map(line=>({...line,sourceLineId:line.id,quantity:whole?line.remaining:'',condition:'RESTOCK'})));
+   setReason(whole?(partial?(ar?'إرجاع الكميات المتبقية':'Return all remaining quantities'):(ar?'إرجاع الفاتورة كاملة':'Return entire invoice')):'');
+  }catch(e){setError(e.message);}finally{setBusy(false);}
+ }
+ function chooseAnother(){
+  if(draft.status==='conflict')return;
+  draft.reset();
+  setError('');
+ }
+ async function addProduct(p){if(rows.some(r=>r.productId===p.id))return;setBusy(true);try{const snapshot=kind==='COUNT'?await api(`${root}/workflows/snapshot?locationId=${location.id}&productId=${p.id}`):{};setRows(old=>[...old,{productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'',condition:'RESTOCK',...snapshot}]);}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function save(e){
+  e.preventDefault();
+  if(!location||busy||!rows.length)return;
+  setError('');
+  setBusy(true);
+  const body={
+   kind,locationId:location.id,...(source?{sourceId:source.id}:{}),reason,
+   ...(full&&source.remainingToken?{remainingToken:source.remainingToken}:{
+    lines:rows.filter(r=>r.quantity!=='').map(r=>({
+     productId:r.productId,
+     ...(r.sourceLineId?{sourceLineId:r.sourceLineId}:{}),
+     ...(kind==='COUNT'?{expected:r.expected,snapshotToken:r.snapshotToken}:{}),
+     quantity:r.quantity,condition:r.condition,
+    })),
+   }),
+  };
+  const fingerprint=JSON.stringify(body);
+  if(last.current!==fingerprint){last.current=fingerprint;key.current=crypto.randomUUID();}
+  draft.checkpoint({clientKey:key.current,fingerprint});
+  try{
+   const result=await api(`${root}/workflows/adjustments`,{method:'POST',body:{...body,clientKey:key.current}});
+   draft.clear();
+   done(result);
+  }catch(e){setError(e.message);}finally{setBusy(false);}
+ }
  return <PageLayout as="div"><PageHeader title={kind==='DAMAGE'?c(kind):<>{c(returns?'newReturn':'newRecord')} · {c(kind)}</>} accessory={<button className={buttonClass} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 shrink-0 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button>}/><LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/><div className={`${panelClass} space-y-4`}>
- {(returns||kind==='COUNT')&&<p className="text-sm text-slate-500">{c(returns?'returnEntryHint':'countEntryHint')}</p>}
- <LocationChoice {...{context,api,c,lang}} value={location} onChange={setLocation} disabled={busy||!!source||rows.length>0}/>
- {!location&&(source||rows.length>0)&&<div className="space-y-2">
-  <p role="status" className="text-sm text-slate-600">{lang==='ar'?'لم يعد موقع هذه الأصناف متاحًا.':'The location for these items is no longer available.'}</p>
-  <button type="button" className={buttonClass} disabled={busy} onClick={()=>{setRows([]);setSource(null);setPicker(null);}}>
-   {lang==='ar'?'إزالة الأصناف واختيار موقع آخر':'Clear items and choose another location'}
-  </button>
- </div>}
- {location&&(returns?<button type="button" className={`${buttonClass} ms-2`} disabled={busy}
-  onClick={e=>setPicker({kind:'source',focus:e.currentTarget})}>{source?.reference||c('chooseSource')}</button>:
-  <ProductSearch {...{api,root,c,lang,context}} disabled={busy} onSelect={addProduct}/>)}</div>
- <form onSubmit={save} className="space-y-4"><fieldset disabled={busy} className="space-y-4 min-w-0">{rows.map((r,i)=><div key={r.sourceLineId||r.productId} className={`${panelClass} space-y-3`}><h3 className="font-semibold break-words">{r.name} <CopyableCode className="text-xs text-slate-500">{r.sku}</CopyableCode></h3><p className="text-sm text-slate-500">{c('unit')}: {unitLabel(r.unit,c)}{returns&&<> · {c('returnRemaining')}: <bdi>{formatQuantity(r.remaining)}</bdi></>}{kind==='COUNT'&&<> · {c('countExpected')}: <bdi>{formatQuantity(r.expected)}</bdi></>}</p><div className="grid sm:grid-cols-2 gap-4"><Field id={`adjust-quantity-${i}`} {...selectInputOnFocus} label={c(kind==='COUNT'?'countedQuantity':'quantity')} value={r.quantity} onChange={e=>setRows(old=>old.map((x,j)=>i===j?{...x,quantity:e.target.value}:x))} placeholder={kind==='COUNT'?'0':c('quantityExample')} inputMode="decimal" pattern={decimalPattern} required={!returns}/>{kind==='CUSTOMER_RETURN'&&<Select id={`adjust-condition-${i}`} label={c('itemCondition')} value={r.condition} onChange={e=>setRows(old=>old.map((x,j)=>i===j?{...x,condition:e.target.value}:x))}>{['RESTOCK','DAMAGED'].map(k=><option key={k} value={k}>{c(k)}</option>)}</Select>}</div>{!returns&&<button type="button" className={buttonClass} onClick={()=>setRows(old=>old.filter((_,j)=>j!==i))}>{c('saleRemove')}</button>}</div>)}<Field id="adjust-reason" label={c('recordReason')} value={reason} onChange={e=>setReason(e.target.value)} placeholder={c('recordReasonExample')} required minLength={5} maxLength={2000}/></fieldset><button className={primaryClass} disabled={busy||!location||!rows.some(r=>r.quantity!=='')}>{c(busy?'saving':'saveDraft')}</button></form>
- {location&&picker?.kind==='source'&&<DocumentPicker {...{api,c,lang}} path={kind==='CUSTOMER_RETURN'?`${root}/sales?status=COMPLETED&locationId=${location.id}`:`${root}/operations/purchases?kind=RECEIPT&status=COMPLETED&locationId=${location.id}${initialSupplier?`&supplierId=${initialSupplier.id}`:''}`} returnFocus={picker.focus} close={()=>setPicker(null)} onSelect={selectSource}/>}</PageLayout>;
+ {returns ? !source ?
+   <PurchaseInvoices {...{context,location,api,root,c,lang,initialSupplier,busy,selectSource}} page={invoicePage} setPage={setInvoicePage}/> :
+   <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <strong>{c('SUPPLIER_RETURN')} · <bdi>{source.reference}</bdi></strong>
+     <button type="button" className={buttonClass} onClick={chooseAnother} disabled={busy||draft.status==='conflict'}>{ar?'اختيار فاتورة أخرى':'Choose another invoice'}</button>
+    </div>
+    <p role="status" className="text-sm text-slate-600">{!rows.length?
+     (ar?'سبق إرجاع جميع أصناف هذه الفاتورة.':'All items on this invoice have already been returned.'):
+     full?(source.partial?(ar?'سيتم إرجاع الكميات المتبقية فقط بعد خصم المرتجعات السابقة.':'Only the remaining quantities will be returned.'):
+      (ar?'تم تحديد جميع أصناف الفاتورة وكمياتها.':'All invoice items and quantities are selected.')):c('returnEntryHint')}</p>
+    {full&&rows.length>0&&<ul className="divide-y divide-slate-100">{rows.map(row=>
+     <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+      <bdi className="break-words">{row.name}</bdi><span><bdi>{formatQuantity(row.remaining)}</bdi> {unitLabel(row.unit,c)}</span>
+     </li>)}</ul>}
+   </div> : <>
+  {kind==='COUNT'&&<p className="text-sm text-slate-500">{c('countEntryHint')}</p>}
+  <LocationChoice {...{context,api,c,lang}} value={location} onChange={setLocation} disabled={busy||rows.length>0}/>
+  {!location&&rows.length>0&&<div className="space-y-2">
+   <p role="status" className="text-sm text-slate-600">{ar?'لم يعد موقع هذه الأصناف متاحًا.':'The location for these items is no longer available.'}</p>
+   <button type="button" className={buttonClass} disabled={busy} onClick={()=>setRows([])}>
+    {ar?'إزالة الأصناف واختيار موقع آخر':'Clear items and choose another location'}
+   </button>
+  </div>}
+  {location&&<ProductSearch {...{api,root,c,lang,context}} disabled={busy} onSelect={addProduct}/>}
+ </>}</div>
+ {(!returns||rows.length>0)&&
+ <form onSubmit={save} className="space-y-4"><fieldset disabled={busy} className="space-y-4 min-w-0">{!full&&rows.map((r,i)=><div key={r.sourceLineId||r.productId} className={`${panelClass} space-y-3`}><h3 className="font-semibold break-words">{r.name} <CopyableCode className="text-xs text-slate-500">{r.sku}</CopyableCode></h3><p className="text-sm text-slate-500">{c('unit')}: {unitLabel(r.unit,c)}{returns&&<> · {c('returnRemaining')}: <bdi>{formatQuantity(r.remaining)}</bdi></>}{kind==='COUNT'&&<> · {c('countExpected')}: <bdi>{formatQuantity(r.expected)}</bdi></>}</p><div className="grid sm:grid-cols-2 gap-4"><Field id={`adjust-quantity-${i}`} {...selectInputOnFocus} label={c(kind==='COUNT'?'countedQuantity':'quantity')} value={r.quantity} onChange={e=>setRows(old=>old.map((x,j)=>i===j?{...x,quantity:e.target.value}:x))} placeholder={kind==='COUNT'?'0':c('quantityExample')} inputMode="decimal" pattern={decimalPattern} required={!returns}/></div>{!returns&&<button type="button" className={buttonClass} onClick={()=>setRows(old=>old.filter((_,j)=>j!==i))}>{c('saleRemove')}</button>}</div>)}<Field id="adjust-reason" label={c('recordReason')} value={reason} onChange={e=>setReason(e.target.value)} placeholder={c('recordReasonExample')} required minLength={5} maxLength={2000}/></fieldset><button className={primaryClass} disabled={busy||!location||!rows.some(r=>r.quantity!=='')}>{c(busy?'saving':'saveDraft')}</button></form>}</PageLayout>;
 }
 export default function Adjustments({context,api,c,lang,mode='returns',initialSupplier,initialAction}){
  const options=initialSupplier?['SUPPLIER_RETURN']:mode==='counts'?['COUNT']:mode==='damage'?['DAMAGE']:[...(context.permissions['sales.view']?['CUSTOMER_RETURN']:[]),...(context.permissions['purchasing.view']?['SUPPLIER_RETURN']:[])],available=options.length?options:['CUSTOMER_RETURN'];const requestedKind = initialAction === 'customer' ? 'CUSTOMER_RETURN' : initialAction === 'supplier' ? 'SUPPLIER_RETURN' : null;
@@ -61,7 +124,14 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
  const isCustomerReturn=kind==='CUSTOMER_RETURN';
  const showSale=isCustomerReturn&&context.permissions['sales.view'];
  if(edit&&kind==='CUSTOMER_RETURN')return <CustomerReturn {...shared} close={close}/>;
- if(edit)return <Editor {...shared} {...{kind,close}} done={d=>{setDoc(d);setEdit(false);}}/>;
+ if(edit&&kind==='SUPPLIER_RETURN'&&(!context.activeLocation||context.activeLocation.archivedAt)){
+  const options=context.locationOptions;
+  return <PageLayout title={c(kind)} accessory={<button className={buttonClass} onClick={close}>{c('back')}</button>}>
+   {options?.loading?<LoadingState>{c('loading')}</LoadingState>:options?.error?<Feedback error={options.error} c={c} retry={options.reload}/>:
+    <p>{lang==='ar'?'اختر متجراً نشطاً من أعلى الصفحة.':'Choose an active location at the top of the page.'}</p>}
+  </PageLayout>;
+ }
+ if(edit)return <Editor key={kind==='SUPPLIER_RETURN'?context.activeLocation.id:kind} {...shared} {...{kind,close}} done={d=>{setDoc(d);setEdit(false);}}/>;
  if(doc)return <Detail {...{doc,api,lang,close}} c={doc.kind==='CUSTOMER_RETURN'?returnCopy(c,lang):c} done={setDoc}>{showSale&&doc.sourceId&&<OriginalSaleReceipt key={doc.revision} {...{api,c,lang}} root={`/businesses/${context.business.id}`} saleId={doc.sourceId}/>}</Detail>;
  const actions=[{id:'create',label:c(mode==='counts'?'newCount':mode==='damage'?'newDamage':'newReturn'),
    variant:'primary',visible:!showSale&&!!context.permissions[`${mode}.create`],onClick:()=>setEdit(true)}];
