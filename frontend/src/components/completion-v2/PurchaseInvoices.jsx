@@ -26,14 +26,16 @@ export default function PurchaseInvoices({ context, location, api, root, c, lang
   if (context.permissions['catalogue.cost']) query.set('includeValues','true');
   const {data, error, reload} = useResource(api, reversed || search!==reference.trim() ? null : root+'/operations/purchases?'+query);
   const ar = lang === 'ar';
-  return <section className="min-w-0 space-y-3">
-    <h3 className="font-semibold">{ar?'فواتير الشراء':'Purchase invoices'}</h3>
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-      <DateRangeFields id="purchase-invoices" {...{from,to,c}} onChange={change}/>
-      <Field id="purchase-invoices-reference" type="search" dir="ltr" maxLength={64}
-        wrapperClassName="col-span-2 min-w-0 md:col-span-1" label={ar?'مرجع الفاتورة':'Invoice reference'}
-        placeholder="RCV-0001" value={reference} onChange={event=>change('reference',event.target.value)}/>
-    </div>
+  return <section className="flow-root min-w-0 space-y-3">
+    <header className="-mx-[var(--page-panel-padding)] -mt-[var(--page-panel-padding)] space-y-3 rounded-t-lg border-b border-slate-300 bg-slate-200/70 p-[var(--page-panel-padding)]">
+      <h3 className="font-semibold">{ar?'فواتير الشراء':'Purchase invoices'}</h3>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <DateRangeFields id="purchase-invoices" {...{from,to,c}} onChange={change}/>
+        <Field id="purchase-invoices-reference" type="search" dir="ltr" maxLength={64}
+          wrapperClassName="col-span-2 min-w-0 md:col-span-1" label={ar?'مرجع الفاتورة':'Invoice reference'}
+          placeholder="RCV-0001" value={reference} onChange={event=>change('reference',event.target.value)}/>
+      </div>
+    </header>
     <Feedback {...{error,c}} retry={reload}/>
     {!reversed && !data && !error && <LoadingState>{c('loading')}</LoadingState>}
     {data && <>
