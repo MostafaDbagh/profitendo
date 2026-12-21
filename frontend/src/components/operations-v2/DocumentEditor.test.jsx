@@ -49,9 +49,15 @@ for(const lang of ['en','ar'])test(`review saves a draft without barcode input o
  const documentDate=host.querySelector('#document-date');
  expect(scanner.closest('details')).toBeNull();expect(scanner.form).not.toBe(saveForm);
  expect(documentDate.form).toBe(saveForm);
+ expect(documentDate.dir).toBe(lang==='ar'?'rtl':'ltr');
  act(()=>fill(documentDate,''));
+ if(lang==='ar'){
+  expect(documentDate.nextElementSibling.textContent).toBe('DD/MM/YYYY');
+  expect(documentDate.nextElementSibling.classList.contains('justify-end')).toBe(true);
+ }
  expect(saveForm.checkValidity()).toBe(false);
  act(()=>fill(documentDate,'2026-11-22'));
+ if(lang==='ar')expect(documentDate.nextElementSibling.textContent).toBe('22/11/2026');
  expect(saveForm.checkValidity()).toBe(true);
  await act(async()=>saveForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api).toHaveBeenCalledTimes(1);expect(api.mock.calls[0][0]).toBe('/businesses/business/operations/purchases/receipt');
@@ -289,4 +295,29 @@ test.each(['ar','en'])('previews the net unit cost and saves the discount separa
 test('hides invoice discount without cost access',async()=>{
  await render('ar',{'catalogue.cost':false});
  expect(host.querySelector('#receipt-discount')).toBeNull();
+ expect(host.querySelector('#receipt-discount-percent')).toBeNull();
+});
+
+test.each(['ar','en'])('keeps the last edited discount fixed and submits only the amount (%s)',async lang=>{
+ await render(lang);
+ const amount=host.querySelector('#receipt-discount'),percent=host.querySelector('#receipt-discount-percent');
+ const quantity=host.querySelector('#line-quantity-0');
+ act(()=>fill(amount,'1'));
+ expect(percent.value).toBe('33.3333');
+ act(()=>fill(quantity,'2'));
+ expect(amount.value).toBe('1');
+ expect(percent.value).toBe('16.6667');
+ act(()=>fill(percent,''));
+ expect(amount.value).toBe('');
+ act(()=>fill(percent,'101'));
+ expect(host.querySelector('#discount-error')).not.toBeNull();
+ expect(amount.form.querySelector('[type=submit]').disabled).toBe(true);
+ act(()=>fill(percent,'12.5'));
+ expect(amount.value).toBe('0.75');
+ act(()=>fill(quantity,'4'));
+ expect(amount.value).toBe('1.5');
+ await act(async()=>amount.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const body=api.mock.calls.at(-1)[1].body;
+ expect(body.discount).toBe('1.5');
+ expect(body).not.toHaveProperty('discountPercent');
 });

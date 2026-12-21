@@ -6,16 +6,20 @@ const scaled = (value) =>
   BigInt(value.split('.')[0]) * 10000n + BigInt((value.split('.')[1] || '').padEnd(4, '0'));
 const fixed = (value) => formatQuantity(String(value / 10000n) + '.' + String(value % 10000n).padStart(4, '0'));
 
-// Match the API's largest-remainder allocation in whole minor units.
-export function receiptDiscount(lines, discount, currency) {
-  if (!discount) return null;
-  const digits = currencyPrecision(currency),
-    step = 10n ** BigInt(4 - digits);
-  if (!valid.test(discount) || scaled(discount) % step) return { error: true };
-  const reduction = scaled(discount) / step;
-  if (!reduction) return null;
+// Keep the last edited value as the source. Never feed a rounded display
+// percentage back into a discount entered in the invoice currency.
+export function linkedDiscount(lines, value, currency, byPercent = false) {
+  const fields = {discount: byPercent ? '' : value, percent: byPercent ? value : '', preview: null};
+  if (!value) return fields;
+  const digits = currencyPrecision(currency);
+  const step = 10n ** BigInt(4 - digits);
+  const hundred = 100n * 10000n;
+  const invalid = {...fields, preview: {error: true}};
+  if (!valid.test(value)) return invalid;
+  const input = scaled(value);
+  if (byPercent ? input > hundred : input % step !== 0n) return invalid;
   if (lines.some((l) => !valid.test(l.quantity) || !scaled(l.quantity) || !valid.test(l.unitCost)))
-    return { error: true };
+    return input ? invalid : fields;
   const shares = lines.map((l) => ({
     id: l.productId,
     quantity: scaled(l.quantity),
@@ -23,7 +27,24 @@ export function receiptDiscount(lines, discount, currency) {
     gross: roundedLineValue(scaled(l.quantity), scaled(l.unitCost), digits) / step,
   }));
   const total = shares.reduce((s, l) => s + l.gross, 0n);
-  if (reduction > total) return { error: true };
+  const reduction = byPercent ? (total * input + hundred / 2n) / hundred : input / step;
+  if (reduction > total) return invalid;
+  if (byPercent) {
+    fields.discount = fixed(reduction * step);
+    if (!valid.test(fields.discount)) return invalid;
+  } else if (total) {
+    fields.percent = fixed((reduction * hundred + total / 2n) / total);
+  }
+  if (reduction) fields.preview = allocate(shares, total, reduction, step);
+  return fields;
+}
+
+export function receiptDiscount(lines, discount, currency) {
+  return linkedDiscount(lines, discount, currency).preview;
+}
+
+// Match the API's largest-remainder allocation in whole minor units.
+function allocate(shares, total, reduction, step) {
   let left = reduction;
   for (const l of shares) {
     l.amount = (l.gross * reduction) / total;

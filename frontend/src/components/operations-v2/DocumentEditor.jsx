@@ -1,4 +1,4 @@
-import {receiptDiscount} from './receiptDiscount';
+import {linkedDiscount} from './receiptDiscount';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {EmptyState} from '../page-layout/PageResults';
 import LocationChips from '../business-v2/LocationChips';
@@ -30,24 +30,27 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const [clientKey,setClientKey]=useState(()=>crypto.randomUUID()),[location,setLocation]=useState(source?.locationId?{id:source.locationId,name:source.locationName}:null),[supplier,setSupplier]=useState(source?.supplierId?{id:source.supplierId,name:source.supplierName}:null);
  const currency=doc?.currency||context.business.baseCurrency;
  const originalDiscount=Number(doc?.discount)?formatQuantity(doc.discount):'';
- const [discount,setDiscount]=useState(originalDiscount);
+ const [discountInput,setDiscountInput]=useState({value:originalDiscount,byPercent:false});
  const [paymentTerms,setPaymentTerms]=useState(doc?.paymentTerms||'CREDIT');
  const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
  const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.originalUnitCost??l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
  const canDiscount=kind==='RECEIPT'&&cost;
- const preview=canDiscount?receiptDiscount(lines,discount,currency):null;
+ const {discount,percent,preview}=linkedDiscount(lines,canDiscount?discountInput.value:'',currency,discountInput.byPercent);
+ const discountError=Boolean(preview?.error&&lines.length);
  const [scan,setScan]=useState(''),[scanning,setScanning]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [addingSupplier,setAddingSupplier]=useState(false);
  const [importing,setImporting]=useState(false);
+ const discountProps={inputMode:'decimal',dir:'ltr',placeholder:'0',disabled:busy||importing,
+  'aria-describedby':discountError?'discount-error':undefined};
  useEffect(()=>{onBusyChange?.(busy||scanning||importing);return ()=>onBusyChange?.(false);},[busy,scanning,importing,onBusyChange]);
  const plannedReceipt=Boolean(seed?.plannedItems?.length||doc?.lines.some(line=>line.plannedItemId));
  const canChooseSupplier=!doc&&!seed?.supplierId;
  const [focusProduct,setFocusProduct]=useState('');
  const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
- const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,paymentTerms,discount,date,reference,notes,lines,scan},saved=>{
+ const draft=useLocalDraft(`purchase:${kind}:${doc?.id||seed?.id||'new'}:${doc?.revision||0}`,{clientKey,location,supplier,paymentTerms,discount,discountPercent:discountInput.byPercent?percent:null,date,reference,notes,lines,scan},saved=>{
   setClientKey(saved.clientKey);setLocation(saved.location);setSupplier(saved.supplier);
-  setDiscount(saved.discount??originalDiscount);
+  setDiscountInput({value:saved.discountPercent??saved.discount??originalDiscount,byPercent:saved.discountPercent!=null});
   setPaymentTerms(saved.paymentTerms||doc?.paymentTerms||'CREDIT');
   setDate(saved.date);setReference(saved.reference);setNotes(saved.notes);setScan(saved.scan);
   setLines(saved.lines.map(line=>({
@@ -55,7 +58,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    // Older drafts may contain a padded database cost. Keep shorter edits such as "0.00" editable.
    unitCost:/\.\d{4}$/.test(line.unitCost)?formatUnitCost(line.unitCost):(line.unitCost??''),
   })));
- },undefined,{discount:originalDiscount,paymentTerms:doc?.paymentTerms||'CREDIT'});
+ },undefined,{discount:originalDiscount,discountPercent:null,paymentTerms:doc?.paymentTerms||'CREDIT'});
  function add(product){
   setError('');
   setLines(old=>{
@@ -181,7 +184,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    onClick={e=>{trigger.current=e.currentTarget;setAddingSupplier(true);}}>{c('addSupplier')}</button>}/>
  </div>
  {paymentField('terms',busy||importing)}
- <Field id="document-date" form={formId} label={c('documentDate')} type="date" className={`${inputClass} min-h-11`}
+ <Field id="document-date" dir={lang==='ar'?'rtl':'ltr'} form={formId} label={c('documentDate')} type="date" className={`${inputClass} min-h-11`}
   value={date} disabled={busy||importing} required onChange={e=>setDate(e.target.value)}/>
  <Field id="supplier-reference" wrapperClassName="min-w-0 sm:col-start-1" form={formId} label={c('supplierReference')} placeholder={c('supplierReferencePlaceholder')}
   value={reference} maxLength={120} disabled={busy||importing} onChange={e=>setReference(e.target.value)}/>
@@ -246,12 +249,18 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  </ul>:<EmptyState icon={ShoppingBasket} className="grid min-h-40 content-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-6">
   {c('noLines')}
  </EmptyState>}
- {canDiscount&&<div className="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4">
-  <Field id="receipt-discount" wrapperClassName="w-full sm:max-w-[14rem]" label={c('receiptDiscount')+' ('+currency+')'}
-   inputMode="decimal" dir="ltr" placeholder="0" disabled={busy||importing} value={discount}
-   onChange={e=>setDiscount(e.target.value)} aria-invalid={Boolean(preview?.error&&lines.length)}
-   aria-describedby={preview?.error&&lines.length?'discount-error':undefined}/>
-  {preview?.error&&lines.length>0&&<p role="alert" id="discount-error" className="text-sm text-red-700">{c('RECEIPT_DISCOUNT_INVALID')}</p>}
+ {canDiscount&&<div className="border-t border-slate-200 pt-4">
+  <div className="grid max-w-[28.75rem] grid-cols-2 items-end gap-3">
+   <Field {...discountProps} id="receipt-discount" wrapperClassName="min-w-0" label={c('receiptDiscount')+' ('+currency+')'}
+    value={discount} aria-invalid={discountError&&!discountInput.byPercent}
+    onChange={e=>setDiscountInput({value:e.target.value,byPercent:false})}/>
+   <Field {...discountProps} id="receipt-discount-percent" wrapperClassName="min-w-0" label={c('receiptDiscount')+' (%)'}
+    value={percent} aria-invalid={discountError&&discountInput.byPercent}
+    onChange={e=>setDiscountInput({value:e.target.value,byPercent:true})}/>
+  </div>
+  {discountError&&<p role="alert" id="discount-error" className="mt-1 text-sm text-red-700">
+   {discountInput.byPercent?(lang==='ar'?'أدخل نسبة من 0 إلى 100 بأربع منازل عشرية كحد أقصى.':'Enter a percentage from 0 to 100 with up to four decimal places.'):c('RECEIPT_DISCOUNT_INVALID')}
+  </p>}
  </div>}
  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
   <button type="submit" className={primaryClass} disabled={preview?.error||busy||scanning||importing||!location||(kind==='ORDER'&&!supplier)||!lines.length}>
