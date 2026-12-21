@@ -89,7 +89,7 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
   return <>
     <button className={primaryClass} onClick={e=>open(e,'edit')}>{c('amendInvoice')}</button>
     {context.permissions['catalogue.cost']&&Number(doc.invoiceTotal)>0&&<LateDiscount {...{doc,api,context,path,c,lang,saved,reload}}/>}
-    <button className={buttonClass} onClick={e=>open(e,'history')}>{c('amendHistory')}</button>
+    <button className={`${buttonClass} !border-slate-200 !bg-slate-100 !text-slate-700 hover:!bg-slate-200`} onClick={e=>open(e,'history')}>{c('amendHistory')}</button>
     {mode && <Modal {...{c,lang,busy,close}} returnFocus={trigger.current}
       title={c(history?'amendHistory':review?'reviewAmendment':'amendInvoice')+' · '+doc.reference}
       description={history ? undefined : c('amendImpact')}>

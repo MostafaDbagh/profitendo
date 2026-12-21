@@ -96,7 +96,12 @@ export default function LateDiscount({ api, context, doc, path, c, lang, saved, 
   }
   return (
     <>
-      <button ref={trigger} type="button" className={buttonClass} onClick={() => setMode('edit')}>
+      <button
+        ref={trigger}
+        type="button"
+        className={`${buttonClass} !border-red-200 !bg-red-50 !text-red-700 hover:!bg-red-100`}
+        onClick={() => setMode('edit')}
+      >
         {title}
       </button>
       {mode && (
