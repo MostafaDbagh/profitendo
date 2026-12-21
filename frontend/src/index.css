@@ -315,8 +315,8 @@ button[data-action="cancel"]:focus-visible {
 
 /* The calendar button remains native. Keyboard editing exposes the device's date segments. */
 /* Chromium keeps the date picker on the right even in an RTL input. */
-#document-date[dir="rtl"] { position: relative; padding-left: 2.25rem; }
-#document-date[dir="rtl"]::-webkit-calendar-picker-indicator {
+input.calendar-rtl { position: relative; padding-left: 2.25rem; }
+input.calendar-rtl::-webkit-calendar-picker-indicator {
     position: absolute;
     left: 0.75rem;
     margin: 0;

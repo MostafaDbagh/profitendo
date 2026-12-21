@@ -23,6 +23,10 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
         detail: sale.payment?.reference,
       };
     }
+    case 'PURCHASE_DISCOUNT': {
+      const change=await tx.purchaseAmendment.findFirstOrThrow({where:{businessId,corrected:{path:['eventId'],equals:entry.sourceId}}});
+      return {actor:change.actorName,detail:[entry.reference,change.reason].join(' · ')};
+    }
     case 'RECEIPT': {
       const doc = await tx.purchaseDocument.findFirstOrThrow({
         where,

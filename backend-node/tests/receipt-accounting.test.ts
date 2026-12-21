@@ -440,3 +440,113 @@ it('returns a complete 101-line purchase in a single reviewed adjustment',async(
   expect(Number(completed.total)).toBe(100);
   await reconcile();
 },30000);
+
+const late = {amount:'90',reason:'Supplier rebate',revision:1,confirm:true};
+for(const fifo of [false,true])it('posts a later discount after partial sale and restores corrected value on return, FIFO='+fifo,async()=>{
+ const productId=await product('149','170');
+ if(fifo){
+   const review=await ok('/operations/fifo-review');
+   await ok('/operations/fifo-activate',{snapshot:review.snapshot,confirmed:true,lines:[]});
+ }
+ const draft=await ok(path,body([{productId,quantity:'6',unitCost:'149'}],'0'));
+ const url=path+'/'+draft.id;
+ await ok(url+'/status',post);
+ const sale=await sell(productId,'2');
+ const result=await ok(url+'/discounts',late);
+ expect(result).toMatchObject({revision:2,invoiceTotal:'804.0000',outstanding:'804.0000',refundDue:'0.0000'});
+ expect((await ok(url)).lines[0]).toMatchObject({unitCost:'134.0000',originalUnitCost:'149.0000'});
+ expect(Number((await ok('/operations/inventory?view=balances&locationId='+shop)).stockValuation.total)).toBe(536);
+ expect((await api(url+'/discounts',late)).status).toBe(409);
+ await reconcile();
+ await adjust('CUSTOMER_RETURN',{productId,sourceLineId:sale.lines[0].id,quantity:'1'},sale.id);
+ expect(Number((await ok('/operations/inventory?view=balances&locationId='+shop)).stockValuation.total)).toBe(670);
+ await sell(productId,'5');
+ await reconcile();
+});
+
+it('preserves the original cash payment and tracks a credit without issuing cash',async()=>{
+ const productId=await product('150');
+ const draft=await ok(path,{...body([{productId,quantity:'6',unitCost:'150'}],'6'),paymentTerms:'CASH'});
+ const url=path+'/'+draft.id;
+ await ok(url+'/status',post);
+ const result=await ok(url+'/discounts',late);
+ expect(result).toMatchObject({invoiceTotal:'804.0000',outstanding:'0.0000',refundDue:'90.0000'});
+ expect(await db.moneyEntry.count({where:{businessId,sourceId:draft.id}})).toBe(1);
+ const history=(await ok(url+'/amendments')).items[0];
+ expect(history.previous.invoiceTotal).toBe('894.0000');
+ expect(history.corrected.invoiceTotal).toBe('804.0000');
+ expect((await ok(url)).discount).toBe('96.0000');
+ await reconcile();
+ const returned=await adjust('SUPPLIER_RETURN',{productId,sourceLineId:draft.lines[0].id,quantity:'6'},draft.id);
+ expect(Number(returned.total)).toBe(804);
+ expect((await api(url+'/discounts',{...late,revision:2})).status).toBe(409);
+ await reconcile();
+});
+
+it('protects discounts against staff, invalid amounts, stale writes, closed books and wrong tenants',async()=>{
+ const draft=await ok(path,body([{productId:await product('149'),quantity:'6',unitCost:'149'}],'0'));
+ const url=path+'/'+draft.id, endpoint=url+'/discounts';
+ const input={...late,revision:0};
+ expect((await api(endpoint,input)).status).toBe(409);
+ await ok(url+'/status',post);
+ const {session}=await staff('OPERATIONS_MANAGER',{'locations.all':true,'purchasing.view':true});
+ expect((await api(endpoint,late,'post',session)).status).toBe(403);
+ expect((await api(endpoint,late,'post',undefined,randomUUID())).status).toBe(403);
+ for(const change of [{amount:'895'},{amount:'0'},{amount:'0.001'},{reason:''},{confirm:false},{invoiceTotal:'0'}]){
+   expect((await api(endpoint,{...late,...change})).status).toBe(422);
+ }
+ await db.business.update({where:{id:businessId},data:{booksClosedThrough:day()}});
+ expect((await api(endpoint,late)).status).toBe(409);
+ expect((await ok(url)).invoiceTotal).toBe('894.0000');
+ expect((await ok(url+'/amendments')).items).toHaveLength(0);
+});
+
+it('rounds cumulative discounts once per currency and settles only the overpayment',async()=>{
+ const draft=await ok(path,body(await Promise.all([1,2,3].map(async()=>({productId:await product('1'),quantity:'1',unitCost:'1'}))),'0.01'));
+ const url=path+'/'+draft.id;
+ await ok(url+'/status',post);
+ const payment={locationId:shop,method:'CARD',reason:'Supplier settlement',reference:'REF',sourceId:draft.id,confirm:true};
+ await ok('/workflows/payments',{...payment,clientKey:randomUUID(),kind:'SUPPLIER_PAYMENT',amount:'2.98'});
+ const request={...late,amount:'0.01'};
+ const writes=await Promise.all([api(url+'/discounts',request),api(url+'/discounts',request)]);
+ expect(writes.map(w=>w.status).sort()).toEqual([201,409]);
+ const result=await ok(url+'/discounts',{...late,revision:2,amount:'0.10'});
+ expect(result).toMatchObject({invoiceTotal:'2.8800',refundDue:'0.1000'});
+ const balance='/workflows/balances/'+draft.id+'?kind=SUPPLIER';
+ expect((await ok(balance)).refundDue).toBe('0.1000');
+ await ok('/workflows/payments',{...payment,clientKey:randomUUID(),kind:'SUPPLIER_REFUND',amount:'0.10'});
+ expect((await ok(balance)).refundDue).toBe('0.0000');
+ await reconcile();
+});
+
+it('rolls back the entire discount when an item cannot be traced after damage',async()=>{
+ const first=await product('20'),second=await product('20');
+ const draft=await ok(path,body([first,second].map(productId=>({productId,quantity:'3',unitCost:'20'})),'0'));
+ const url=path+'/'+draft.id;
+ await ok(url+'/status',post);
+ await adjust('DAMAGE',{productId:second,quantity:'1'});
+ const before=await ok(url);
+ expect((await api(url+'/discounts',late)).status).toBe(409);
+ expect(await ok(url)).toEqual(before);
+ expect((await ok(url+'/amendments')).items).toHaveLength(0);
+ await reconcile();
+});
+
+it('corrects a sold-out receipt without touching a later independent stock pool or leaking costs',async()=>{
+ const productId=await product('140','200');
+ const draft=await ok(path,body([{productId,quantity:'6',unitCost:'149'}],'0'));
+ const url=path+'/'+draft.id;
+ await ok(url+'/status',post);
+ await sell(productId,'6');
+ await receive(productId,'2','140');
+ const where={businessId,productId,locationId:shop};
+ const before=await db.stockBalance.findFirstOrThrow({where});
+ await ok(url+'/discounts',late);
+ expect(await db.stockBalance.findFirstOrThrow({where})).toEqual(before);
+ const audit=await db.authAudit.findFirstOrThrow({where:{businessId,targetId:draft.id,action:'purchase.discounted'}});
+ expect(audit.changes).not.toHaveProperty('discount');
+ const entry=await db.journalEntry.findFirstOrThrow({where:{businessId,source:'PURCHASE_DISCOUNT'},include:{lines:true}});
+ expect(entry.lines.find(l=>l.purpose==='cost')!.amount.toFixed(4)).toBe('-36.0000');
+ expect(entry.lines.find(l=>l.purpose==='variance')!.amount.toFixed(4)).toBe('-54.0000');
+ await reconcile();
+});

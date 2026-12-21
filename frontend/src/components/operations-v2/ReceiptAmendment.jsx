@@ -1,3 +1,4 @@
+import LateDiscount,{DiscountSummary} from './LateDiscount';
 import { displayTimestamp } from '../../lib/displayDate';
 import { useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
@@ -38,7 +39,8 @@ function History({ api, endpoint, c, lang, context }) {
           {timeZone: context.business.timezone})}</time>
       </p>
       <p className="whitespace-pre-wrap break-words">{c('amendReason')} · <bdi>{item.reason}</bdi></p>
-      <Differences {...item} c={c} lang={lang} format={context.business.dateFormat}/>
+      {item.corrected.eventId?<DiscountSummary {...item} lang={lang}/>:
+        <Differences {...item} c={c} lang={lang} format={context.business.dateFormat}/>}
     </article>)}
     <div className="flex flex-wrap gap-2">
       {page > 1 && <button className={buttonClass} onClick={() => setPage(page-1)}>{c('newerAmendments')}</button>}
@@ -86,6 +88,7 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
   const field = key => ({id:'amend-'+key, value:values[key], onChange:e=>setValues({...values,[key]:e.target.value})});
   return <>
     <button className={primaryClass} onClick={e=>open(e,'edit')}>{c('amendInvoice')}</button>
+    {context.permissions['catalogue.cost']&&Number(doc.invoiceTotal)>0&&<LateDiscount {...{doc,api,context,path,c,lang,saved,reload}}/>}
     <button className={buttonClass} onClick={e=>open(e,'history')}>{c('amendHistory')}</button>
     {mode && <Modal {...{c,lang,busy,close}} returnFocus={trigger.current}
       title={c(history?'amendHistory':review?'reviewAmendment':'amendInvoice')+' · '+doc.reference}

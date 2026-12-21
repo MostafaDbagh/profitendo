@@ -68,3 +68,25 @@ function allocate(shares, total, reduction, step) {
     }),
   };
 }
+
+// A posted invoice already has a rounded net total. The server allocates
+// the additional amount across its current line totals.
+export function additionalDiscount(total, currency, field, value) {
+  const result = {amount:'',percent:'',total:'',ready:false};
+  if (!value) return result;
+  result[field] = value;
+  if (!valid.test(value) || !valid.test(total)) return result;
+  const step = 10n ** BigInt(4 - currencyPrecision(currency));
+  const current = scaled(total), input = scaled(value);
+  if (!current) return result;
+  const hundred = 1000000n;
+  const amount = field === 'percent' ? ((current / step * input + hundred/2n) / hundred) * step :
+    field === 'total' ? current - input : input;
+  if (amount <= 0n || amount > current || amount % step || (field === 'percent' && input > hundred)) return result;
+  return {
+    amount: field === 'amount' ? value : fixed(amount),
+    percent: field === 'percent' ? value : fixed((amount * hundred + current/2n) / current),
+    total: field === 'total' ? value : fixed(current - amount),
+    ready:true,
+  };
+}

@@ -1,4 +1,5 @@
 import { dateRangeFields, orderedDateRange } from '../businesses/date-range.js';
+import {lateDiscountSchema} from './late-discount.js';
 import { PurchaseAmendments, amendmentSchema } from './amendments.js';
 import {reviewFifo,activateFifo,fifoActivation} from './fifo-review.js';
 import { Router, json, type Request } from 'express';
@@ -43,6 +44,9 @@ export function operationsRouter(auth:AuthService){
   res.json(await purchasing.list(ctx(res),bid(req),q.data));
  });
  const amendments = new PurchaseAmendments(auth);
+ router.post('/purchases/:id/discounts',validateBody(lateDiscountSchema),async(req,res)=>{
+   res.status(201).json(await amendments.discount(ctx(res),bid(req),id(req),req.body));
+ });
  router.get('/purchases/:id/amendments', async (req,res) => {
    const query = page.safeParse(req.query.page);
    if (!query.success) throw new ApiError(422,'VALIDATION_ERROR','Invalid page');

@@ -1,3 +1,4 @@
+import {lateDiscountSchema,postDiscount} from './late-discount.js';
 import { z } from 'zod';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { requireBusiness, requireOwnerPin } from '../businesses/access.js';
@@ -30,15 +31,36 @@ export class PurchaseAmendments {
     return { doc, access, completedAt: doc.completedAt };
   }
 
+  discount(ctx:AuthContext,businessId:string,id:string,input:z.infer<typeof lateDiscountSchema>) {
+    return this.auth.postingTransaction(businessId,async tx=>{
+      const {access,doc,completedAt}=await this.receipt(tx,ctx,businessId,id,true);
+      if(!access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Cost permission required');
+      if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
+      const {booksClosedThrough,timezone}=access.business;
+      if(booksClosedThrough && [doc.documentDate.toISOString().slice(0,10),businessDay(completedAt,timezone)].some(day=>day<=booksClosedThrough))
+        throw new ApiError(409,'PERIOD_CLOSED','Accounting period closed');
+      return postDiscount(tx,businessId,id,access.user,input);
+    });
+  }
+
   history(ctx: AuthContext, businessId: string, id: string, page: number) {
     return this.auth.transaction(async tx => {
-      await this.receipt(tx, ctx, businessId, id, false);
+      const {access}=await this.receipt(tx, ctx, businessId, id, false);
       const rows = await tx.purchaseAmendment.findMany({
         where: { businessId, documentId: id }, orderBy: { revision: 'desc' },
         skip: (page - 1) * 10, take: 11,
         select: { revision: true, actorName: true, createdAt: true, reason: true, previous: true, corrected: true },
       });
-      return { items: rows.slice(0, 10), more: rows.length > 10 };
+      // Keep detailed cost layers in the audit record, never in the paged UI response.
+      const items=rows.slice(0,10).map(row=>{
+        const after=row.corrected as Record<string,unknown>;
+        if(!after.eventId)return row;
+        if(!access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Cost permission required');
+        const {invoiceTotal,currency,discount,eventId,outstanding,refundDue}=after;
+        return {...row,previous:{invoiceTotal:(row.previous as Record<string,unknown>).invoiceTotal},
+          corrected:{invoiceTotal,currency,discount,eventId,outstanding,refundDue}};
+      });
+      return {items, more:rows.length>10};
     });
   }
 

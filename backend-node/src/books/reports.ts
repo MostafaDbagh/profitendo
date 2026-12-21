@@ -140,8 +140,10 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
         JOIN journal_lines l ON e.business_id=l.business_id AND e.number=l.entry_number
         LEFT JOIN money_entries m ON m.business_id=e.business_id AND m.id=e.source_id AND e.source IN ('SUPPLIER_PAYMENT','SUPPLIER_REFUND')
         LEFT JOIN adjustments a ON a.business_id=e.business_id AND a.id=e.source_id AND e.source='SUPPLIER_RETURN'
+        LEFT JOIN purchase_amendments discount ON discount.business_id=e.business_id AND e.source='PURCHASE_DISCOUNT'
+          AND discount.corrected->>'eventId'=e.source_id::text
         LEFT JOIN journal_entries receipt ON receipt.business_id=e.business_id AND receipt.source='RECEIPT'
-          AND receipt.source_id=coalesce(m.source_id,a.source_id,e.source_id)
+          AND receipt.source_id=coalesce(m.source_id,a.source_id,discount.document_id,e.source_id)
         LEFT JOIN purchase_documents d ON d.business_id=e.business_id AND d.id=receipt.source_id
         WHERE e.business_id=${businessId}::uuid AND e.currency=${currency} AND e.day<=${to} AND l.purpose='supplier'
           AND (${location}::uuid IS NULL OR e.location_id=${location}::uuid)

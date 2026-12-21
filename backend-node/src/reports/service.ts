@@ -177,6 +177,7 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
       businessId,
       entry:{postedAt:range, locationId:locations ? {in:locations} : undefined},
       OR:[
+        {purpose:'cost', entry:{source:'PURCHASE_DISCOUNT'}},
         {purpose:'cashvariance', entry:{source:'CASH_VARIANCE'}},
         {purpose:'fees', entry:{source:'SETTLEMENT'}},
         {purpose:'capital', entry:{source:'EXPENSE'}},
@@ -190,7 +191,7 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
   if(lines.length>10000) fail('REPORT_TOO_LARGE',422);
   // Use the expense side of the approved posting. A shortage is a debit
   // and a surplus is a credit. Both enter profit only through expenses.
-  let cashVarianceExpense=0n, additionalExpenses=0n, inventoryAdjustment=0n;
+  let discountCost=0n,cashVarianceExpense=0n, additionalExpenses=0n, inventoryAdjustment=0n;
   const supplierReturns=new Map<string,bigint>();
   const capitalReversals=new Set<string>();
   const costCurrencies=new Set<string>();
@@ -199,6 +200,11 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
     const amount=scaled(line.amount.toFixed(4));
     if(line.purpose==='capital'){
       capitalReversals.add(line.entry.sourceId);
+      continue;
+    }
+    if(line.purpose==='cost'){
+      discountCost+=amount;
+      costCurrencies.add(line.entry.currency);
       continue;
     }
     if(line.purpose==='variance'){
@@ -211,7 +217,7 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
     else additionalExpenses+=amount;
     currencies.add(line.entry.currency);
   }
-  return {cashVarianceExpense,additionalExpenses,currencies,inventoryAdjustment,supplierReturns,capitalReversals,costCurrencies};
+  return {discountCost,cashVarianceExpense,additionalExpenses,currencies,inventoryAdjustment,supplierReturns,capitalReversals,costCurrencies};
 }
 
 // Product rankings consume exactly the same scoped sale and return lines as the statement.
@@ -233,6 +239,20 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
    });
    if(returns.length>limit||losses.length>limit)fail('REPORT_TOO_LARGE',422);
    const adjustments=await journalAdjustments(tx,bid,range,locations);
+   if(recordMargin){
+     // A rebate can raise one product's margin and lower another's even
+     // when the net cost adjustment for the journal entry is zero.
+     const changes=await tx.$queryRaw<{product:string;currency:string;delta:string}[]>`
+       SELECT item.key AS product,e.currency,sum(item.value::numeric)::text AS delta
+       FROM journal_entries e JOIN purchase_amendments a ON a.business_id=e.business_id
+         AND a.corrected->>'eventId'=e.source_id::text
+       CROSS JOIN LATERAL jsonb_each_text(a.corrected->'costs') item
+       WHERE e.business_id=${bid}::uuid AND e.source='PURCHASE_DISCOUNT'
+         AND e.posted_at>=${range.gte} AND e.posted_at<${range.lt}
+         AND (${locations===null} OR e.location_id=ANY(${locations??[]}::uuid[]))
+       GROUP BY item.key,e.currency`;
+     for(const row of changes)if(scaled(row.delta))recordMargin(row.product,row.currency,-scaled(row.delta));
+   }
    // Reversing an expense from before the books opened offsets opening capital.
    const expenseEntries=await tx.moneyEntry.groupBy({
      by:['currency'],where:{...scoped,kind:'EXPENSE',createdAt:range,
@@ -268,12 +288,13 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
    const transferLossCost=lossLines.reduce((sum,line)=>sum+(line.costAmount!==null?scaled(line.costAmount.toFixed(4)):line.unitCost===null?0n:scaled(lineGross(line.quantity.toFixed(4),line.unitCost.toFixed(4),digits))),0n);
    const low=await tx.stockBalance.count({where:{...scoped,onHand:{lte:0}}});
  const netSalesExTax=sold-customerReturns-collectedTax+returnedTax;
- const grossProfit=netSalesExTax-saleCost+recoveredCost;
+ const adjustedCost=saleCost-recoveredCost+adjustments.discountCost;
+ const grossProfit=netSalesExTax-adjustedCost;
  return {saleCount:sales.count,saleSubtotal:fixed(saleSubtotal),salesDiscounts:fixed(salesDiscounts),negotiatedDiscounts:fixed(negotiated),salesTax:fixed(collectedTax),
   sales:fixed(sold),customerReturns:fixed(customerReturns),netSales:fixed(sold-customerReturns),netTax:fixed(collectedTax-returnedTax),netSalesExTax:fixed(netSalesExTax),
   expenses:fixed(expenses),cashVarianceExpense:fixed(adjustments.cashVarianceExpense),zeroStockProducts:low,grossProfit:fixed(grossProfit),
   estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment+adjustments.inventoryAdjustment),
-  transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(saleCost-recoveredCost),damageCost:fixed(damageCost),
+  transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(adjustedCost),damageCost:fixed(damageCost),
   supplierReturnAdjustment:fixed(supplierReturnAdjustment),inventoryAdjustment:fixed(adjustments.inventoryAdjustment),countAdjustmentValue:fixed(countAdjustmentValue),
   salesCurrencies:new Set([...sales.currencies,...returns.filter(row=>row.kind==='CUSTOMER_RETURN').map(row=>row.currency)]),
   expenseCurrencies:new Set([...adjustments.currencies,...expenseEntries.map(row=>row.currency)]),

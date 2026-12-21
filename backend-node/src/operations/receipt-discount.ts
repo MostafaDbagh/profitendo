@@ -3,7 +3,7 @@ import { checked, currencyDigits, exactMoney, roundedLineValue } from '../sales/
 import { scaled } from './decimal.js';
 import type { PurchaseLine } from '../generated/prisma/client.js';
 
-type Quote = { productId: string; baseQuantity: string; unitCost: string };
+type Quote = { productId: string; baseQuantity: string; unitCost: string; netAmount?: string };
 
 export function receiptDiscount(lines: PurchaseLine[], currency: string) {
   const digits = currencyDigits(currency);
@@ -28,7 +28,7 @@ export function discountLines<T extends Quote>(lines: T[], discount: string, cur
   if (!reduction) return lines;
   const entries = lines.map((l) => ({
     line: l,
-    gross: roundedLineValue(scaled(l.baseQuantity), scaled(l.unitCost), digits) / step,
+    gross: (l.netAmount !== undefined ? scaled(l.netAmount) : roundedLineValue(scaled(l.baseQuantity), scaled(l.unitCost), digits)) / step,
   }));
   const sum = entries.reduce((s, e) => s + e.gross, 0n);
   if (reduction > sum) throw new ApiError(422, 'RECEIPT_DISCOUNT_INVALID', 'Discount exceeds purchase total');

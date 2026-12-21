@@ -64,6 +64,7 @@ const labels = {
   LOYALTY_GIFT: ['Loyalty gift', 'هدية ولاء'],
   INITIAL: ['Opening balances', 'الأرصدة الافتتاحية'],
   SALE: ['Sale', 'بيع'],
+  PURCHASE_DISCOUNT: ['Purchase discount', 'خصم مشتريات'],
   RECEIPT: ['Goods received', 'استلام بضاعة'],
   LOSS: ['Transfer loss', 'فاقد تحويل'],
   OPENING: ['Opening stock', 'مخزون افتتاحي'],

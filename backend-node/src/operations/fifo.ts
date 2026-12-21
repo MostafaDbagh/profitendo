@@ -115,6 +115,23 @@ export async function takeLayerBatch(
   return result;
 }
 export async function originalLayers(tx:Tx,businessId:string,type:string,sourceLineId:string){
+ if(type==='SALE'){
+  const slices=(await correctedSales(tx,businessId,[sourceLineId])).get(sourceLineId);
+  if(slices)return slices;
+ }
  const movement=await tx.stockMovement.findUnique({where:{businessId_type_sourceLineId:{businessId,type,sourceLineId}}});
  return movement?.costLayers as CostSlice[]|null|undefined;
+}
+
+// Completed sale movements are immutable. A later supplier discount can
+// reprice their slices; a customer return must restore the latest amounts.
+export async function correctedSales(tx:Tx,businessId:string,ids:string[]){
+ if(!ids.length)return new Map<string,CostSlice[]>();
+ const rows=await tx.$queryRaw<{id:string;slices:CostSlice[]}[]>`
+   SELECT DISTINCT ON (s.key) s.key AS id,s.value AS slices
+   FROM purchase_amendments a
+   CROSS JOIN LATERAL jsonb_each(a.corrected->'sales') s
+   WHERE a.business_id=${businessId}::uuid AND s.key=ANY(${ids}::text[])
+   ORDER BY s.key,(a.corrected->>'entry')::int DESC`;
+ return new Map(rows.map(r=>[r.id,r.slices]));
 }

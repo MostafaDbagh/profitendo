@@ -11,6 +11,11 @@ jest.mock('@/lib/utils',()=>jest.requireActual('../../lib/utils'),{virtual:true}
 jest.mock('@/components/CopyableCode',()=>({__esModule:true,default:({children})=><span>{children}</span>}),{virtual:true});
 jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
 jest.mock('../ui/dialog',()=>({Dialog:({children})=><div role="dialog">{children}</div>,DialogContent:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
+// The public landing route forces Arabic. Use the app route for both languages.
+const previousPath = window.location.href;
+beforeAll(()=>window.history.replaceState(null,'','/business-v2'));
+afterAll(()=>window.history.replaceState(null,'',previousPath));
+
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root,api,done;
 const product={id:'product',productId:'product',name:'Milk',sku:'MILK',unit:'PIECE',baseQuantity:'1',quantity:'1',unitCost:'3',purchasePrice:'3'};
@@ -156,7 +161,7 @@ test('failed draft save preserves entered quantity for retry',async()=>{
  api.mockRejectedValueOnce(Error('NETWORK_ERROR')).mockResolvedValue(doc);await render();const quantity=host.querySelector('#line-quantity-0');
  act(()=>{fill(quantity,'7');});const form=button('Review receipt').closest('form');
  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
- expect(host.querySelector('[role="alert"]').textContent).toContain(feedbackCopy.ar.NETWORK_ERROR);expect(quantity.value).toBe('7');expect(done).not.toHaveBeenCalled();
+ expect(host.querySelector('[role="alert"]').textContent).toContain(feedbackCopy.en.NETWORK_ERROR);expect(quantity.value).toBe('7');expect(done).not.toHaveBeenCalled();
  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.mock.calls[1][1].body.lines[0].quantity).toBe('7');expect(done).toHaveBeenCalledTimes(1);
 });

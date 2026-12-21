@@ -1,6 +1,9 @@
 export const operationsCopy={
  en:{
  clearPurchaseDates:'Clear dates',
+ DISCOUNT_STOCK_REVIEW:'Stock has moved or been revalued. The discount could not be allocated safely. No changes were saved.',
+ DISCOUNT_RETURN_EXISTS:'This invoice has a supplier return. Review it before applying a discount.',
+ 'purchase.discounted':'Purchase discount recorded',
  amendInvoice:'Edit invoice',amendHistory:'Change history',noAmendments:'No changes to this invoice yet.',
  amendBefore:'Before',amendAfter:'After',amendReason:'Reason for change',reviewAmendment:'Review changes',saveAmendment:'Confirm changes',
  amendImpact:'Only the supplier document details will change. Stock, payments, costs and the accounting posting date stay the same.',
@@ -34,6 +37,9 @@ export const operationsCopy={
  },
  ar:{
  clearPurchaseDates:'مسح التواريخ',
+ DISCOUNT_STOCK_REVIEW:'تغيّرت حركة المخزون أو قيمته وتعذّر توزيع الخصم بدقة. لم يُحفظ أي تغيير.',
+ DISCOUNT_RETURN_EXISTS:'يوجد مرتجع مرتبط بهذه الفاتورة. راجع المرتجع قبل تسجيل الخصم.',
+ 'purchase.discounted':'تسجيل خصم مشتريات',
  amendInvoice:'تعديل الفاتورة',amendHistory:'سجل التعديلات',noAmendments:'لم تُعدّل هذه الفاتورة بعد.',
  amendBefore:'قبل التعديل',amendAfter:'بعد التعديل',amendReason:'سبب التعديل',reviewAmendment:'مراجعة التعديلات',saveAmendment:'تأكيد التعديلات',
  amendImpact:'يتغير فقط ما يخص مستند المورد. تبقى الكميات والتكاليف والمدفوعات وتاريخ الترحيل المحاسبي كما هي.',

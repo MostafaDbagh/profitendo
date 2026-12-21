@@ -48,7 +48,7 @@ export class WorkflowService{
   const returned=await tx.adjustmentLine.groupBy({by:['sourceLineId'],where:{businessId:bid,document:{businessId:bid,sourceId:id,kind,status:'COMPLETED'}},_sum:{quantity:true}});
   const used=new Map(returned.map(line=>[line.sourceLineId,scaled(line._sum.quantity!.toFixed(4))]));
   const lines=sourceLines.map(l=>({...l,remaining:fixed(scaled(l.quantity)-(used.get(l.id)??0n))}));
-  const remainingToken=hash([bid,id,lines.map(l=>[l.id,l.remaining]).sort()]);
+  const remainingToken=hash([bid,id,lines.map(l=>[l.id,l.remaining,l.total]).sort()]);
   return {lines,remainingToken};
  }
  private async used(tx:Tx,bid:string,lineId:string){const rows=await tx.adjustmentLine.findMany({where:{businessId:bid,sourceLineId:lineId,document:{status:'COMPLETED',kind:{in:['CUSTOMER_RETURN','SUPPLIER_RETURN']}}}});return {quantity:rows.reduce((s,l)=>s+scaled(l.quantity.toFixed(4)),0n),tax:rows.reduce((s,l)=>s+scaled(l.tax.toFixed(4)),0n),amount:rows.reduce((s,l)=>s+scaled(l.amount.toFixed(4)),0n)};}
