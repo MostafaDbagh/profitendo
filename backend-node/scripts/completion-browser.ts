@@ -116,7 +116,6 @@ try{
  await open(page,'returns');
  await page.locator('#adjust-kind').click();
  await page.getByRole('option',{name:'Purchase return',exact:true}).click();
- await button(page,'Record return').click();
  await page.getByRole('group',{name:receipt.reference,exact:true}).getByRole('button',{name:'Partial return'}).click();
  await page.locator('#adjust-quantity-0').fill('1');
  await page.locator('#adjust-reason').fill('One unopened bottle sent back to supplier');

@@ -19,14 +19,14 @@ import {Feedback,Table,Pager,buttonClass,primaryClass,panelClass} from '../busin
 import ProductSearch from '../operations-v2/ProductSearch';
 import PurchaseInvoices from './PurchaseInvoices';
 import {LocationChoice,decimalPattern} from './Shared';
-function Editor({context,api,c,lang,kind,done,close,initialSupplier}){
+function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=false,readOnly=false}){
  const root=`/businesses/${context.business.id}`,[chosen,setLocation]=useState(null),[source,setSource]=useState(null),[rows,setRows]=useState([]),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),key=useRef(crypto.randomUUID()),last=useRef('');const returns=kind==='SUPPLIER_RETURN';
  const ar=lang==='ar';
  const location=returns?context.activeLocation:chosen;
  const full=!!source?.full;
  const [invoicePage,setInvoicePage]=useState(1);
  const draftKey=`adjustment:${kind}:${initialSupplier?.id||'all'}`+(returns?':'+location?.id:'');
- const draft=useLocalDraft(draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
+ const draft=useLocalDraft(readOnly?null:draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
  async function selectSource(row,whole){
   if(busy)return;
   setBusy(true);
@@ -72,9 +72,9 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier}){
    done(result);
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
- return <PageLayout as="div"><PageHeader title={kind==='DAMAGE'?c(kind):<>{c(returns?'newReturn':'newRecord')} · {c(kind)}</>} accessory={<button className={buttonClass} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 shrink-0 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button>}/><LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/><div className={`${panelClass} space-y-4`}>
+ return <PageLayout as="div">{!embedded&&<PageHeader title={kind==='DAMAGE'?c(kind):<>{c(returns?'newReturn':'newRecord')} · {c(kind)}</>} accessory={<button className={buttonClass} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 shrink-0 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button>}/>}<LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/><div className={`${panelClass} space-y-4`}>
  {returns ? !source ?
-   <PurchaseInvoices {...{context,location,api,root,c,lang,initialSupplier,busy,selectSource}} page={invoicePage} setPage={setInvoicePage}/> :
+   <PurchaseInvoices {...{context,location,api,root,c,lang,initialSupplier,busy,selectSource,readOnly}} page={invoicePage} setPage={setInvoicePage}/> :
    <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <strong>{c('SUPPLIER_RETURN')} · <bdi>{source.reference}</bdi></strong>
@@ -124,17 +124,18 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
  const isCustomerReturn=kind==='CUSTOMER_RETURN';
  const showSale=isCustomerReturn&&context.permissions['sales.view'];
  if(edit&&kind==='CUSTOMER_RETURN')return <CustomerReturn {...shared} close={close}/>;
- if(edit&&kind==='SUPPLIER_RETURN'&&(!context.activeLocation||context.activeLocation.archivedAt)){
-  const options=context.locationOptions;
-  return <PageLayout title={c(kind)} accessory={<button className={buttonClass} onClick={close}>{c('back')}</button>}>
-   {options?.loading?<LoadingState>{c('loading')}</LoadingState>:options?.error?<Feedback error={options.error} c={c} retry={options.reload}/>:
-    <p>{lang==='ar'?'اختر متجراً نشطاً من أعلى الصفحة.':'Choose an active location at the top of the page.'}</p>}
-  </PageLayout>;
- }
- if(edit)return <Editor key={kind==='SUPPLIER_RETURN'?context.activeLocation.id:kind} {...shared} {...{kind,close}} done={d=>{setDoc(d);setEdit(false);}}/>;
+ const showPurchases=kind==='SUPPLIER_RETURN'&&context.permissions['purchasing.view'];
+ const optionsState=context.locationOptions;
+ const editor=showPurchases&&(!context.activeLocation||context.activeLocation.archivedAt)?
+  (optionsState?.loading?<LoadingState>{c('loading')}</LoadingState>:optionsState?.error?<Feedback error={optionsState.error} c={c} retry={optionsState.reload}/>:
+   <p>{lang==='ar'?'اختر متجراً نشطاً من أعلى الصفحة.':'Choose an active location at the top of the page.'}</p>):
+  <Editor key={showPurchases?context.activeLocation.id:kind} {...shared} {...{kind,close}}
+    embedded={!edit} readOnly={showPurchases&&!context.permissions['returns.create']}
+    done={d=>{setDoc(d);setEdit(false);}}/>;
+ if(edit)return editor;
  if(doc)return <Detail {...{doc,api,lang,close}} c={doc.kind==='CUSTOMER_RETURN'?returnCopy(c,lang):c} done={setDoc}>{showSale&&doc.sourceId&&<OriginalSaleReceipt key={doc.revision} {...{api,c,lang}} root={`/businesses/${context.business.id}`} saleId={doc.sourceId}/>}</Detail>;
  const actions=[{id:'create',label:c(mode==='counts'?'newCount':mode==='damage'?'newDamage':'newReturn'),
-   variant:'primary',visible:!showSale&&!!context.permissions[`${mode}.create`],onClick:()=>setEdit(true)}];
+   variant:'primary',visible:!showSale&&!showPurchases&&!!context.permissions[`${mode}.create`],onClick:()=>setEdit(true)}];
  const kindFilter=available.length>1&&<div className="max-w-sm">
    <label htmlFor="adjust-kind" className="mb-1.5 block text-sm font-medium text-slate-700">{c('recordType')}</label>
    <StyledSelect dir={lang==='ar'?'rtl':'ltr'} value={kind} onValueChange={value=>{setOpenFailure(null);setKind(value);setPage(1);}}>
@@ -150,8 +151,9 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
    </StyledSelect>
   </div>;
  return <PageLayout as="div" title={c(mode)} actions={actions}><Feedback c={c} error={openFailure?.message || loadError} retry={openFailure ? () => open(openFailure.id) : reload}/>{!invalidRange&&!data&&!loadError&&<LoadingState>{c('loading')}</LoadingState>}{kindFilter}
-  {showSale&&<><CustomerReturn {...shared} embedded defaultSale={lastSale} onChooseSale={setLastSale} readOnly={!context.permissions['returns.create']} onReview={setDoc}/>
-   <h3 className="font-semibold">{lang==='ar'?'سجل المرتجعات':'Return history'}</h3></>}
+  {showPurchases&&editor}
+  {showSale&&<CustomerReturn {...shared} embedded defaultSale={lastSale} onChooseSale={setLastSale} readOnly={!context.permissions['returns.create']} onReview={setDoc}/>}
+  {(showSale||showPurchases)&&<h3 className="font-semibold">{lang==='ar'?'سجل المرتجعات':'Return history'}</h3>}
   <Table showRows={!!data} searchable={false} filters={false} primaryFilters={<DateRangeFields id="adjustments" {...dates} c={c} onChange={changeDate}/>} c={c} headers={['reference',...(isCustomerReturn?['saleInvoiceReference']:[]),'documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
    {data?.items.map(r=><tr key={r.id}>
     <td className="p-4"><bdi>{r.reference}</bdi></td>

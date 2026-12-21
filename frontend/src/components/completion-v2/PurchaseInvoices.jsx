@@ -5,7 +5,7 @@ import { mutedButtonClass } from '../page-layout/tokens';
 import { LoadingState } from '../page-layout/PageResults';
 import { formatPurchaseAmount } from '../operations-v2/Totals';
 
-export default function PurchaseInvoices({ context, location, api, root, c, lang, initialSupplier, busy, selectSource, page, setPage }) {
+export default function PurchaseInvoices({ context, location, api, root, c, lang, initialSupplier, busy, selectSource, readOnly, page, setPage }) {
   const query = new URLSearchParams({kind:'RECEIPT', status:'COMPLETED', locationId:location.id, page});
   if (initialSupplier) query.set('supplierId', initialSupplier.id);
   if (context.permissions['catalogue.cost']) query.set('includeValues','true');
@@ -32,14 +32,14 @@ export default function PurchaseInvoices({ context, location, api, root, c, lang
               {row.supplierReference && <bdi className="break-all">{row.supplierReference}</bdi>}
             </div>
           </div>
-          <div role="group" aria-label={row.reference} className="flex flex-wrap gap-2">
+          {!readOnly && <div role="group" aria-label={row.reference} className="flex flex-wrap gap-2">
             <button type="button" className={primaryClass} disabled={busy} onClick={()=>selectSource(row,true)}>
               {ar?'إرجاع الفاتورة كاملة':'Return entire invoice'}
             </button>
             <button type="button" className={mutedButtonClass} disabled={busy} onClick={()=>selectSource(row,false)}>
               {ar?'إرجاع جزئي':'Partial return'}
             </button>
-          </div>
+          </div>}
         </li>)}
       </ul>
       {data.total>data.pageSize && <Pager {...{data,setPage,c}}/>}

@@ -45,12 +45,14 @@ it('selects all remaining supplier quantities from the active shop', async () =>
       await openSection(page,ar?'المرتجعات':'Returns');
       await page.locator('#adjust-kind').click();
       await page.getByRole('option',{name:ar?'مرتجع مشتريات':'Purchase return',exact:true}).click();
-      await button(page,ar?'تسجيل مرتجع':'Record return').click();
+      await page.getByRole('heading',{name:ar?'سجل المرتجعات':'Return history',exact:true}).waitFor();
+      expect(await button(page,ar?'تسجيل مرتجع':'Record return').count()).toBe(0);
       const full=button(page,ar?'إرجاع الفاتورة كاملة':'Return entire invoice');
       const partial=button(page,ar?'إرجاع جزئي':'Partial return');
       const change=button(page,ar?'اختيار فاتورة أخرى':'Choose another invoice');
       await page.getByText('REF-001',{exact:true}).waitFor();
       expect(await page.getByText('OTHER-SHOP').count()).toBe(0);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
       expect(await page.getByText(/اختر المتجر|Choose location/).count()).toBe(0);
       if(process.env.RETURN_SCREENSHOTS)await page.screenshot({path:process.env.RETURN_SCREENSHOTS+'-list-'+lang+'.png',animations:'disabled'});
       if (!ar) {
