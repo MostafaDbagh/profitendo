@@ -1,3 +1,4 @@
+import { PurchaseAmendments, amendmentSchema } from './amendments.js';
 import {reviewFifo,activateFifo,fifoActivation} from './fifo-review.js';
 import { Router, json, type Request } from 'express';
 import { z } from 'zod';
@@ -39,6 +40,15 @@ export function operationsRouter(auth:AuthService){
   const q=z.object({page,kind:z.enum(['ALL','ORDER','RECEIPT']).default('RECEIPT'),locationId:z.uuid().optional(),supplierId:z.uuid().optional(),status:z.enum(['DRAFT','PENDING','OPEN','PARTIAL','RECEIVED','COMPLETED','CANCELLED']).optional(),includeValues:z.literal('true').optional()}).strict().safeParse(req.query);
   if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');
   res.json(await purchasing.list(ctx(res),bid(req),q.data));
+ });
+ const amendments = new PurchaseAmendments(auth);
+ router.get('/purchases/:id/amendments', async (req,res) => {
+   const query = page.safeParse(req.query.page);
+   if (!query.success) throw new ApiError(422,'VALIDATION_ERROR','Invalid page');
+   res.json(await amendments.history(ctx(res),bid(req),id(req),query.data));
+ });
+ router.post('/purchases/:id/amendments', validateBody(amendmentSchema), async (req,res) => {
+   res.status(201).json(await amendments.amend(ctx(res),bid(req),id(req),req.body));
  });
  router.get('/purchases/:id',async(req,res)=>{res.json(await purchasing.read(ctx(res),bid(req),id(req)));});
  router.post('/purchases',validateBody(documentSchema),async(req,res)=>{res.status(201).json(await purchasing.create(ctx(res),bid(req),req.body));});

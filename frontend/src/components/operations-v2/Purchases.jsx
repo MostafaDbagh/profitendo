@@ -35,7 +35,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
     setScreen({type: 'detail', id: doc.id, notice: 'documentSaved'});
   }
   if (screen?.type === 'detail') {
-    return <DocumentDetail {...{context, api, c, lang, close}} id={screen.id} notice={screen.notice}
+    return <DocumentDetail {...{context, api, c, lang, close}} id={screen.id} notice={screen.notice} initialAmendment={screen.amendment}
       edit={doc => setScreen({type: 'edit', kind: doc.kind, doc})}
       receive={seed => setScreen({type: 'edit', kind: 'RECEIPT', seed})}/>;
   }
@@ -79,7 +79,12 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
               </td>}
               <td className="px-5 py-3"><TableStatus status={doc.status}>{c(doc.status)}</TableStatus></td>
               <td className="px-5 py-3"><button type="button" className={rowButtonClass}
-                onClick={() => setScreen({type: 'detail', id: doc.id})}>{c('openInvoice')}</button></td>
+                onClick={() => setScreen({type: 'detail', id: doc.id})}>{c('openInvoice')}</button>
+                {context.role==='OWNER' && doc.kind==='RECEIPT' && doc.status==='COMPLETED' && <>
+                  <button type="button" className={rowButtonClass} onClick={()=>setScreen({type:'detail', id:doc.id, amendment:'edit'})}>{c('amendInvoice')}</button>
+                  <button type="button" className={rowButtonClass} onClick={()=>setScreen({type:'detail', id:doc.id, amendment:'history'})}>{c('amendHistory')}</button>
+                </>}
+              </td>
             </tr>)}
           </Table>
           <Pager {...{data, setPage, c}} summary={showValues && data.purchaseTotals ? <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

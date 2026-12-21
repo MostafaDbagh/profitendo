@@ -192,3 +192,24 @@ back returned tax. This setting is for business sales, not platform subscription
 
 Deploy the new Prisma migration before running the updated API. Integration
 coverage is in `sales.test.ts`, `completion.test.ts`, and `tax.test.ts`.
+
+### Completed purchase corrections
+
+1. Owners can correct the supplier document date, supplier reference and notes.
+   Review the differences before confirming and enter a reason. Keep the original
+   completion time, movement snapshots, settlement, journal day and lines unchanged.
+   Reject closed original, posting and target periods. Each accepted revision
+   adds an owner-only before/after record in the same transaction. The authorized
+   business data reset also clears this history.
+2. Financial and stock corrections need a separate posting workflow. Before enabling
+   them, reconcile affected payments, returns, transfers, order progress, FIFO or
+   pooled costs and sales against the proposed correction. Never reopen a completed
+   receipt as a draft or replay its original stock posting.
+
+Run the amendment contract with `npm test`. For the browser regression, build
+the frontend locally with `REACT_APP_AUTH_API_URL=http://localhost:3000 npm run build`.
+From backend-node run `npm run test:browser:amendments` with Chrome installed,
+port 3000 available and TEST_DATABASE_URL pointing at a migrated, disposable
+local database ending in _test. The test creates authenticated owner and manager
+sessions and blocks external requests. Restore the normal frontend build before
+publishing any artifacts.

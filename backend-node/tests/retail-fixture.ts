@@ -277,6 +277,8 @@ export {
   day,
   userId,
   owner,
+  auth,
+  password,
   businessId,
   shop,
   warehouse,

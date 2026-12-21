@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { it, expect } from 'vitest';
 import {
   setupRetail,
+  password,
   product,
   day,
   shop,
@@ -258,4 +259,97 @@ it('tiny sales accumulate fractional cost before sellout and agree with one comb
   expect(Number(inventory.stockValuation.total)).toBe(0.36);
   await sell(productId, '90');
   await reconcile();
+});
+
+async function correctionFixture(completed = true) {
+  const productId = await product('10');
+  const draft = await ok(path, {
+    ...body([{ productId, quantity: '5', unitCost: '10' }], '5'),
+    paymentTerms: 'CASH', documentDate: day(-1), supplierReference: 'OLD', notes: 'Original',
+  });
+  const url = path + '/' + draft.id;
+  const doc = completed ? await ok(url + '/status', post) : draft;
+  const input = { revision: doc.revision, documentDate: day(-2), supplierReference: 'NEW',
+    notes: 'Corrected', reason: 'Supplier sent original', confirm: true };
+  return { url, endpoint: url + '/amendments', doc, input, productId };
+}
+
+it('corrects only receipt metadata after a sale, retaining immutable revisions and the original postings', async () => {
+  const { url, endpoint, doc, input, productId } = await correctionFixture();
+  await sell(productId, '2');
+  const financialState = () => Promise.all([
+    db.journalEntry.findMany({ where: { businessId }, orderBy: { number: 'asc' } }),
+    db.stockMovement.findMany({ where: { businessId }, orderBy: { id: 'asc' } }),
+    db.stockBalance.findMany({ where: { businessId } }),
+    db.moneyEntry.findMany({ where: { businessId }, orderBy: { id: 'asc' } }),
+  ]);
+  const original = await financialState();
+  const { revision } = await ok(endpoint, input);
+  expect(await ok(url)).toMatchObject({
+    revision, status: 'COMPLETED', documentDate: input.documentDate, notes: input.notes,
+    supplierReference: 'NEW', completedAt: doc.completedAt, reference: doc.reference,
+    lines: doc.lines, invoiceTotal: doc.invoiceTotal, paymentTerms: 'CASH',
+  });
+  await ok(endpoint, { ...input, revision, notes: '', supplierReference: '', reason: 'Remove duplicate reference' });
+  const { items } = await ok(endpoint);
+  expect(items).toHaveLength(2);
+  expect(items[1]).toMatchObject({ revision, reason: input.reason, actorName: doc.completedName,
+    previous: { documentDate: day(-1), notes: 'Original', supplierReference: 'OLD' } });
+  expect(items[0].previous).toEqual(items[1].corrected);
+  expect(items[0].corrected.notes).toBe('');
+  expect(await financialState()).toEqual(original);
+  await expect(db.purchaseAmendment.deleteMany({ where: { businessId } })).rejects.toThrow();
+  expect(await db.authAudit.count({ where: { businessId, action: 'purchase.amended' } })).toBe(2);
+  await reconcile();
+});
+
+it('denies amendments and private history to managers and other tenants even with all-location permissions', async () => {
+  const { endpoint, input } = await correctionFixture();
+  const { session } = await staff('OPERATIONS_MANAGER', { 'locations.all': true, 'receiving.confirm': true });
+  expect((await api(endpoint, input, 'post', session)).status).toBe(403);
+  expect((await api(endpoint, undefined, 'get', session)).status).toBe(403);
+  expect((await api(endpoint, input, 'post', undefined, randomUUID())).status).toBe(403);
+  expect((await api(endpoint, undefined, 'get', undefined, randomUUID())).status).toBe(403);
+  expect((await ok(endpoint)).items).toEqual([]);
+});
+
+it('requires confirmation, a reason and a real metadata change, and rejects financial fields and future dates', async () => {
+  const { endpoint, input, doc } = await correctionFixture();
+  for (const change of [{ reason: '  ' }, { confirm: false }, { paymentTerms: 'CREDIT' }, { lines: [] },
+    { discount: '0' }, { documentDate: day(2) }, { documentDate: '2026-02-30' },
+    { documentDate: doc.documentDate, supplierReference: 'OLD', notes: 'Original' }]) {
+    expect((await api(endpoint, { ...input, ...change })).status).toBe(422);
+  }
+  expect((await ok(endpoint)).items).toEqual([]);
+  const results = await Promise.all([api(endpoint, input), api(endpoint, { ...input, notes: 'Concurrent' })]);
+  expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+  expect((await ok(endpoint)).items).toHaveLength(1);
+});
+
+it('blocks closed target and original periods and does not modify drafts', async () => {
+  const draft = await correctionFixture(false);
+  expect((await api(draft.endpoint, draft.input)).status).toBe(409);
+  const { endpoint, input } = await correctionFixture();
+  for (const offset of [-2, -1]) {
+    await db.business.update({ where: { id: businessId }, data: { booksClosedThrough: day(offset) } });
+    const result = await api(endpoint, { ...input, documentDate: offset === -2 ? day(-2) : day() });
+    expect(result.body.error.code).toBe('PERIOD_CLOSED');
+  }
+  expect((await ok(endpoint)).items).toHaveLength(0);
+});
+
+it('respects the owner PIN on history and writes, and keeps history readable on expiry', async () => {
+  const { endpoint, input } = await correctionFixture();
+  await ok('/owner-pin', { password, pin: '654321' }, 'put');
+  try {
+    expect((await api(endpoint)).body.error.code).toBe('OWNER_PIN_REQUIRED');
+    expect((await api(endpoint, input)).body.error.code).toBe('OWNER_PIN_REQUIRED');
+  } finally {
+    await ok('/owner-pin', { password, pin: null }, 'put');
+  }
+  await db.businessSubscription.update({ where: { businessId }, data: {
+    trialStartedAt: new Date(day(-4)), trialEndsAt: new Date(day(-1)),
+  } });
+  expect((await api(endpoint, input)).status).toBe(402);
+  expect((await ok(endpoint)).items).toHaveLength(0);
 });

@@ -1,3 +1,4 @@
+import ReceiptAmendment from './ReceiptAmendment';
 import {PageHeader} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import { formatQuantity } from '@/lib/quantity';
@@ -11,8 +12,9 @@ import { purchaseDocumentCsv } from './purchaseDocumentCsv';
 import { useRef, useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Table, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
-export default function DocumentDetail({id,context,api,c,lang,close,edit,receive,notice}){
+export default function DocumentDetail({id,context,api,c,lang,close,edit,receive,notice,initialAmendment}){
  const path=`/businesses/${context.business.id}/operations/purchases/${id}`,{data:doc,error,reload}=useResource(api,path);
+ const [initialMode,setInitialMode]=useState(initialAmendment);
  const [action,setAction]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState(''),[message,setMessage]=useState(notice||''),trigger=useRef(null),changing=useRef(false);
  async function change(next=action){if(changing.current)return;changing.current=true;setBusy(true);setFailure('');try{await api(`${path}/status`,{method:'POST',body:{revision:doc.revision,action:next,confirm:true}});setAction('');setMessage(next==='submit'&&doc.kind==='RECEIPT'?'receiptSent':'documentChanged');reload();}catch(e){setFailure(e.message);}finally{changing.current=false;setBusy(false);}}
  function ask(e,value){trigger.current=e.currentTarget;setFailure('');setAction(value);}
@@ -36,7 +38,11 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  {doc&&<><PageHeader title={<>{c(doc.kind)} · {c(doc.status)}</>} actions={[
    {id:'export', icon:Download, label:c('exportDocumentCsv'), disabled:busy,
      onClick:()=>downloadCsv(purchaseDocumentCsv(doc, fields, context.permissions['catalogue.cost'], c))},
- ]} accessory={<>{manage&&doc.status==='DRAFT'&&<><button className={buttonClass} disabled={busy} onClick={()=>edit(doc)}>{c('editDocument')}</button><button className={primaryClass} disabled={busy} onClick={e=>doc.kind==='ORDER'?ask(e,'submit'):canConfirm?ask(e,'receive'):change('submit')}>{c(busy?'saving':doc.kind==='ORDER'?'releaseOrder':canConfirm?'receiveNow':'sendForApproval')}</button></>}{doc.kind==='RECEIPT'&&doc.status==='PENDING'&&<>{canConfirm&&<button className={primaryClass} disabled={busy} onClick={e=>ask(e,'confirm')}>{c('receiveNow')}</button>}{manage&&<button className={buttonClass} disabled={busy} onClick={e=>ask(e,'reopen')}>{c('reopenDraft')}</button>}</>}{doc.kind==='ORDER'&&['OPEN','PARTIAL'].includes(doc.status)&&context.permissions['receiving.create']&&<button className={primaryClass} onClick={()=>receive(doc)}>{c('receiveRemaining')}</button>}{manage&&active&&context.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete']&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>ask(e,'cancel')}>{c('cancelDocument')}</button>}</>}/>
+ ]} accessory={<>
+ {context.role==='OWNER'&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED'&&
+  <ReceiptAmendment {...{doc,context,api,path,c,lang,reload}} initial={initialMode}
+    saved={()=>{setInitialMode('');setMessage('amendSaved');reload();}}/>}
+ {manage&&doc.status==='DRAFT'&&<><button className={buttonClass} disabled={busy} onClick={()=>edit(doc)}>{c('editDocument')}</button><button className={primaryClass} disabled={busy} onClick={e=>doc.kind==='ORDER'?ask(e,'submit'):canConfirm?ask(e,'receive'):change('submit')}>{c(busy?'saving':doc.kind==='ORDER'?'releaseOrder':canConfirm?'receiveNow':'sendForApproval')}</button></>}{doc.kind==='RECEIPT'&&doc.status==='PENDING'&&<>{canConfirm&&<button className={primaryClass} disabled={busy} onClick={e=>ask(e,'confirm')}>{c('receiveNow')}</button>}{manage&&<button className={buttonClass} disabled={busy} onClick={e=>ask(e,'reopen')}>{c('reopenDraft')}</button>}</>}{doc.kind==='ORDER'&&['OPEN','PARTIAL'].includes(doc.status)&&context.permissions['receiving.create']&&<button className={primaryClass} onClick={()=>receive(doc)}>{c('receiveRemaining')}</button>}{manage&&active&&context.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete']&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>ask(e,'cancel')}>{c('cancelDocument')}</button>}</>}/>
  {doc.kind==='RECEIPT'&&doc.status!=='CANCELLED'&&<p role="status" className="text-sm text-slate-600">{c(doc.status==='DRAFT'?'receiptReviewHint':doc.status==='PENDING'?'receiptPendingHint':'receiptCompletedHint')}</p>}
  <dl className={`${panelClass} grid gap-4 sm:grid-cols-2`}>{fields.map(([key,value])=><div key={key} className="min-w-0">
    <dt className="text-xs text-slate-500">{c(key)}</dt>

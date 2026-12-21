@@ -8,6 +8,7 @@ import {LanguageProvider} from '../../context/LanguageContext';
 jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
 jest.mock('@/components/CopyableCode',()=>({__esModule:true,default:({children})=><span>{children}</span>}),{virtual:true});
 jest.mock('../completion-v2/Shared',()=>({downloadCsv:jest.fn()}));
+jest.mock('../ui/tooltip',()=>({}));
 jest.mock('../ui/dialog',()=>({Dialog:({children})=><div role="dialog">{children}</div>,DialogContent:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
 jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
 global.IS_REACT_ACT_ENVIRONMENT=true;
@@ -20,9 +21,9 @@ beforeEach(()=>{
  api=jest.fn(async(path,options={})=>{if(options.method){doc={...doc,revision:1,status:options.body.action==='submit'?'PENDING':'COMPLETED'};}return doc;});
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();});
-async function render(overrides={},lang='en',dateFormat='dmy'){
+async function render(overrides={},lang='en',dateFormat='dmy',role='OPERATIONS_MANAGER'){
  localStorage.setItem('profitlens_lang',lang);
- await act(async()=>root.render(<LanguageProvider><DocumentDetail id="receipt" api={api} context={{business:{id:'business',timezone:'UTC',dateFormat},permissions:{...permissions,...overrides}}} c={key=>operationsCopy[lang][key]||key} lang={lang} close={()=>{}} edit={()=>{}} receive={()=>{}}/></LanguageProvider>));
+ await act(async()=>root.render(<LanguageProvider><DocumentDetail id="receipt" api={api} context={{role,business:{id:'business',timezone:'UTC',dateFormat},permissions:{...permissions,...overrides}}} c={key=>operationsCopy[lang][key]||key} lang={lang} close={()=>{}} edit={()=>{}} receive={()=>{}}/></LanguageProvider>));
 }
 const button=(label,within=host)=>[...within.querySelectorAll('button')].find(el=>el.textContent===label);
 const writes=()=>api.mock.calls.filter(([,options])=>options?.method);
@@ -187,4 +188,45 @@ test('discounted CSV reconciles zero-share lines to the currency-rounded payable
  expect(csv).toContain('"Net total","0.02"');
  expect(csv).toContain('"0.0050","0.01","0.01","0.0000","0.00"');
  expect(csv.match(/"0.0050","0.01","0.00","0.0050","0.01"/g)).toHaveLength(2);
+});
+
+test.each(['ar','en'])('owner reviews metadata and reason before submitting a completed receipt correction (%s)', async lang=>{
+ const c=operationsCopy[lang];
+ doc={...doc,status:'COMPLETED',supplierReference:'ABC',revision:3};
+ await render({},lang);
+ expect(button(c.amendInvoice)).toBeUndefined();
+ expect(button(c.amendHistory)).toBeUndefined();
+ await render({},lang,'dmy','OWNER');
+ act(()=>button(c.amendInvoice).click());
+ const fill=(el,value)=>act(()=>{
+   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ const submit=()=>host.querySelector('button[type="submit"]');
+ fill(host.querySelector('input[type="date"]'),'2026-11-20');
+ expect(submit().disabled).toBe(true);
+ fill(host.querySelectorAll('textarea')[1],'  Invoice copy  ');
+ act(()=>submit().click());
+ expect(writes()).toHaveLength(0);
+ const modal=host.querySelector('[role=dialog]');
+ expect(modal.textContent).toContain('23/11/2026');
+ expect(modal.textContent).toContain('20/11/2026');
+ expect(modal.textContent).toContain(c.amendImpact);
+ expect(modal.querySelectorAll('dt')).toHaveLength(1);
+ await act(async()=>button(c.saveAmendment).click());
+ expect(writes()).toEqual([['/businesses/business/operations/purchases/receipt/amendments',
+   {method:'POST',body:{revision:3,documentDate:'2026-11-20',notes:'',supplierReference:'ABC',reason:'Invoice copy',confirm:true}}]]);
+ expect(host.textContent).toContain(c.amendSaved);
+});
+
+test('owner history shows author, reason and previous and new reference',async()=>{
+ doc={...doc,status:'COMPLETED'};
+ api.mockImplementation(async path=>path.includes('/amendments')?{items:[{
+   revision:3,createdAt:'2026-11-24T00:00:00Z',actorName:'Owner account',reason:'Duplicate number',
+   previous:{supplierReference:'A-123'},corrected:{supplierReference:'A-456'},
+ }]}:doc);
+ await render({},'en','dmy','OWNER');
+ await act(async()=>button(operationsCopy.en.amendHistory).click());
+ for(const part of ['Owner account','Duplicate number','A-123','A-456'])expect(host.querySelector('[role=dialog]').textContent).toContain(part);
+ expect(writes()).toHaveLength(0);
 });

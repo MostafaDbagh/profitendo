@@ -567,7 +567,23 @@ model PurchaseReferenceCounter {
   @@id([businessId, kind])
   @@map("purchase_reference_counters")
 }
+model PurchaseAmendment {
+  businessId String @map("business_id") @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  revision Int
+  actorId String @map("actor_id") @db.Uuid
+  actorName String @map("actor_name")
+  reason String
+  previous Json
+  corrected Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  document PurchaseDocument @relation(fields:[businessId,documentId],references:[businessId,id],onDelete:Cascade,onUpdate:Restrict)
+  @@id([businessId,documentId,revision])
+  @@map("purchase_amendments")
+}
+
 model PurchaseDocument {
+  amendments PurchaseAmendment[]
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid
   locationId String? @map("location_id") @db.Uuid

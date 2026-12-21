@@ -1,5 +1,10 @@
 export const operationsCopy={
  en:{
+ amendInvoice:'Edit invoice',amendHistory:'Change history',noAmendments:'No changes to this invoice yet.',
+ amendBefore:'Before',amendAfter:'After',amendReason:'Reason for change',reviewAmendment:'Review changes',saveAmendment:'Confirm changes',
+ amendImpact:'Only the supplier document details will change. Stock, payments, costs and the accounting posting date stay the same.',
+ newerAmendments:'Newer changes',olderAmendments:'Older changes',amendSaved:'Invoice updated. Changes recorded in the history.',
+ FUTURE_DOCUMENT_DATE:'Choose today or an earlier date.',NO_AMENDMENT:'Change at least one field.', 'purchase.amended':'Purchase invoice corrected',
  receiptDiscount:'Invoice discount',beforeDiscount:'Before discount',afterDiscount:'Net total',netUnitCost:'Net unit cost',
  RECEIPT_DISCOUNT_INVALID:'Enter a valid discount in the invoice currency, up to the invoice total.',
  purchasePaymentStatus:'Payment terms',paymentTerms:'Payment terms',purchaseCash:'Cash',purchaseCredit:'On credit',
@@ -27,6 +32,11 @@ export const operationsCopy={
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
  ar:{
+ amendInvoice:'تعديل الفاتورة',amendHistory:'سجل التعديلات',noAmendments:'لم تُعدّل هذه الفاتورة بعد.',
+ amendBefore:'قبل التعديل',amendAfter:'بعد التعديل',amendReason:'سبب التعديل',reviewAmendment:'مراجعة التعديلات',saveAmendment:'تأكيد التعديلات',
+ amendImpact:'يتغير فقط ما يخص مستند المورد. تبقى الكميات والتكاليف والمدفوعات وتاريخ الترحيل المحاسبي كما هي.',
+ newerAmendments:'تعديلات أحدث',olderAmendments:'تعديلات أقدم',amendSaved:'حُفظت الفاتورة وأُضيف التعديل إلى السجل.',
+ FUTURE_DOCUMENT_DATE:'اختر تاريخ اليوم أو تاريخاً سابقاً.',NO_AMENDMENT:'غيّر حقلاً واحداً على الأقل.', 'purchase.amended':'تعديل فاتورة مشتريات',
  receiptDiscount:'خصم الفاتورة',beforeDiscount:'قبل الخصم',afterDiscount:'الصافي بعد الخصم',netUnitCost:'تكلفة الوحدة بعد الخصم',
  RECEIPT_DISCOUNT_INVALID:'أدخل خصماً بعملة الفاتورة لا يتجاوز إجماليها وبدقة العملة المسموحة.',
  purchasePaymentStatus:'حالة الدفع',paymentTerms:'طريقة الدفع',purchaseCash:'نقدي',purchaseCredit:'آجل',

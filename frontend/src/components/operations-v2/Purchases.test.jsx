@@ -123,3 +123,11 @@ test('closing a direct new-purchase entry navigates to the purchases route', () 
   expect(onSection).toHaveBeenCalledWith('purchases');
   expect(host.querySelector('summary').textContent).toBe(businessCopy.ar.history);
 });
+
+test.each(['ar','en'])('only completed receipts get owner correction actions (%s)', lang=>{
+ const c=businessCopy[lang];
+ renderPurchases({lang,context:{business:{id:'b'},role:'OWNER',permissions:{}}});
+ expect([...host.querySelectorAll('tbody button')].map(el=>el.textContent)).toEqual([
+   c.openInvoice,c.amendInvoice,c.amendHistory,c.openInvoice,
+ ]);
+});
