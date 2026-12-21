@@ -1,23 +1,45 @@
 import { formatBusinessDate } from '../../lib/locale';
-import { useResource } from '../business-v2/useBusinessApi';
+import { useState } from 'react';
+import { Field } from '../auth-v2/Fields';
+import DateRangeFields from '../business-v2/DateRangeFields';
+import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Pager, primaryClass } from '../business-v2/UI';
 import { mutedButtonClass } from '../page-layout/tokens';
 import { LoadingState } from '../page-layout/PageResults';
 import { formatPurchaseAmount } from '../operations-v2/Totals';
 
-export default function PurchaseInvoices({ context, location, api, root, c, lang, initialSupplier, busy, selectSource, readOnly, page, setPage }) {
+export default function PurchaseInvoices({ context, location, api, root, c, lang, initialSupplier, busy, selectSource, readOnly, invoiceFilters, setInvoiceFilters, page, setPage }) {
+  const {from,to,reference} = invoiceFilters;
+  const [search,setSearch] = useState(reference.trim());
+  useLiveSearch(reference,search,setSearch,setPage);
+  const reversed = from && to && from > to;
+  const filtered = !!(from || to || search);
+  function change(field,value) {
+    setInvoiceFilters(current=>({...current,[field]:value}));
+    setPage(1);
+  }
   const query = new URLSearchParams({kind:'RECEIPT', status:'COMPLETED', locationId:location.id, page});
+  if (from) query.set('from',from);
+  if (to) query.set('to',to);
+  if (search) query.set('reference',search);
   if (initialSupplier) query.set('supplierId', initialSupplier.id);
   if (context.permissions['catalogue.cost']) query.set('includeValues','true');
-  const {data, error, reload} = useResource(api, root+'/operations/purchases?'+query);
+  const {data, error, reload} = useResource(api, reversed || search!==reference.trim() ? null : root+'/operations/purchases?'+query);
   const ar = lang === 'ar';
   return <section className="min-w-0 space-y-3">
     <h3 className="font-semibold">{ar?'فواتير الشراء':'Purchase invoices'}</h3>
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      <DateRangeFields id="purchase-invoices" {...{from,to,c}} onChange={change}/>
+      <Field id="purchase-invoices-reference" type="search" dir="ltr" maxLength={64}
+        wrapperClassName="col-span-2 min-w-0 md:col-span-1" label={ar?'مرجع الفاتورة':'Invoice reference'}
+        placeholder="RCV-0001" value={reference} onChange={event=>change('reference',event.target.value)}/>
+    </div>
     <Feedback {...{error,c}} retry={reload}/>
-    {!data && !error && <LoadingState>{c('loading')}</LoadingState>}
+    {!reversed && !data && !error && <LoadingState>{c('loading')}</LoadingState>}
     {data && <>
       {!data.items.length && <p className="text-sm text-slate-600">
-        {ar?'لا توجد فواتير شراء مكتملة لهذا المتجر.':'No completed purchase invoices for this location.'}
+        {filtered ? (ar?'لا توجد فواتير مطابقة للبحث.':'No matching purchase invoices.') :
+         ar?'لا توجد فواتير شراء مكتملة لهذا المتجر.':'No completed purchase invoices for this location.'}
       </p>}
       <ul className="divide-y divide-slate-100">
         {data.items.map(row=><li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">

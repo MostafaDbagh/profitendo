@@ -51,12 +51,17 @@ export class PurchasingService{
    return present(doc,access.permissions['catalogue.cost']);
   });
  }
- async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true';from?:string;to?:string}){
+ async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true';reference?:string;from?:string;to?:string}){
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,businessId,'purchasing.view');
    if(!access.permissions['locations.view'])throw new ApiError(403,'FORBIDDEN','Location access required');
    if(query.locationId)await requireAssignedLocation(tx,access,query.locationId,false);
    const where:Prisma.PurchaseDocumentWhereInput={businessId,...(query.kind==='ALL'?{}:{kind:query.kind}),...(query.locationId?{locationId:query.locationId}:{}),...(query.supplierId?{supplierId:query.supplierId}:{}),...(query.status?{status:query.status}:{}),...(access.permissions['locations.all']?{}:{OR:[{location:{assignments:{some:{businessId,membershipId:access.membership.id}}}},{locationId:null,actorId:access.user.id}]} )};
+   if(query.reference){
+     // Match the displayed reference literally, retaining the location access OR above.
+     const match={contains:query.reference.replace(/[\\%_]/g,'\\$&'),mode:'insensitive' as const};
+     where.AND=[{OR:[{shortReference:match},{shortReference:null,reference:match}]}];
+   }
    // Supplier document dates are calendar dates, independent of posting time.
    if(query.from||query.to)where.documentDate={
      ...(query.from && {gte:new Date(query.from)}),
@@ -92,6 +97,7 @@ export class PurchasingService{
        WHERE business_id=doc.business_id AND document_id=doc.id OFFSET 0
      ) line
      WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
+       ${query.reference?Prisma.sql`AND strpos(lower(coalesce(doc.short_reference,doc.reference)), lower(${query.reference}::text)) > 0`:Prisma.empty}
        ${query.from?Prisma.sql`AND doc.document_date >= ${query.from}::date`:Prisma.empty}
        ${query.to?Prisma.sql`AND doc.document_date <= ${query.to}::date`:Prisma.empty}
        ${query.supplierId?Prisma.sql`AND doc.supplier_id=${query.supplierId}::uuid`:Prisma.empty}

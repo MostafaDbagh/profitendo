@@ -372,6 +372,11 @@ it('filters receipt history and net totals by inclusive supplier dates including
     expect(Number(result.invoiceTotals[0].value)).toBe(total);
     expect(Number(result.purchaseTotals[0].value)).toBe(total);
   };
+  await check('&reference='+b.reference.toLowerCase()+'&from='+day(-2)+'&to='+day(-2), [b.id], 19);
+  await check('&reference='+b.reference.slice(-4), [b.id], 19);
+  await check('&reference='+b.reference+'&from='+day(-1), [], 0);
+  await check('&reference='+c.reference+'&locationId='+shop, [], 0);
+  await check('&reference=%25', [], 0);
   await check('&from='+day(-2), [b.id,c.id], 48);
   await check('&to='+day(-2), [a.id,b.id], 28);
   await check('&from='+day(-2)+'&to='+day(-2), [b.id], 19);

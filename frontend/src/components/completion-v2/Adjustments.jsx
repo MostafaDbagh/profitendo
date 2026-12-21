@@ -25,6 +25,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
  const location=returns?context.activeLocation:chosen;
  const full=!!source?.full;
  const [invoicePage,setInvoicePage]=useState(1);
+ const [invoiceFilters,setInvoiceFilters]=useState({from:'',to:'',reference:''});
  const draftKey=`adjustment:${kind}:${initialSupplier?.id||'all'}`+(returns?':'+location?.id:'');
  const draft=useLocalDraft(readOnly?null:draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
  async function selectSource(row,whole){
@@ -74,7 +75,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
  }
  return <PageLayout as="div">{!embedded&&<PageHeader title={kind==='DAMAGE'?c(kind):<>{c(returns?'newReturn':'newRecord')} · {c(kind)}</>} accessory={<button className={buttonClass} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 shrink-0 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button>}/>}<LocalDraftNotice {...{draft,lang,busy}}/><Feedback {...{c,error}}/><div className={`${panelClass} space-y-4`}>
  {returns ? !source ?
-   <PurchaseInvoices {...{context,location,api,root,c,lang,initialSupplier,busy,selectSource,readOnly}} page={invoicePage} setPage={setInvoicePage}/> :
+   <PurchaseInvoices {...{context,location,api,root,c,lang,initialSupplier,busy,selectSource,readOnly,invoiceFilters,setInvoiceFilters}} page={invoicePage} setPage={setInvoicePage}/> :
    <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <strong>{c('SUPPLIER_RETURN')} · <bdi>{source.reference}</bdi></strong>

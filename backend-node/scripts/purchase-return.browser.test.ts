@@ -63,9 +63,26 @@ it('selects all remaining supplier quantities from the active shop', async () =>
         await header.selectOption('location:'+shop);
         await page.getByText('REF-001',{exact:true}).waitFor();
       }
+      const ref=page.locator('#purchase-invoices-reference');
+      const from=page.locator('#purchase-invoices-from');
+      const to=page.locator('#purchase-invoices-to');
+      const empty=page.getByText(ar?'لا توجد فواتير مطابقة للبحث.':'No matching purchase invoices.');
+      await ref.fill('RCV-999999');
+      await empty.waitFor();
+      await ref.fill(draft.reference.toLowerCase());
+      await full.waitFor();
+      await from.fill(day());
+      await empty.waitFor();
+      await to.fill(day(-1));
+      await page.locator('#purchase-invoices-date-error').waitFor();
+      await from.fill(day(-1));
+      await full.waitFor();
+      expect(await page.locator('#adjustments-from').inputValue()).toBe('');
       await partial.click();
       await page.locator('#adjust-quantity-0').waitFor();
       await change.click();
+      expect(await ref.inputValue()).toBe(draft.reference.toLowerCase());
+      expect(await to.inputValue()).toBe(day(-1));
       await full.click();
       const save=button(page,ar?'حفظ المسودة':'Save draft');
       await save.waitFor();
