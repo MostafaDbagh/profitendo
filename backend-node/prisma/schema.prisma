@@ -521,6 +521,8 @@ model Supplier {
   @@map("suppliers")
 }
 model StockBalance {
+  costBasisQuantity Decimal? @map("cost_basis_quantity") @db.Decimal(18,4)
+  costBasisValue Decimal? @map("cost_basis_value") @db.Decimal(32,4)
   carryingValue Decimal? @map("carrying_value") @db.Decimal(32,4)
   id String @id @default(uuid()) @db.Uuid
   businessId String @map("business_id") @db.Uuid

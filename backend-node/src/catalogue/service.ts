@@ -109,6 +109,9 @@ export class CatalogueService {
       if(!current)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
       if(input.active===false&&current.active&&!access.permissions['catalogue.delete'])throw new ApiError(403,'FORBIDDEN','Deactivation permission required');
       if(current.revision!==input.revision)throw conflict();
+      // The catalogue price is shared even when a user edits just one location.
+      if(input.purchasePrice!==undefined&&!access.permissions['locations.all']&&!current.purchasePrice.equals(input.purchasePrice))
+        throw new ApiError(403,'FORBIDDEN','All-location access is required to change the shared purchase cost');
       if(input.active && !current.active && !(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required to reactivate products');
       const newUnit=input.unit!==current.unit?input.unit:undefined;
       await validateReferences(tx,businessId,{category:input.category,unit:newUnit},current.category);

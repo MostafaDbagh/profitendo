@@ -420,3 +420,19 @@ test('selected CSV keeps choices across pages and searches and clears back to al
   expect(pageToggle().checked).toBe(false);
   expect(host.querySelector('button[aria-label="Export all results CSV"]')).not.toBeNull();
 });
+
+test.each(['ar','en'])('scoped editor sees purchase cost without submitting a shared price (%s)',async lang=>{
+ const api=jest.fn(async()=>({items:[]}));
+ await act(async()=>root.render(<LanguageProvider>
+   <ProductForm product={{...milk,revision:2}} cost canEditCost={false} path="/products" api={api}
+     lang={lang} c={key=>businessCopy[lang][key]} close={()=>{}} done={()=>{}}/>
+ </LanguageProvider>));
+ const price=host.querySelector('#product-purchasePrice');
+ expect(price.readOnly).toBe(true);
+ expect(price.value).toBe('50');
+ act(()=>fill(host.querySelector('#product-name'),'Fresh milk'));
+ await act(async()=>price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const body=api.mock.calls.at(-1)[1].body;
+ expect(body.name).toBe('Fresh milk');
+ expect(body).not.toHaveProperty('purchasePrice');
+});

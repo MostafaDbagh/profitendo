@@ -15,7 +15,7 @@ type Checkout = {
   currencyDigits: number;
   lines: Line[];
 };
-type Balance = { productId: string; onHand: string; reserved: string; price: string; held: string|null };
+type Balance = { productId: string; onHand: string; reserved: string; price: string; held: string|null; basisValue: string|null; basisQuantity: string|null };
 
 // Called only for an authorized, locked draft in its checkout transaction.
 // A product may occur on several lines (packs and singles). Lock each balance
@@ -42,7 +42,9 @@ export async function postSaleStock(
   const products = [...new Set(lines.filter(l => !posted.has(l.id)).map(l => l.productId))];
   const rows = await tx.$queryRaw<Balance[]>`
     SELECT b.product_id AS "productId", b.on_hand::text AS "onHand", b.reserved::text,
-           p.purchase_price::text AS price,b.carrying_value::text AS held
+           p.purchase_price::text AS price,b.carrying_value::text AS held,
+           COALESCE(b.cost_basis_value,b.carrying_value)::text AS "basisValue",
+           COALESCE(b.cost_basis_quantity,b.on_hand)::text AS "basisQuantity"
     FROM stock_balances b JOIN products p ON p.business_id=b.business_id AND p.id=b.product_id
     WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid
       AND b.product_id=ANY(${products}::uuid[])
@@ -78,7 +80,7 @@ export async function postSaleStock(
     else {
       const amount = checked(balance.held===null
         ? -catalogueChange(before, after, scaled(balance.price), digits)
-        : withdrawalCost(scaled(balance.held),before,sold,digits));
+        : withdrawalCost(scaled(balance.held),before,sold,digits,scaled(balance.basisValue!),scaled(balance.basisQuantity!)));
       if(balance.held!==null){
         balance.held=after?fixed(scaled(balance.held)-scaled(amount)):null;
         move.costLayers=[{quantity:fixed(sold),unitCost:fixed((scaled(amount)*10000n+sold/2n)/sold),
@@ -101,8 +103,10 @@ export async function postSaleStock(
   }
   if (moves.length) {
     const updated = await tx.$executeRaw`
-      UPDATE stock_balances b SET on_hand=r."onHand", carrying_value=r.held, updated_at=now()
-      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("productId" uuid,"onHand" numeric,held numeric)
+      UPDATE stock_balances b SET on_hand=r."onHand", carrying_value=r.held, updated_at=now(),
+        cost_basis_quantity=CASE WHEN r.held IS NOT NULL THEN r."basisQuantity" END,
+        cost_basis_value=CASE WHEN r.held IS NOT NULL THEN r."basisValue" END
+      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("productId" uuid,"onHand" numeric,held numeric,"basisValue" numeric,"basisQuantity" numeric)
       WHERE b.business_id=${businessId}::uuid AND b.location_id=${locationId}::uuid
         AND b.product_id=r."productId" AND r."onHand">=b.reserved`;
     if (updated !== rows.length) throw new ApiError(409, 'INSUFFICIENT_STOCK', 'Insufficient available stock');

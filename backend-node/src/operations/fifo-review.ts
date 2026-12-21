@@ -169,7 +169,7 @@ export async function activateFifo(
         { inventory, variance: -inventory },
       );
     }
-    await tx.stockBalance.updateMany({where:{businessId:bid,carryingValue:{not:null}},data:{carryingValue:null}});
+    await tx.stockBalance.updateMany({where:{businessId:bid,carryingValue:{not:null}},data:{carryingValue:null,costBasisQuantity:null,costBasisValue:null}});
     const updated = await tx.business.update({
       where: { id: bid },
       data: { fifoStartedAt: at, currencyLockedAt: access.business.currencyLockedAt ?? at, revision: { increment: 1 } },

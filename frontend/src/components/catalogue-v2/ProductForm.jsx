@@ -11,7 +11,7 @@ import { Feedback, Modal, Select, buttonClass, primaryClass } from '../business-
 import { builtinUnits } from './units';
 
 
-export default function ProductForm({canDelete, product, cost, path, api, c, lang, close, done, returnFocus, initialName='', initialSku='', initialPurchasePrice='', initialUnit='PIECE', initialSellingPrice='', initialBarcodes='', draftScope='' }) {
+export default function ProductForm({canEditCost=true, canDelete, product, cost, path, api, c, lang, close, done, returnFocus, initialName='', initialSku='', initialPurchasePrice='', initialUnit='PIECE', initialSellingPrice='', initialBarcodes='', draftScope='' }) {
   const [categoriesOpen,setCategoriesOpen]=useState(false);
   const references=useResource(api,`${path}/references`);
   const categories=references.data?.items.filter(r=>r.kind==='CATEGORY'&&r.active)||[];
@@ -37,7 +37,7 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
   const set=key=>e=>setForm(f=>({...f,[key]:e.target.value}));
   async function save(e){
     e.preventDefault();e.stopPropagation();if(submitting.current)return;submitting.current=true;setBusy(true);setError('');
-    const body=Object.fromEntries(['name','category','brand','description','sellingPrice','minimumStock','active',...(cost?['purchasePrice']:[])].map(k=>[k,form[k]]));
+    const body=Object.fromEntries(['name','category','brand','description','sellingPrice','minimumStock','active',...(cost&&canEditCost?['purchasePrice']:[])].map(k=>[k,form[k]]));
     body.minimumStock ||= '0';
     body.sellingPrice ||= '0';
     body.barcodes=form.barcodes.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -78,7 +78,7 @@ export default function ProductForm({canDelete, product, cost, path, api, c, lan
             {missingUnit&&<option value={form.unit}>{form.unit}</option>}
           </Select>
         </div>
-        {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} onChange={set(k)} dir="ltr" inputMode="decimal" required={k==='purchasePrice'} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
+        {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} onChange={set(k)} dir="ltr" inputMode="decimal" readOnly={k==='purchasePrice'&&!canEditCost} required={k==='purchasePrice'&&canEditCost} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
 
         <OptionalFields className="sm:col-span-2" hasValue={Boolean(form.category||form.brand||form.description||form.barcodes||Number(form.minimumStock)||(!product&&form.sku))}><div className="grid gap-4 sm:grid-cols-2">{!product&&<Field id="product-sku" label={c('sku')} placeholder="MILK-001" dir="ltr" value={form.sku} onChange={set('sku')} minLength={2} maxLength={60}/>}
         <Popover open={categoriesOpen} onOpenChange={setCategoriesOpen}>

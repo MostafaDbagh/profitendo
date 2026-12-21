@@ -41,7 +41,7 @@ export async function revalueProduct(
       : catalogueValue(qty,scaled(newPrice),digits)-scaled(b.carryingValue.toFixed(4))];
   }));
   if(balances.some(b=>b.carryingValue!==null)){
-    await tx.stockBalance.updateMany({where:{businessId,productId,carryingValue:{not:null}},data:{carryingValue:null}});
+    await tx.stockBalance.updateMany({where:{businessId,productId,carryingValue:{not:null}},data:{carryingValue:null,costBasisQuantity:null,costBasisValue:null}});
   }
   // Each shipment remains on the source's books until receipt or recognized loss.
   const moving = await tx.transferLine.findMany({
@@ -79,11 +79,18 @@ export async function revalueProduct(
   }
 }
 
-// Keep the exact money balance, never a rounded average as the basis for
-// the next withdrawal. The final withdrawal receives every remaining cent.
-export function withdrawalCost(value:bigint,quantity:bigint,taken:bigint,digits:number){
-  if(taken===quantity)return value;
+// Round cumulative consumption from the last addition. Rounding each tiny
+// withdrawal against the remaining balance can defer all cost until sellout.
+export function withdrawalCost(
+  remainingValue: bigint, remainingQuantity: bigint, taken: bigint, digits: number,
+  basisValue: bigint, basisQuantity: bigint,
+){
+  if(taken===remainingQuantity)return remainingValue;
   let step=10n**BigInt(4-digits);
-  while(value%step!==0n)step/=10n;
-  return ((value/step*taken+quantity/2n)/quantity)*step;
+  while(basisValue%step!==0n)step/=10n;
+  const consumed=basisQuantity-remainingQuantity+taken;
+  const cumulative=((basisValue/step*consumed+basisQuantity/2n)/basisQuantity)*step;
+  const due=cumulative-(basisValue-remainingValue);
+  // A currency precision change must never post a negative withdrawal.
+  return due<0n?0n:due>remainingValue?remainingValue:due;
 }

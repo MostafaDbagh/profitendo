@@ -54,9 +54,10 @@ supplier returns, history, CSV and reports use the net amounts.
 In FIFO, each new layer holds its exact net value. Without FIFO, the first
 discounted receipt combines its net amount with the receiving location’s existing
 stock value. Subsequent receipts there add their invoice costs to that balance.
-Sales and transfers take a proportional share of the remaining amount, with the
-final withdrawal taking the remainder. Depletion or explicit catalogue
-revaluation ends this local valuation. A receipt never edits the catalogue price
+Sales and transfers round cumulative withdrawals against the quantity and value
+after the last stock addition. The last withdrawal takes the exact remainder.
+Depletion or explicit catalogue revaluation ends this local valuation. Changing
+the shared purchase cost requires catalogue edit, cost and all-location access. A receipt never edits the catalogue price
 or another location’s stock. Unaffected balances retain catalogue valuation.
 
 Payment terms describe the original receipt. Blank historical terms remain
@@ -65,9 +66,11 @@ receipt lines and movements keep their original units. Review affected drafts
 by removing and adding the product again before posting. Older opening-stock
 previews without unit snapshots need a fresh preview.
 
-Apply migrations 202612200001_receipt_discount and 202612200002_local_stock_cost
-before the updated API. The second snapshots the current unit for pre-migration
-movements without updating the append-only ledger.
+Apply migrations 202612200001_receipt_discount, 202612200002_local_stock_cost
+and 202612210001_stock_cost_basis before the updated API. The second snapshots
+the current unit for pre-migration movements without updating the append-only
+ledger. Existing local valuations start their cumulative calculation with the
+remaining quantity and value at upgrade.
 
 ## Supplier records
 

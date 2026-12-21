@@ -230,3 +230,32 @@ it('blends later purchases at the same location without discounting the next quo
   );
   await reconcile();
 });
+
+it('a location-limited editor cannot change shared purchase costs, but can correct a name', async () => {
+  const productId = await product('10');
+  await receive(productId, '10', '10', warehouse);
+  const { session } = await staff('OPERATIONS_MANAGER', {
+    'locations.all': false,
+    'catalogue.edit': true,
+    'catalogue.cost': true,
+  });
+  const url = '/products/' + productId;
+  expect((await api(url, { revision: 0, purchasePrice: '20' }, 'patch', session)).status).toBe(403);
+  await ok(url, { revision: 0, name: 'Coffee', purchasePrice: '10.0000' }, 'patch', session);
+  const other = await ok('/operations/inventory?view=balances&locationId=' + warehouse);
+  expect(Number(other.stockValuation.total)).toBe(100);
+  await reconcile();
+});
+
+it('tiny sales accumulate fractional cost before sellout and agree with one combined sale', async () => {
+  const productId = await product('0.01');
+  const receipt = await ok(path, body([{ productId, quantity: '100', unitCost: '0.01' }], '0.60'));
+  await ok(path + '/' + receipt.id + '/status', post);
+  for (let i = 0; i < 10; i++) await sell(productId, '1');
+  const sales = await db.saleLine.aggregate({ where: { businessId, productId }, _sum: { costAmount: true } });
+  expect(sales._sum.costAmount?.toFixed(4)).toBe('0.0400');
+  const inventory = await ok('/operations/inventory?view=balances&locationId=' + shop);
+  expect(Number(inventory.stockValuation.total)).toBe(0.36);
+  await sell(productId, '90');
+  await reconcile();
+});
