@@ -1,5 +1,6 @@
 import { formatBusinessDate } from '../../lib/locale';
 import { useState } from 'react';
+import { Receipt } from 'lucide-react';
 import { Field } from '../auth-v2/Fields';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
@@ -27,12 +28,15 @@ export default function PurchaseInvoices({ context, location, api, root, c, lang
   const {data, error, reload} = useResource(api, reversed || search!==reference.trim() ? null : root+'/operations/purchases?'+query);
   const ar = lang === 'ar';
   return <section className="flow-root min-w-0 space-y-3">
-    <header className="-mx-[var(--page-panel-padding)] -mt-[var(--page-panel-padding)] space-y-3 rounded-t-lg border-b border-slate-300 bg-slate-200/70 p-[var(--page-panel-padding)]">
-      <h3 className="font-semibold">{ar?'فواتير الشراء':'Purchase invoices'}</h3>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+    <header className="-mx-[var(--page-panel-padding)] -mt-[var(--page-panel-padding)] flex flex-col gap-2 rounded-t-lg border-b border-slate-200 bg-slate-50 px-[var(--page-panel-padding)] py-3 lg:flex-row lg:items-center lg:justify-between lg:gap-5">
+      <h3 className="flex shrink-0 items-center gap-2 font-semibold text-slate-900">
+        <Receipt aria-hidden="true" className="h-5 w-5 text-emerald-700" />
+        {ar?'فواتير الشراء':'Purchase invoices'}
+      </h3>
+      <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:max-w-2xl lg:flex-1 lg:gap-3 [&_label]:mb-1 [&_label]:text-xs">
         <DateRangeFields id="purchase-invoices" {...{from,to,c}} onChange={change}/>
         <Field id="purchase-invoices-reference" type="search" dir="ltr" maxLength={64}
-          wrapperClassName="col-span-2 min-w-0 md:col-span-1" label={ar?'مرجع الفاتورة':'Invoice reference'}
+          wrapperClassName="col-span-2 min-w-0 sm:col-span-1" label={ar?'مرجع الفاتورة':'Invoice reference'}
           placeholder="RCV-0001" value={reference} onChange={event=>change('reference',event.target.value)}/>
       </div>
     </header>
