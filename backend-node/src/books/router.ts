@@ -135,7 +135,7 @@ export function booksRouter(auth: AuthService) {
         const result = await report(tx, businessId, q, currency, q.to ?? today);
         if (!features.pro) {
           // Keep the ledger intact. The income statement only shows profit totals on Growth.
-          for (const key of ['expenses', 'cost', 'adjustments']) delete result.metrics[key];
+          for (const key of ['expenses', 'cost', 'adjustments', 'purchaseDiscounts']) delete result.metrics[key];
         }
         const inventory = result.trial.find((row) => row.purpose === 'inventory');
         const foreignStock =

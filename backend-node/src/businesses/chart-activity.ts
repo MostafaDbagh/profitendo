@@ -1,3 +1,4 @@
+import { invoiceDiscountSql } from '../operations/invoice-discount.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { currencyDigits } from '../sales/money.js';
 import type { Tx } from '../auth/service.js';
@@ -95,7 +96,7 @@ export async function chartActivity(tx: Tx, businessId: string, timezone: string
       WITH receipts AS (
         SELECT d.currency,
           COALESCE((SELECT SUM(COALESCE(l.net_amount,ROUND(l.base_quantity*l.unit_cost,CASE d.currency ${precision} END)))
-            FROM purchase_lines l WHERE l.business_id=d.business_id AND l.document_id=d.id),0) AS gross,
+            FROM purchase_lines l WHERE l.business_id=d.business_id AND l.document_id=d.id),0) - ${invoiceDiscountSql} AS gross,
           COALESCE((SELECT SUM(a.total) FROM adjustments a WHERE a.business_id=d.business_id
             AND a.source_id=d.id AND a.currency=d.currency AND a.kind='SUPPLIER_RETURN' AND a.status='COMPLETED'),0) AS credit,
           COALESCE((SELECT SUM(CASE WHEN m.kind='SUPPLIER_PAYMENT' THEN m.amount ELSE -m.amount END)

@@ -44,7 +44,7 @@ status, identifiers and field names, not financial values.
 
 ## Receipt discounts and cost history
 
-The optional receipt discount is a fixed amount in the document currency. It
+The optional discount entered before receipt is a fixed amount in the document currency. It
 requires catalogue cost access. Allocate integer minor units against rounded
 line totals by largest remainder, breaking ties by product ID. All discounted
 lines store the original quote and net amount, including lines allocated zero
@@ -59,6 +59,16 @@ after the last stock addition. The last withdrawal takes the exact remainder.
 Depletion or explicit catalogue revaluation ends this local valuation. Changing
 the shared purchase cost requires catalogue edit, cost and all-location access. A receipt never edits the catalogue price
 or another location’s stock. Unaffected balances retain catalogue valuation.
+
+For a completed invoice, the owner can record an additional supplier discount
+in the invoice editor. Each new approval has scope `INVOICE` in the immutable
+amendment history. Subtract those discounts once from the rounded line sum.
+Earlier line adjustments remain part of the line totals. The discount reduces
+the supplier balance and posts to supplier invoice discounts on the approval
+date. It changes net profit while preserving unit costs, stock valuation,
+cost of sales, gross profit and payment history. Future returns prorate the
+remaining credit without changing stock costs. Receipts with pending or
+completed supplier returns cannot receive another discount.
 
 Payment terms describe the original receipt. Blank historical terms remain
 unknown. Unit edits correct labels without converting quantities. Existing

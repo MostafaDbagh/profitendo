@@ -67,18 +67,20 @@ it.each([
     });
     await ok(path + '/' + draft.id + '/status', { action: 'receive', revision: 0, confirm: true });
     if (currency === 'SYP') {
-      // Saving a name change resubmits the existing price. No stock was revalued.
+      // A real revaluation used to block the invoice-only discount.
       await ok(
         '/products/' + productId,
         {
           revision: 0,
           name: 'Renamed cycle item',
-          purchasePrice: unitCost + '.0000',
+          purchasePrice: '110',
         },
         'patch',
       );
     }
     expect(await ok(path + '/' + draft.id)).toMatchObject({ currency, invoiceTotal: gross + '.0000' });
+    const original = await ok(path + '/' + draft.id);
+    const stockBefore = await ok('/operations/inventory?view=balances&locationId=' + shop);
     const shots =
       process.env.PURCHASE_SCREENSHOTS &&
       process.env.PURCHASE_SCREENSHOTS + (currency === 'SYP' ? '-syp' : '');
@@ -165,11 +167,17 @@ it.each([
             const posted = await response;
             expect(posted.status(), await posted.text()).toBe(201);
             await dialog.waitFor({ state: 'hidden' });
+            await page.getByText('الصافي بعد الخصم', { exact: true }).waitFor();
+            await page.getByText(currency === 'SYP' ? '900 SYP' : '804.00 USD', { exact: true }).waitFor();
+            if (shots)
+              await page.screenshot({ path: shots + '-saved-ar.png', fullPage: true, animations: 'disabled' });
             await button(page, 'سجل التعديلات').click();
             await dialog.getByText('مستحق من المورد', { exact: true }).waitFor();
             expect(await dialog.locator('article').count()).toBe(1);
             expect(await ok(path + '/' + draft.id)).toMatchObject({
               invoiceTotal: net + '.0000',
+              invoiceDiscount: rebate + '.0000',
+              lines: original.lines,
               supplierReference: reference,
               revision: 2,
             });
@@ -180,7 +188,7 @@ it.each([
               refundDue: rebate + '.0000',
             });
             const inventory = await ok('/operations/inventory?view=balances&locationId=' + shop);
-            expect(Number(inventory.stockValuation.total)).toBe(Number(net));
+            expect(inventory.stockValuation.total).toBe(stockBefore.stockValuation.total);
           }
         }
         await context.close();

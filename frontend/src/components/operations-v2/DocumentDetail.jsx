@@ -10,6 +10,7 @@ import { unitLabel } from '../catalogue-v2/units';
 import { formatPurchaseAmount } from './Totals';
 import { downloadCsv } from '../completion-v2/Shared';
 import { purchaseDocumentCsv } from './purchaseDocumentCsv';
+import { purchaseDiscountSummary } from './receiptDiscount';
 import { useRef, useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Table, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
@@ -23,7 +24,8 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  const canConfirm=Boolean(context.permissions['receiving.confirm']);
  const posting=action==='receive'||action==='confirm';
  const planned=doc?.kind==='ORDER'&&!doc.locationId;
- const discounted=context.permissions['catalogue.cost']&&Number(doc?.discount)>0;
+ const summary=context.permissions['catalogue.cost']?purchaseDiscountSummary(doc):null;
+ const discounted=summary?.lineDiscounted;
  const cash=doc?.paymentTerms==='CASH';
  const terms=doc?.paymentTerms&&c(cash?'purchaseCash':'purchaseCredit');
  const fields = doc ? [
@@ -60,10 +62,13 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
   </tr>)}
  </Table>:<> <p className="text-xs text-slate-500">{c('quantitiesBase')}</p>
  <Table c={c} tools={doc.kind!=='RECEIPT'} tableClassName="min-w-[640px]" headers={['productName','barcodes','unit','baseQuantity',...(doc.kind==='ORDER'?['receivedQuantity']:[]),...(context.permissions['catalogue.cost']?[discounted?'netUnitCost':'unitCost','totalValue']:[])]}>{doc.lines.map(l=><tr key={l.id}><td className="px-5 py-3"><span className="font-semibold">{l.name}</span><span className="block text-xs text-slate-500"><CopyableCode>{l.sku}</CopyableCode></span>{l.packName&&<span className="block text-xs text-slate-500">{formatQuantity(l.quantity)} × {l.packName} ({formatQuantity(l.factor)})</span>}</td><td className="px-5 py-3 text-start">{l.barcodes?.length?l.barcodes.map(barcode=><span key={barcode} className="block text-sm font-mono"><CopyableCode kind="barcode">{barcode}</CopyableCode></span>):'—'}</td><td className="px-5 py-3">{unitLabel(l.unit,c)}</td><td className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(l.baseQuantity)}</bdi></td>{doc.kind==='ORDER'&&<td className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(l.receivedQuantity)}</bdi></td>}{context.permissions['catalogue.cost']&&<><td className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{discounted?formatQuantity(l.unitCost):formatPurchaseAmount(l.unitCost,doc.currency)}</bdi></td><td className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatPurchaseAmount(l.lineTotal,doc.currency)}</bdi></td></>}</tr>)}</Table>
- {discounted&&<div className="flex flex-wrap items-center justify-between gap-3 px-5 text-sm text-slate-600">
-  <span>{c('receiptDiscount')}</span><bdi dir="ltr">−{formatPurchaseAmount(doc.discount,doc.currency)} {doc.currency}</bdi>
+ {summary&&<div className="space-y-2 px-5 text-sm text-slate-600">
+  {summary.rows.map(({label,amount,deduction})=>(summary.invoiceDiscounted || deduction) &&
+   <div key={label} className="flex flex-wrap items-center justify-between gap-3">
+    <span>{c(label)}</span><bdi dir="ltr">{deduction?'−':''}{formatPurchaseAmount(amount,doc.currency)} {doc.currency}</bdi>
+   </div>)}
  </div>}
- {context.permissions['catalogue.cost']&&doc.totalValue!==undefined&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold"><span>{c(discounted?'afterDiscount':'totalValue')}</span><bdi dir="ltr" className="tabular-nums">{formatPurchaseAmount(doc.invoiceTotal??doc.totalValue,doc.currency)} {doc.currency}</bdi></div>}
+ {context.permissions['catalogue.cost']&&doc.totalValue!==undefined&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold"><span>{c(summary?'afterDiscount':'totalValue')}</span><bdi dir="ltr" className="tabular-nums">{formatPurchaseAmount(doc.invoiceTotal??doc.totalValue,doc.currency)} {doc.currency}</bdi></div>}
  </>}
  {doc.notes&&<div className={panelClass}><h3 className="text-sm font-semibold">{c('notes')}</h3><p className="text-sm mt-2 whitespace-pre-wrap break-words">{doc.notes}</p></div>}
  {doc.status==='COMPLETED'&&<p className="text-sm text-slate-500">{c('viewReceiptHint')}</p>}

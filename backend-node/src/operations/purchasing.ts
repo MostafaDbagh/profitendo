@@ -1,3 +1,4 @@
+import { invoiceDiscount, invoiceDiscountSql } from './invoice-discount.js';
 import {discountLines,receiptDiscount} from './receipt-discount.js';
 import {FinanceService} from '../finance/service.js';
 import { nextPurchaseReference, purchaseReference } from './purchase-reference.js';
@@ -28,13 +29,22 @@ function invoiceTotal(doc:Doc){
  return doc.lines.reduce((sum,l)=>
    sum+(l.netAmount?scaled(l.netAmount.toFixed(4)):roundedLineValue(scaled(l.baseQuantity.toFixed(4)),scaled(l.unitCost.toFixed(4)),digits)),0n);
 }
-const present=(doc:Doc,cost:boolean)=>({
+const present=async (tx:Tx,doc:Doc,cost:boolean)=>{
+ const additional=cost && doc.status==='COMPLETED' && doc.kind==='RECEIPT'
+   ? await invoiceDiscount(tx,doc.businessId,doc.id) : 0n;
+ const total=cost && doc.locationId ? invoiceTotal(doc)-additional : 0n;
+ return {
  ...doc,reference:purchaseReference(doc),shortReference:undefined,requestHash:undefined,clientKey:undefined,
  documentDate:doc.documentDate.toISOString().slice(0,10),
- ...(cost&&doc.locationId?{discount:fixed(receiptDiscount(doc.lines,doc.currency)),invoiceTotal:fixed(invoiceTotal(doc)),totalValue:fixed(doc.lines.reduce((sum,l)=>sum+(l.netAmount?scaled(l.netAmount.toFixed(4))*10000n:scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4))),0n),8)}:{}),
+ ...(cost&&doc.locationId?{
+   discount:fixed(receiptDiscount(doc.lines,doc.currency)+additional),
+   ...(additional?{invoiceDiscount:fixed(additional)}:{}),
+   invoiceTotal:fixed(total),
+   totalValue:fixed(additional?total*10000n:doc.lines.reduce((sum,l)=>sum+(l.netAmount?scaled(l.netAmount.toFixed(4))*10000n:scaled(l.baseQuantity.toFixed(4))*scaled(l.unitCost.toFixed(4))),0n),8)}:{}),
  plannedItems:doc.plannedItems.map(item=>({...item,quantity:item.quantity.toFixed(4),receivedQuantity:item.receivedQuantity.toFixed(4)})),
  lines:doc.lines.map(({unitCost,originalUnitCost,netAmount,...l})=>({...l,factor:l.factor.toFixed(4),quantity:l.quantity.toFixed(4),baseQuantity:l.baseQuantity.toFixed(4),receivedQuantity:l.receivedQuantity.toFixed(4),...(cost?{...(originalUnitCost?{originalUnitCost:originalUnitCost.toFixed(4)}:{}),unitCost:unitCost.toFixed(4),lineTotal:netAmount?.toFixed(8)??fixed(scaled(l.baseQuantity.toFixed(4))*scaled(unitCost.toFixed(4)),8)}:{})}))
-});
+ };
+};
 async function entitled(tx:Tx,businessId:string){if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');}
 function checkPlanAccess(access:BusinessAccess,doc:{actorId:string}){
  if(!access.permissions['locations.all']&&access.user.id!==doc.actorId)throw new ApiError(404,'NOT_FOUND','Purchase order not found');
@@ -48,7 +58,7 @@ export class PurchasingService{
    if(!doc)throw new ApiError(404,'NOT_FOUND','Document not found');
    if(!doc.locationId)checkPlanAccess(businessAccess,doc);
    const access=doc.locationId?await requireAssignedLocation(tx,businessAccess,doc.locationId,false):businessAccess;
-   return present(doc,access.permissions['catalogue.cost']);
+   return present(tx,doc,access.permissions['catalogue.cost']);
   });
  }
  async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true';reference?:string;from?:string;to?:string}){
@@ -73,39 +83,41 @@ export class PurchasingService{
    if(!query.includeValues||!access.permissions['catalogue.cost'])return result;
 
    const currencies=await tx.purchaseDocument.groupBy({by:['currency'],where});
-   const digits=currencies.length?Prisma.sql`CASE doc.currency ${Prisma.join(currencies.map(row=>
+   const digits=currencies.length?Prisma.sql`CASE d.currency ${Prisma.join(currencies.map(row=>
      Prisma.sql`WHEN ${row.currency} THEN ${currencyDigits(row.currency)}::int`),' ')} END`:Prisma.sql`2`;
-   const sums=Prisma.sql`SUM(COALESCE(line.net_amount,line.base_quantity * line.unit_cost))::text AS value,
-     SUM(COALESCE(line.net_amount,ROUND(line.base_quantity * line.unit_cost,${digits})))::numeric(38,4)::text AS invoice`;
+   // Aggregate once per receipt before subtracting its invoice-only discounts.
+   const amounts=Prisma.sql`CROSS JOIN LATERAL (
+     SELECT SUM(COALESCE(line.net_amount,line.base_quantity * line.unit_cost)) AS value,
+            SUM(COALESCE(line.net_amount,ROUND(line.base_quantity * line.unit_cost,${digits}))) AS invoice,
+            ${invoiceDiscountSql} AS discount
+     FROM purchase_lines line WHERE line.business_id=d.business_id AND line.document_id=d.id
+   ) amounts`;
+   const value=Prisma.sql`CASE WHEN amounts.discount > 0 THEN amounts.invoice - amounts.discount ELSE amounts.value END`;
    const ids=items.filter(row=>row.locationId).map(row=>row.id);
    const values=ids.length?await tx.$queryRaw<{id:string;value:string;invoice:string}[]>`
-     SELECT line.document_id AS id, ${sums}
-     FROM purchase_lines line
-     JOIN purchase_documents doc ON doc.business_id=line.business_id AND doc.id=line.document_id
-     WHERE line.business_id=${businessId}::uuid AND line.document_id=ANY(${ids}::uuid[])
-     GROUP BY line.document_id`:[];
+     SELECT d.id, (${value})::numeric(38,8)::text AS value,
+            (amounts.invoice - amounts.discount)::numeric(38,4)::text AS invoice
+     FROM purchase_documents d ${amounts}
+     WHERE d.business_id=${businessId}::uuid AND d.id=ANY(${ids}::uuid[])`:[];
    const valueById=new Map(values.map(row=>[row.id,row]));
 
    const includesCompletedReceipts=query.kind!=='ORDER'&&(!query.status||query.status==='COMPLETED');
    // Keep each receipt lookup on the composite index even before PostgreSQL
    // has collected statistics for a newly populated business.
    const purchaseTotals=includesCompletedReceipts?await tx.$queryRaw<{currency:string;value:string;invoice:string}[]>`
-     SELECT doc.currency, ${sums}
-     FROM purchase_documents doc
-     CROSS JOIN LATERAL (
-       SELECT base_quantity, unit_cost, net_amount FROM purchase_lines
-       WHERE business_id=doc.business_id AND document_id=doc.id OFFSET 0
-     ) line
-     WHERE doc.business_id=${businessId}::uuid AND doc.kind='RECEIPT' AND doc.status='COMPLETED'
-       ${query.reference?Prisma.sql`AND strpos(lower(coalesce(doc.short_reference,doc.reference)), lower(${query.reference}::text)) > 0`:Prisma.empty}
-       ${query.from?Prisma.sql`AND doc.document_date >= ${query.from}::date`:Prisma.empty}
-       ${query.to?Prisma.sql`AND doc.document_date <= ${query.to}::date`:Prisma.empty}
-       ${query.supplierId?Prisma.sql`AND doc.supplier_id=${query.supplierId}::uuid`:Prisma.empty}
-       ${query.locationId?Prisma.sql`AND doc.location_id=${query.locationId}::uuid`:Prisma.empty}
+     SELECT d.currency, SUM(${value})::numeric(38,8)::text AS value,
+            SUM(amounts.invoice - amounts.discount)::numeric(38,4)::text AS invoice
+     FROM purchase_documents d ${amounts}
+     WHERE d.business_id=${businessId}::uuid AND d.kind='RECEIPT' AND d.status='COMPLETED'
+       ${query.reference?Prisma.sql`AND strpos(lower(coalesce(d.short_reference,d.reference)), lower(${query.reference}::text)) > 0`:Prisma.empty}
+       ${query.from?Prisma.sql`AND d.document_date >= ${query.from}::date`:Prisma.empty}
+       ${query.to?Prisma.sql`AND d.document_date <= ${query.to}::date`:Prisma.empty}
+       ${query.supplierId?Prisma.sql`AND d.supplier_id=${query.supplierId}::uuid`:Prisma.empty}
+       ${query.locationId?Prisma.sql`AND d.location_id=${query.locationId}::uuid`:Prisma.empty}
        ${access.permissions['locations.all']?Prisma.empty:Prisma.sql`AND EXISTS (
-         SELECT 1 FROM location_assignments a WHERE a.business_id=doc.business_id
-           AND a.location_id=doc.location_id AND a.membership_id=${access.membership.id}::uuid)`}
-     GROUP BY doc.currency ORDER BY doc.currency`:[];
+         SELECT 1 FROM location_assignments a WHERE a.business_id=d.business_id
+           AND a.location_id=d.location_id AND a.membership_id=${access.membership.id}::uuid)`}
+     GROUP BY d.currency ORDER BY d.currency`:[];
    return {...result,
      items:items.map(row=>row.locationId?{...row,totalValue:valueById.get(row.id)?.value??'0.00000000',invoiceTotal:valueById.get(row.id)?.invoice??'0.0000'}:row),
      invoiceTotals:purchaseTotals.length?purchaseTotals.map(({currency,invoice})=>({currency,value:invoice})):[{currency:access.business.baseCurrency,value:'0.0000'}],
@@ -169,7 +181,7 @@ export class PurchasingService{
    if(prior){
     if(prior.locationId||prior.requestHash!==hash)throw new ApiError(409,'IDEMPOTENCY_CONFLICT','Request key already used');
     checkPlanAccess(access,prior);
-    return present(prior,false);
+    return present(tx,prior,false);
    }
   }
   if(doc){
@@ -192,9 +204,9 @@ export class PurchasingService{
   }
   await tx.purchasePlanItem.createMany({data:input.plannedItems.map((item,position)=>({...item,position,businessId,documentId:id}))});
   await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:doc?'purchase.updated':'purchase.created',targetId:id,changes:{kind:'ORDER'}}});
-  return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),false);
+  return present(tx,await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),false);
  }
- async create(ctx:AuthContext,businessId:string,input:DocumentInput,retry=true):Promise<ReturnType<typeof present>>{
+ async create(ctx:AuthContext,businessId:string,input:DocumentInput,retry=true):ReturnType<typeof present>{
   try{return await this.auth.transaction(async tx=>{
    if('plannedItems' in input)return this.savePlan(tx,ctx,businessId,input);
    const access=await requireLocation(this.auth,tx,ctx,businessId,input.locationId,input.kind==='ORDER'?'purchasing.manage':'receiving.create');
@@ -206,7 +218,7 @@ export class PurchasingService{
     if(previous.locationId)await requireLocation(this.auth,tx,ctx,businessId,previous.locationId,'purchasing.view',false);
     else checkPlanAccess(access,previous);
     if(previous.requestHash!==hash)throw new ApiError(409,'IDEMPOTENCY_CONFLICT','Request key already used');
-    return present(previous,access.permissions['catalogue.cost']);
+    return present(tx,previous,access.permissions['catalogue.cost']);
    }
    await entitled(tx,businessId);
    const supplier=input.supplierId?await tx.supplier.findFirst({where:{id:input.supplierId,businessId,active:true}}):null;
@@ -221,7 +233,7 @@ export class PurchasingService{
    await tx.purchaseLine.createMany({data:priced.map(l=>({...l,documentId:id}))});
    if(!access.business.currencyLockedAt)await tx.business.update({where:{id:businessId},data:{currencyLockedAt:new Date(),revision:{increment:1}}});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.created',targetId:id,changes:{kind:doc.kind,reference:doc.reference}}});
-   return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
+   return present(tx,await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
   });}catch(error){
    if(retry&&(error as {code?:string}).code==='P2002')return this.create(ctx,businessId,input,false);
    throw error;
@@ -257,7 +269,7 @@ export class PurchasingService{
    await tx.purchaseLine.deleteMany({where:{businessId,documentId:id}});
    await tx.purchaseLine.createMany({data:priced.map(l=>({...l,documentId:id}))});
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.updated',targetId:id,changes:{revision:input.revision+1}}});
-   return present(await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
+   return present(tx,await tx.purchaseDocument.findUniqueOrThrow({where:{id},include:details}),access.permissions['catalogue.cost']);
   });
  }
  async transition(ctx:AuthContext,businessId:string,id:string,input:{revision:number;action:'submit'|'reopen'|'confirm'|'receive'|'cancel'}){
@@ -276,7 +288,7 @@ export class PurchasingService{
    // Direct receiving combines preparation and approval; neither permission is optional.
    if(input.action==='receive'&&!access.permissions['receiving.create'])throw new ApiError(403,'FORBIDDEN','Receiving preparation permission required');
    // Durable confirm replay is authorized but independent of current trial/status revision.
-   if(['confirm','receive'].includes(input.action)&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED')return present(doc,access.permissions['catalogue.cost']);
+   if(['confirm','receive'].includes(input.action)&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED')return present(tx,doc,access.permissions['catalogue.cost']);
    if(doc.revision!==input.revision)throw conflict();
    let status:string,inventory=0n,amount=0n;
    if(input.action==='cancel'){
@@ -339,7 +351,7 @@ export class PurchasingService{
    }
    await tx.authAudit.create({data:{businessId,userId:ctx.user.id,action:'purchase.status_changed',targetId:id,changes:{from:doc.status,to:status}}});
    // Only the header changes here. Partial receipts update the parent order's lines.
-   return present({...updated,lines:doc.lines,plannedItems:doc.plannedItems},access.permissions['catalogue.cost']);
+   return present(tx,{...updated,lines:doc.lines,plannedItems:doc.plannedItems},access.permissions['catalogue.cost']);
   };
   return input.action==='receive'||input.action==='confirm'
    ?this.auth.postingTransaction(businessId,changeStatus)

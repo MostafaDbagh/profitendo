@@ -13,6 +13,7 @@ const labels = {
   gross: ['Gross profit', 'مجمل الربح'],
   expenses: ['Expenses', 'المصاريف'],
   adjustments: ['Stock adjustments and losses', 'فروقات المخزون والخسائر'],
+  purchaseDiscounts: ['Supplier invoice discounts', 'خصومات فواتير المشتريات'],
   profit: ['Net profit', 'صافي الربح'],
   assets: ['Assets', 'الأصول'],
   liabilities: ['Liabilities', 'الالتزامات'],
@@ -275,7 +276,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
   const summary =
     view === 'balance'
       ? ['assets', 'liabilities', 'capital', 'earnings', 'equity']
-      : ['sales', 'cost', 'gross', 'expenses', 'adjustments', 'profit'];
+      : ['sales', 'cost', 'gross', 'expenses', 'adjustments', 'purchaseDiscounts', 'profit'];
   return (
     <section className="space-y-4 min-w-0">
       <h3 className="text-lg font-bold">{title}</h3>

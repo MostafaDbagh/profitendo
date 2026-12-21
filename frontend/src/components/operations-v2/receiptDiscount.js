@@ -69,8 +69,25 @@ function allocate(shares, total, reduction, step) {
   };
 }
 
-// A posted invoice already has a rounded net total. The server allocates
-// the additional amount across its current line totals.
+// The total discount includes any amount already reflected in the item costs.
+// Only the invoice-only portion still needs to be deducted from the displayed items.
+export function purchaseDiscountSummary(doc) {
+  if (!doc?.discount || doc.invoiceTotal == null) return null;
+  const total = scaled(doc.discount);
+  if (!total) return null;
+  const invoice = scaled(doc.invoiceDiscount ?? '0');
+  const lines = total - invoice;
+  const net = scaled(doc.invoiceTotal);
+  const rows = [{label:'beforeDiscount', amount:fixed(net + total)}];
+  if (invoice && lines) {
+    rows.push({label:'itemDiscount', amount:fixed(lines), deduction:true},
+      {label:'itemSubtotal', amount:fixed(net + invoice)});
+  }
+  rows.push({label:'receiptDiscount', amount:fixed(invoice || total), deduction:true});
+  return {rows, lineDiscounted:lines > 0n, invoiceDiscounted:invoice > 0n};
+}
+
+// An additional discount applies only to the current rounded invoice total.
 export function additionalDiscount(total, currency, field, value) {
   const result = {amount:'',percent:'',total:'',ready:false};
   if (!value) return result;

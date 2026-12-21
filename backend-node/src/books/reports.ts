@@ -79,7 +79,8 @@ export function summarize(rows: Row[], supplierDebits?: bigint) {
     cost = sum(period, 'cost');
   const expenses = sum(period, ...expenseAccounts);
   const adjustments = sum(period, 'variance', 'damage', 'loss');
-  const profit = sales - cost - expenses - adjustments;
+  const purchaseDiscounts = -sum(period, 'purchasediscount');
+  const profit = sales - cost - expenses - adjustments + purchaseDiscounts;
   // An overpaid supplier or overdrawn bank changes side on the balance sheet.
   const supplier = totals.supplier ?? 0n;
   const advances = supplierDebits ?? (supplier > 0n ? supplier : 0n);
@@ -91,7 +92,7 @@ export function summarize(rows: Row[], supplierDebits?: bigint) {
     if (balance > 0n) assets += balance;
     else liabilities -= balance;
   }
-  const earnings = -sum(totals, 'sales', 'returns', 'cost', 'variance', 'damage', 'loss', ...expenseAccounts);
+  const earnings = -sum(totals, 'sales', 'returns', 'cost', 'variance', 'damage', 'loss', 'purchasediscount', ...expenseAccounts);
   const capital = -sum(totals, 'capital', 'drawings'),
     equity = capital + earnings;
   if (debit !== credit || assets !== liabilities + equity) fail('UNBALANCED_ENTRY');
@@ -104,6 +105,7 @@ export function summarize(rows: Row[], supplierDebits?: bigint) {
         gross: sales - cost,
         expenses,
         adjustments,
+        ...(purchaseDiscounts ? { purchaseDiscounts } : {}),
         profit,
         assets,
         liabilities,

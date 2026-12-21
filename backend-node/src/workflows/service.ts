@@ -1,4 +1,6 @@
 import { purchaseReference, receiptAliases } from '../operations/purchase-reference.js';
+import { invoiceDiscount } from '../operations/invoice-discount.js';
+import { discountLines } from '../operations/receipt-discount.js';
 import {post,postPayment} from '../books/post.js';
 import {businessDateRange} from '../businesses/date-range.js';
 import {lockCash} from '../finance/cash.js';
@@ -35,7 +37,20 @@ export class WorkflowService{
   }
   const d=await tx.purchaseDocument.findFirst({where:{id,businessId:bid,kind:'RECEIPT',status:'COMPLETED'},include:{lines:true}});if(!d?.locationId)fail('NOT_FOUND',404);
   await requireLocation(this.auth,tx,ctx,bid,d.locationId,'purchasing.view',false);const digits=currencyDigits(d.currency);
-  return {locationId:d.locationId,reference:purchaseReference(d),currency:d.currency,digits,lines:d.lines.map(l=>({id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.baseQuantity.toFixed(4),tax:'0.0000',total:l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits),unitCost:l.unitCost.toFixed(4)}))};
+  const lines=d.lines.map(l=>({
+   id:l.id,productId:l.productId,name:l.name,sku:l.sku,unit:l.unit,quantity:l.baseQuantity.toFixed(4),
+   tax:'0.0000',total:l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits),
+   unitCost:l.unitCost.toFixed(4),
+  }));
+  const discount=await invoiceDiscount(tx,bid,d.id);
+  if(discount>0n){
+   // Prorate the supplier credit only. The original unit costs still govern stock movements.
+   const credits=discountLines(lines.map(l=>({
+    productId:l.productId,baseQuantity:l.quantity,unitCost:l.unitCost,netAmount:l.total,
+   })),fixed(discount),d.currency,true);
+   for(const [index,line] of lines.entries())line.total=credits[index]!.netAmount;
+  }
+  return {locationId:d.locationId,reference:purchaseReference(d),currency:d.currency,digits,lines};
  }
  async sourceView(ctx:AuthContext,bid:string,kind:string,id:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,bid,'returns.view');const source=await this.source(tx,ctx,bid,kind,id),a=await requireLocation(this.auth,tx,ctx,bid,source.locationId,'returns.view',false);

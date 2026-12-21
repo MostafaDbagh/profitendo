@@ -1,3 +1,4 @@
+import { invoiceDiscountSql } from '../operations/invoice-discount.js';
 import type { Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { scaled } from '../operations/decimal.js';
@@ -93,16 +94,17 @@ export async function receiptTotals(tx: Tx, businessId: string, range: Range, sc
     Prisma.sql`WHEN ${currency} THEN ${currencyDigits(currency)}::int`), ' ');
   const [result] = await tx.$queryRaw<{ amount: string; largest: string }[]>`
     WITH amounts AS (
-      SELECT coalesce(l.net_amount,round(l.base_quantity * l.unit_cost, CASE d.currency ${precision} END)) AS amount
+      SELECT sum(l.amount) - ${invoiceDiscountSql} AS amount, max(l.amount) AS largest
       FROM purchase_documents d CROSS JOIN LATERAL (
-        SELECT base_quantity, unit_cost, net_amount
+        SELECT coalesce(net_amount,round(base_quantity * unit_cost, CASE d.currency ${precision} END)) AS amount
         FROM purchase_lines WHERE business_id = d.business_id AND document_id = d.id OFFSET 0
       ) l
       WHERE d.business_id = ${businessId}::uuid AND d.kind = 'RECEIPT' AND d.status = 'COMPLETED'
         AND d.completed_at >= ${range.gte} AND d.completed_at < ${range.lt}
         ${filterLocations(locations)}
+      GROUP BY d.business_id,d.id
     )
-    SELECT coalesce(sum(amount),0)::text AS amount, coalesce(max(amount),0)::text AS largest FROM amounts`;
+    SELECT coalesce(sum(amount),0)::text AS amount, coalesce(max(largest),0)::text AS largest FROM amounts`;
   checked(scaled(result!.largest));
   return { currencies: currencies.map(row => row.currency), amount: scaled(result!.amount) };
 }

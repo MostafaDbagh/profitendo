@@ -3,6 +3,7 @@ import {formatQuantity} from '../../lib/quantity';
 import {generatedSkuPrefix} from '../../lib/productSku';
 import {unitLabel} from '../catalogue-v2/units';
 import {csvCell} from './receiptCsvUtils';
+import {purchaseDiscountSummary} from './receiptDiscount';
 
 function csvAmount(value) {
   const [whole, fraction = ''] = value.split('.');
@@ -30,23 +31,24 @@ export function purchaseDocumentCsv(doc, fields, canViewCost, c) {
   ];
   if (doc.orderId) rows.push([c('linkedOrder'), doc.orderId]);
   if (doc.notes) rows.push([c('notes'), doc.notes]);
-  const discounted = showCost && Number(doc.discount)>0 && doc.invoiceTotal != null;
-  if (discounted) {
+  const summary = showCost && purchaseDiscountSummary(doc);
+  const discounted = summary?.lineDiscounted;
+  if (summary) {
     rows.push([c('documentCurrency'),doc.currency],
-      [c('beforeDiscount'),money(scaled(doc.invoiceTotal)+scaled(doc.discount))],
-      [c('receiptDiscount'),csvAmount(doc.discount)],
+      ...summary.rows.map(({label,amount}) => [c(label),csvAmount(amount)]),
       [c('afterDiscount'),csvAmount(doc.invoiceTotal)]);
-  } else if (showCost) rows.push([c('documentCurrency'), doc.currency], [c('totalValue'), csvAmount(doc.totalValue)]);
-
-  if (!discounted && showCost && doc.invoiceTotal != null) {
-    rows.push([c('invoiceTotal'), csvAmount(doc.invoiceTotal)]);
+  } else if (showCost) {
+    rows.push([c('documentCurrency'), doc.currency], [c('totalValue'), csvAmount(doc.totalValue)]);
+    if (doc.invoiceTotal != null) rows.push([c('invoiceTotal'), csvAmount(doc.invoiceTotal)]);
   }
 
   const hasPacks = !planned && doc.lines.some(line => line.packName);
   const headers = planned ? ['productName', 'quantity', 'receivedQuantity'] : [
     'productName', 'sku', 'barcodes', 'unit',
     ...(hasPacks ? ['packName', 'quantity', 'unitsPerPack'] : []), 'baseQuantity',
-    ...(order ? ['receivedQuantity'] : []), ...(discounted ? ['unitCost','beforeDiscount','receiptDiscount','netUnitCost','afterDiscount'] : showCost ? ['unitCost', 'totalValue'] : []),
+    ...(order ? ['receivedQuantity'] : []),
+    ...(discounted ? ['unitCost','beforeDiscount',summary.invoiceDiscounted?'itemDiscount':'receiptDiscount','netUnitCost','afterDiscount']
+      : showCost ? ['unitCost', 'totalValue'] : []),
   ];
   rows.push([], headers.map(c));
   if (planned) {

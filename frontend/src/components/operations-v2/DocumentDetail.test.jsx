@@ -192,6 +192,49 @@ test('discounted CSV reconciles zero-share lines to the currency-rounded payable
  expect(csv.match(/"0.0050","0.01","0.00","0.0050","0.01"/g)).toHaveLength(2);
 });
 
+test.each(['ar','en'])('shows an additional discount only on the invoice total and keeps line costs in CSV (%s)',async lang=>{
+ const c=operationsCopy[lang];
+ doc={...doc,status:'COMPLETED',discount:'90.0000',invoiceDiscount:'90.0000',invoiceTotal:'804.0000',totalValue:'804.00000000',
+  lines:[{...doc.lines[0],quantity:'6',baseQuantity:'6',unitCost:'149.0000',lineTotal:'894.00000000'}]};
+ await render({},lang);
+ expect(host.querySelector('thead').textContent).toContain(c.unitCost);
+ expect(host.textContent).not.toContain(c.netUnitCost);
+ expect([...host.querySelectorAll('tbody td')].slice(-2).map(cell=>cell.textContent)).toEqual(['149.00','894.00']);
+ for(const amount of ['894.00 USD','−90.00 USD','804.00 USD'])expect(host.textContent).toContain(amount);
+ button(c.exportDocumentCsv).click();
+ const {csv}=downloadCsv.mock.calls[0][0];
+ expect(csv).toContain('"'+c.beforeDiscount+'","894.00"');
+ expect(csv).toContain('"'+c.receiptDiscount+'","90.00"');
+ expect(csv).toContain('"'+c.afterDiscount+'","804.00"');
+ expect(csv).toContain('"149.0000","894.00"');
+ expect(csv).not.toContain(c.netUnitCost);
+ expect(csv).not.toContain(c.itemDiscount);
+});
+
+test('separates existing item discounts and the additional invoice discount without deducting either twice',async()=>{
+ doc={...doc,status:'COMPLETED',discount:'96.0000',invoiceDiscount:'90.0000',invoiceTotal:'804.0000',totalValue:'804.00000000',
+  lines:[{...doc.lines[0],quantity:'6',baseQuantity:'6',unitCost:'149.0000',originalUnitCost:'150.0000',lineTotal:'894.00000000'}]};
+ await render();
+ button(operationsCopy.en.exportDocumentCsv).click();
+ const {csv}=downloadCsv.mock.calls[0][0];
+ for(const [label,value] of [['Before discount','900.00'],['Item discounts','6.00'],['Item subtotal','894.00'],
+  ['Invoice discount','90.00'],['Net total','804.00']]){
+  expect(host.textContent).toContain(label);
+  expect(host.textContent).toContain(value+' USD');
+  expect(csv).toContain('"'+label+'","'+value+'"');
+ }
+ expect(csv).toContain('"150.0000","900.00","6.00","149.0000","894.00"');
+});
+
+test('hides invoice discounts in both details and CSV when costs are restricted',async()=>{
+ doc={...doc,status:'COMPLETED',discount:'1.0000',invoiceDiscount:'1.0000',invoiceTotal:'5.0000',totalValue:'5.00000000'};
+ await render({'catalogue.cost':false});
+ button(operationsCopy.en.exportDocumentCsv).click();
+ for(const text of [host.textContent,downloadCsv.mock.calls[0][0].csv]){
+  expect(text).not.toMatch(/Invoice discount|Before discount|Net total|USD/);
+ }
+});
+
 test.each(['ar','en'])('owner reviews metadata and reason before submitting a completed receipt correction (%s)', async lang=>{
  const c=operationsCopy[lang];
  doc={...doc,status:'COMPLETED',supplierReference:'ABC',invoiceTotal:'6.0000',revision:3};
@@ -255,6 +298,7 @@ test.each(['ar','en'])('reviews and posts the discount and document details once
  act(()=>button(c.reviewAmendment).click());
  expect(writes()).toHaveLength(0);
  const modal=host.querySelector('[role=dialog]');
+ expect(modal.textContent).toContain(c.amendDiscountImpact);
  for(const part of ['OLD','NEW','900 SYP','100 SYP','Supplier rebate'])expect(modal.textContent).toContain(part);
  act(()=>button(c.back,modal).click());
  expect(field('#late-discount-total').value).toBe('900');
