@@ -8,6 +8,7 @@ import {barcode,productSchema,type ImportMatchKey} from './contracts.js';
 import {baseUnits} from './references.js';
 import {importCandidates,ReceiptMatchIndex} from './receipt-matches.js';
 import {present as presentProduct} from './service.js';
+import {productNameChecks} from './product-names.js';
 
 const itemSchema=productSchema.pick({name:true,sku:true,unit:true,purchasePrice:true,sellingPrice:true})
  .extend({sku:productSchema.shape.sku.optional(),barcode:barcode.optional()}).strict();
@@ -34,6 +35,8 @@ export async function addReceiptProducts(auth:AuthService,ctx:AuthContext,busine
   // earlier in this file. Replaying a committed batch finds those products.
   await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
   const found=await importCandidates(tx,businessId,valid.flatMap(identifiers));
+  const checks=await productNameChecks(tx,businessId,valid.map(item=>item.name));
+  const newNames=new Set<string>();
   const index=new ReceiptMatchIndex(found);
   const known=new Map(found.map(p=>[p.id,{sku:p.sku,active:p.active}]));
   const custom=valid.map(p=>p.unit).filter(u=>!baseUnits.includes(u));
@@ -52,6 +55,9 @@ export async function addReceiptProducts(auth:AuthService,ctx:AuthContext,busine
     continue;
    }
    if(!units.has(item.unit)){results.push({error:'UNIT'});continue;}
+   const check=checks.get(item.name)!;
+   if(check.taken||newNames.has(check.key)){results.push({error:'PRODUCT_NAME_EXISTS'});continue;}
+   newNames.add(check.key);
    const id=randomUUID(),sku=item.sku??'PRD-'+randomUUID().toUpperCase();
    const {barcode,...fields}=item;
    const record={...fields,businessId,id,sku,active:true};

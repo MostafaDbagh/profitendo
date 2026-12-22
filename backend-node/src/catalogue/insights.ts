@@ -12,7 +12,7 @@ export async function productInsights(auth:AuthService,ctx:AuthContext,businessI
  const scope={businessId,...(a.permissions['locations.all']?{}:{assignments:{some:{businessId,membershipId:a.membership.id}}})};
  const locations=stock||sales?await tx.location.findMany({where:scope,select:{id:true,name:true,archivedAt:true}}):[];
  const active=locations.filter(l=>!l.archivedAt),locationIds=locations.map(l=>l.id);
- const productWhere:Prisma.ProductWhereInput={businessId,...(q.state==='all'?{}:{active:q.state==='active'}),...(q.search?{OR:[{name:{contains:q.search,mode:'insensitive' as const}},{sku:{contains:q.search,mode:'insensitive' as const}},{barcodes:{some:{value:q.search}}}]}:{})};
+ const productWhere:Prisma.ProductWhereInput={businessId,deletedAt:null,...(q.state==='all'?{}:{active:q.state==='active'}),...(q.search?{OR:[{name:{contains:q.search,mode:'insensitive' as const}},{sku:{contains:q.search,mode:'insensitive' as const}},{barcodes:{some:{value:q.search}}}]}:{})};
  const selectedIds=q.productIds && [...new Set(q.productIds)];
  if(selectedIds)productWhere.id={in:selectedIds};
  const paginated=q.filter==='all'&&!q.export;

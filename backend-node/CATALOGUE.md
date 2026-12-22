@@ -1,9 +1,31 @@
 # Catalogue — current local implementation
 
-Updated 20 December 2026. Product CRUD/import, managed categories and units,
+Updated 22 December 2026. Product CRUD/import, managed categories and units,
 images, pack setup and retirement are implemented. Existing historical units and
 pack factors are immutable. The earlier implementation notes below retain their
-original verification history; this section supersedes their remaining-work lists.
+original verification history. This section supersedes their remaining-work lists.
+
+- Apply Prisma migration `202612220001_product_deletion_and_names` before the
+  new API. Each business reserves its own product names across all categories,
+  codes and statuses, including inactive and deleted products. PostgreSQL compares
+  Unicode NFKC text after removing invisible formatting marks and Arabic tatweel,
+  collapsing spaces and ignoring case. A database trigger rejects collisions on
+  creation and rename. Existing duplicates keep their IDs, balances and history.
+  Review these individually before renaming or deleting one.
+- Manual entry, editing and receipt creation report `PRODUCT_NAME_EXISTS`.
+  Import preview requires correcting or excluding repeated names. Confirmation
+  rechecks names even for older previews. Keep is available only for identifier
+  conflicts among differently named products.
+- `DELETE /products/:id` takes `{confirm:true, revision, onHand}` with the exact
+  confirmed total as a decimal string. It requires an active subscription,
+  catalogue view and delete, inventory view and access to all locations.
+  Removing positive stock also requires stock count approval. A changed revision
+  or total, reserved stock or outstanding transfers block deletion.
+- Deletion posts a stock movement and writes off the remaining inventory value
+  per location, removes the balance rows and marks the product deleted in one
+  transaction. Posted invoices and movement history remain intact. The name, SKU
+  and barcodes stay reserved. Only the read-only `GET /products?state=deleted`
+  tab lists deleted products. Deactivation keeps stock and remains reversible.
 
 - `/products/references`: view/create up to 500 tenant-specific CATEGORY/UNIT
   definitions. Codes/names are fixed; PATCH `/:id` with revision/active retires or
@@ -31,13 +53,13 @@ original verification history; this section supersedes their remaining-work list
 - Custom unit codes display consistently in operational documents and receipts.
   Base-unit product prices apply to pack quantities through exact conversion.
 - All controls preserve the existing bilingual styles, labels, placeholders and
-  role boundaries. Catalogue APIs expose no stock mutation.
+  role boundaries. Product deletion is the only catalogue action that removes stock.
 
 ## Earlier implementation notes
 
 ### Product catalogue — Service 7, part 1
 
-Product registration and stock receiving are separate. This service has no stock
+Product registration and stock receiving are separate. Registration has no stock
 quantity field and performs no stock movements. Migration 009 adds tenant-scoped
 products and multiple barcodes, protected by tenant-qualified foreign keys.
 
@@ -133,10 +155,9 @@ concurrent confirmation and browser flows. No real customer workbook was used.
 ### Duplicate review and verification — 22 November 2026
 
 Duplicates are shown for existing tenant products and earlier accepted rows in the
-same file. SKU/barcode conflicts block confirmation in review mode; matching names
-(normalized case, Unicode and whitespace) are warnings, since distinct products can
-share a name. No exported rows are silently skipped. Exclude removes duplicate rows
-from the proposed import only; it never deletes an existing product. Keep preserves
+same file. SKU/barcode conflicts block confirmation in review mode. Matching names
+block both review and keep modes. No exported rows are silently skipped. Exclude
+removes duplicate rows from the proposed import only. Keep preserves
 names and prices, generates a new SKU only for a conflicting SKU, and removes only
 conflicting barcodes. The resulting values are previewed before a separate confirm.
 Existing products are never overwritten. Identifier uniqueness is rechecked at commit.

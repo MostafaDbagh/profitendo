@@ -30,7 +30,7 @@ const event=(doc:any,quantity:string,kind='RECEIVE',extra:Record<string,unknown>
 const record=(doc:any,input:object,who=owner)=>write(`/${doc.id}/events`,input,who);
 async function stock(locationId:string,productId=product){return (await db.stockBalance.findFirst({where:{businessId:business,locationId,productId}}))?.onHand.toFixed(4)??'0.0000';}
 async function funded(quantity='100'){
- const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product',unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
+ const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product '+randomUUID(),unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
  await auth.transaction(tx=>postStock(tx,{businessId:business,locationId:source,productId:p.id,delta:quantity,type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));return p.id;
 }
 beforeAll(async()=>{
@@ -172,6 +172,17 @@ it('guards an empty destination with drafts and transit, preserving route snapsh
  expect((await get(`/${next.id}`)).body.destinationName).toBe('Empty branch');
  expect((await record(next,event(next,'10','RETURN'))).status).toBe(200);
  expect((await archive()).status).toBe(200);
+});
+it('blocks product deletion while the entire balance is in transit',async()=>{
+ const p=await funded('2'),doc=await moving({lines:[{productId:p,quantity:'2'}]});
+ expect(await stock(source,p)).toBe('0.0000');
+ const result=await request(app).delete(`/api/businesses/${business}/products/${p}`)
+  .set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token))
+  .send({revision:0,onHand:'0',confirm:true});
+ expect(result.status,result.text).toBe(409);
+ expect(result.body.error.code).toBe('PRODUCT_STOCK_COMMITTED');
+ expect((await record(doc,event(doc,'2'))).status).toBe(200);
+ expect(await stock(destination,p)).toBe('2.0000');
 });
 it('rejects overflow at destination and preserves the full in-transit quantity',async()=>{
  const p=await funded('2'),doc=await moving({lines:[{productId:p,quantity:'2'}]});

@@ -57,6 +57,7 @@ const labels = {
     'التقارير المحاسبية متاحة في خطتي النمو والاحترافية.',
   ],
   FIFO_ACTIVATION: ['Started using the oldest purchase cost first', 'بدء اعتماد تكلفة الدفعة الأقدم أولاً'],
+  PRODUCT_DELETED: ['Product deleted', 'حذف منتج'],
   CATALOGUE_COST: ['Purchase cost updated', 'تعديل تكلفة الشراء'],
   TRANSFER_OUT: ['Stock sent to another location', 'بضاعة محوّلة إلى موقع آخر'],
   TRANSFER_IN: ['Stock received from another location', 'بضاعة مستلمة من موقع آخر'],

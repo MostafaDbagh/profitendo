@@ -28,7 +28,7 @@ const checkoutBody=(doc:any,extra:Record<string,unknown>={})=>({clientKey:random
 const checkout=(doc:any,input=checkoutBody(doc),who=owner)=>write(`/${doc.id}/checkout`,input,who);
 async function stock(locationId:string,productId=product){return (await db.stockBalance.findFirst({where:{businessId:business,locationId,productId}}))?.onHand.toFixed(4)??'0.0000';}
 async function funded(quantity='100'){
- const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product',unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
+ const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product '+randomUUID(),unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
  await auth.transaction(tx=>postStock(tx,{businessId:business,locationId:source,productId:p.id,delta:quantity,unitCost:'2',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));return p.id;
 }
 beforeAll(async()=>{
@@ -158,7 +158,7 @@ it('allows activation retries and status review after an activated business grow
 });
 
 async function supplierVarianceFixture(openingCost:string,receiptCost:string,quantity='3'){
- const p=await db.product.create({data:{businessId:business,sku:`VAR-${randomUUID().slice(0,8).toUpperCase()}`,name:'Supplier return variance',unit:'PIECE',purchasePrice:'99',sellingPrice:'100'}});
+ const p=await db.product.create({data:{businessId:business,sku:`VAR-${randomUUID().slice(0,8).toUpperCase()}`,name:'Supplier return variance '+randomUUID(),unit:'PIECE',purchasePrice:'99',sellingPrice:'100'}});
  await auth.transaction(tx=>postStock(tx,{businessId:business,locationId:source,productId:p.id,delta:quantity,unitCost:openingCost,type:'TEST_RECEIPT',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'Older cost layer',actorId:owner.user.id,notes:''}));
  const supplier=await apiPost('/operations/suppliers',{code:`VAR-${randomUUID().slice(0,8).toUpperCase()}`,name:'Variance supplier'});expect(supplier.status,supplier.text).toBe(201);
  let receipt=await apiPost('/operations/purchases',{clientKey:randomUUID(),kind:'RECEIPT',locationId:source,supplierId:supplier.body.id,documentDate:new Date().toISOString().slice(0,10),lines:[{productId:p.id,quantity,unitCost:receiptCost}]});expect(receipt.status,receipt.text).toBe(201);

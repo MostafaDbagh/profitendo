@@ -25,7 +25,8 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
  // cover concurrent inserts as well as concurrent changes to an existing balance.
  await tx.$executeRaw`INSERT INTO stock_balances(id,business_id,location_id,product_id) VALUES(${randomUUID()}::uuid,${key.businessId}::uuid,${key.locationId}::uuid,${key.productId}::uuid) ON CONFLICT(business_id,location_id,product_id) DO NOTHING`;
  await tx.$queryRaw`SELECT id FROM stock_balances WHERE business_id=${key.businessId}::uuid AND location_id=${key.locationId}::uuid AND product_id=${key.productId}::uuid FOR UPDATE`;
- const balance=await tx.stockBalance.findUniqueOrThrow({where:{businessId_locationId_productId:key},select:{id:true,onHand:true,costBasisQuantity:true,costBasisValue:true,carryingValue:true,reserved:true,product:{select:{purchasePrice:true}}}});
+ const balance=await tx.stockBalance.findUniqueOrThrow({where:{businessId_locationId_productId:key},select:{id:true,onHand:true,costBasisQuantity:true,costBasisValue:true,carryingValue:true,reserved:true,product:{select:{purchasePrice:true,deletedAt:true}}}});
+ if(balance.product.deletedAt)throw new ApiError(409,'PRODUCT_DELETED','Product deleted');
  const next=scaled(balance.onHand.toFixed(4))+scaled(delta);
  if(next<scaled(balance.reserved.toFixed(4)))throw new ApiError(409,'INSUFFICIENT_STOCK','Insufficient available stock');
  const business=await tx.business.findUniqueOrThrow({where:{id:input.businessId}});
@@ -97,7 +98,7 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
  const balances=pending.map(l=>({id:randomUUID(),product:l.productId,qty:l.quantity}));
  // Price the exact quantities returned by the write. This avoids reading
  // stock balances again and a second relation query for catalogue prices.
- const updated=await tx.$queryRaw<{product:string;quantity:string;price:string;held:string|null}[]>`
+ const updated=await tx.$queryRaw<{product:string;quantity:string;price:string;held:string|null;deleted:boolean}[]>`
   WITH received AS (
   INSERT INTO stock_balances (id,business_id,location_id,product_id,on_hand)
   SELECT r.id,${businessId}::uuid,${locationId}::uuid,r.product,r.qty
@@ -108,8 +109,9 @@ export async function postReceiptStock(tx:Tx,doc:{businessId:string;locationId:s
   WHERE stock_balances.on_hand+EXCLUDED.on_hand<=99999999999999.9999
   RETURNING business_id,product_id,on_hand,carrying_value
   )
-  SELECT r.product_id AS product, r.on_hand::text AS quantity, p.purchase_price::text AS price,r.carrying_value::text AS held
+  SELECT r.product_id AS product, r.on_hand::text AS quantity, p.purchase_price::text AS price,r.carrying_value::text AS held,p.deleted_at IS NOT NULL AS deleted
   FROM received r JOIN products p ON p.business_id=r.business_id AND p.id=r.product_id`;
+ if(updated.some(row=>row.deleted))throw new ApiError(409,'PRODUCT_DELETED','Product deleted');
  if(updated.length!==balances.length)throw new ApiError(422,'QUANTITY_OVERFLOW','Quantity exceeds supported limit');
  const acquiredAt=new Date().toISOString(),layers:ReturnType<typeof fifoLayerData>[]=[];
  const digits=currencyDigits(business.currency);

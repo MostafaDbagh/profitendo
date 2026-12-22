@@ -40,8 +40,9 @@ afterEach(() => {
 });
 
 async function render(lang, canCreate = true, settings = {}) {
+  window.history.replaceState({}, '', '/business-v2?tab=catalogue');
   localStorage.setItem('profitlens_lang', lang);
-  const context = { business: { id: 'shop', ...settings.business }, permissions: { 'business.edit': Boolean(settings.onPatch), 'catalogue.create': canCreate, 'catalogue.cost': canCreate } };
+  const context = { business: { id: 'shop', ...settings.business }, permissions: { 'business.edit': Boolean(settings.onPatch), 'catalogue.create': canCreate, 'catalogue.cost': canCreate, ...settings.permissions } };
   const api = async (path, options) => {
     const url = new URL(path, 'https://app.example.test');
     paths.push(url);
@@ -49,6 +50,7 @@ async function render(lang, canCreate = true, settings = {}) {
     if (url.searchParams.get('export') === 'true' && settings.onExport) return settings.onExport();
     if (url.searchParams.get('export') === 'true') return { filename: 'products.csv', csv: 'SKU,Name\r\n001-MILK,Milk' };
     if (url.pathname.endsWith('/product-imports/template')) return { filename: 'product-import-template.' + url.searchParams.get('format'), fileBase64: btoa('template') };
+    if (options?.method === 'DELETE') return settings.onDelete(url.pathname,options.body);
     if (options?.method === 'PATCH') return settings.onPatch(options.body);
     if (options?.method === 'POST') {
       expect(options.body.name).toBe('Lemon');
@@ -65,7 +67,7 @@ async function render(lang, canCreate = true, settings = {}) {
     }
     const term = url.searchParams.get('search')?.toLowerCase() ?? '';
     const items = url.pathname.endsWith('/references') ? [] : products.filter(product =>
-      (product.active || url.searchParams.get('state') === 'all') &&
+      (url.searchParams.get('state')==='deleted' ? product.deletedAt : product.active || url.searchParams.get('state') === 'all') &&
       (product.name.toLowerCase().includes(term) || product.sku.toLowerCase().includes(term) || product.barcodes?.includes(term)));
     const page=Number(url.searchParams.get('page')||1);
     return { items:items.slice((page-1)*25,page*25), page, pageSize:25, total: items.length, currency:'USD' };
@@ -91,7 +93,7 @@ function press(input, key) {
 
 test('the Arabic products toolbar keeps search, options and export together while a suggestion is selected', async () => {
   const input = await render('ar');
-  const toggle = host.querySelector('button[aria-controls]');
+  const toggle = host.querySelector('button[aria-controls][aria-expanded]');
   const row = toggle.parentElement;
   expect(row.children[0].contains(input)).toBe(true);
   expect(row.children[1]).toBe(toggle);
@@ -100,7 +102,7 @@ test('the Arabic products toolbar keeps search, options and export together whil
   expect(input.getAttribute('aria-expanded')).toBe('true');
   expect(host.querySelector('[role="option"]').textContent).toContain('001-MILK');
   press(input, 'ArrowDown');
-  expect(host.querySelector('[aria-selected="true"]').id).toBe(input.getAttribute('aria-activedescendant'));
+  expect(host.querySelector('[role="option"][aria-selected="true"]').id).toBe(input.getAttribute('aria-activedescendant'));
   await act(async () => press(input, 'Enter'));
   expect(input.value).toBe('001-MILK');
   expect(host.querySelector('[role="listbox"]')).toBeNull();
@@ -435,4 +437,71 @@ test.each(['ar','en'])('scoped editor sees purchase cost without submitting a sh
  const body=api.mock.calls.at(-1)[1].body;
  expect(body.name).toBe('Fresh milk');
  expect(body).not.toHaveProperty('purchasePrice');
+});
+
+const deletionPermissions={
+  'catalogue.edit':true,'catalogue.delete':true,'locations.all':true,'locations.view':true,
+  'inventory.view':true,'counts.approve':true,
+};
+const stocked={...milk,revision:7,onHand:'250.1250',available:'250.1250',category:'Dairy'};
+const deleteButton=()=>host.querySelector('button[aria-label="Delete product: Milk"],button[aria-label="حذف المنتج: Milk"]');
+const dialogButtons=()=>host.querySelectorAll('[role=dialog] button:not([aria-label])');
+
+test.each(['ar','en'])('deleting requires confirmation, clears stock selection and opens a searchable read-only history (%s)',async lang=>{
+  const products=[{...stocked}];
+  let finish;
+  const onDelete=jest.fn(()=>new Promise(resolve=>{finish=resolve;}));
+  await render(lang,true,{products,permissions:deletionPermissions,onDelete});
+  act(()=>host.querySelector('tbody input[type=checkbox]').click());
+  act(()=>deleteButton().click());
+  const dialog=host.querySelector('[role=dialog]');
+  expect(dialog.textContent).toContain('250.125');
+  expect(dialog.textContent).toContain('Dairy');
+  expect(dialog.textContent).toContain('Milk');
+  act(()=>dialogButtons()[0].click());
+  expect(onDelete).not.toHaveBeenCalled();
+  expect(host.querySelector('[role=dialog]')).toBeNull();
+  act(()=>deleteButton().click());
+  const confirm=dialogButtons()[1];
+  act(()=>{confirm.click();confirm.click();});
+  expect(onDelete).toHaveBeenCalledTimes(1);
+  expect(onDelete).toHaveBeenCalledWith('/businesses/shop/products/milk',{revision:7,confirm:true,onHand:'250.1250'});
+  expect(confirm.disabled).toBe(true);
+  expect(host.querySelector('tbody').textContent).toContain('Milk');
+  products[0].active=false;
+  products[0].deletedAt='2026-12-22T12:00:00Z';
+  await act(async()=>finish({id:'milk',deletedAt:products[0].deletedAt}));
+  expect(host.querySelector('tbody').textContent).not.toContain('Milk');
+  expect(host.textContent).toContain(businessCopy[lang].productDeleted);
+  expect(host.textContent).not.toMatch(/Clear selection|إلغاء التحديد/);
+  await act(async()=>press(host.querySelectorAll('[role="tab"]')[1],'Enter'));
+  expect(paths.at(-1).searchParams.get('state')).toBe('deleted');
+  expect(host.querySelector('tbody').textContent).toContain('Milk');
+  expect(deleteButton()).toBeNull();
+  expect(host.querySelector('input[type=checkbox]')).toBeNull();
+  const search=host.querySelector('#deleted-product-search');
+  await type(search,'Missing');
+  expect(host.textContent).toMatch(/No matching deleted products|لا توجد منتجات محذوفة مطابقة/);
+  await type(search,'00123');
+  expect(host.querySelector('tbody').textContent).toContain('Milk');
+});
+
+test.each(['catalogue.delete','locations.all','locations.view','inventory.view','counts.approve'])(
+  'stocked product deletion is hidden without %s',async permission=>{
+    await render('en',true,{products:[stocked],permissions:{...deletionPermissions,[permission]:false}});
+    expect(deleteButton()).toBeNull();
+    expect(host.querySelector('button[aria-label="Edit product: Milk"]')).toBeTruthy();
+  });
+
+test('stale stock cannot be deleted again without reloading the row',async()=>{
+  const onDelete=jest.fn().mockRejectedValue(new Error('REVISION_CONFLICT'));
+  await render('en',true,{products:[stocked],permissions:deletionPermissions,onDelete});
+  act(()=>deleteButton().click());
+  await act(async()=>dialogButtons()[1].click());
+  expect(host.querySelector('[role=alert]').textContent).toContain('Reload');
+  expect(dialogButtons()[1].textContent).toBe(businessCopy.en.reload);
+  await act(async()=>dialogButtons()[1].click());
+  expect(host.querySelector('[role=dialog]')).toBeNull();
+  expect(onDelete).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('tbody').textContent).toContain('Milk');
 });

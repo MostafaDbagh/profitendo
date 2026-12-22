@@ -1,4 +1,5 @@
 import { parseCsv } from './csv.js';
+import { productNameChecks } from './product-names.js';
 import { baseUnits } from './references.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -40,6 +41,9 @@ async function insertProducts(tx: Tx, businessId: string, userId: string, import
     return { ...product, id: randomUUID() };
   });
   const conflict = () => new ApiError(409, 'IMPORT_CONFLICT', 'Catalogue changed; preview again');
+  const checks = await productNameChecks(tx, businessId, products.map(p => p.name));
+  const keys = new Set([...checks.values()].map(check => check.key));
+  if (keys.size !== products.length || [...checks.values()].some(check => check.taken)) throw conflict();
   const inserted = await tx.$executeRaw`
     INSERT INTO products (id, business_id, sku, name, category, subcategory, brand, description, unit,
                            purchase_price, selling_price, minimum_stock, active)
@@ -105,9 +109,9 @@ export class ProductImportService {
       await requireSubscription(tx,businessId);
       const identifierIssues:Issue[]=[];
       const duplicates:{row:number;name:string;sku:string;fields:string[];action:string}[]=[];
-      const normalizeName=(name:string)=>name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
-      const catalogue=await tx.product.findMany({where:{businessId},select:{name:true,sku:true}});
-      const names=new Set(catalogue.map(p=>normalizeName(p.name)));
+      const checks=await productNameChecks(tx,businessId,rows.map(r=>r.product.name));
+      const names=new Set<string>();
+      const catalogue=await tx.product.findMany({where:{businessId,sku:{in:rows.map(r=>r.product.sku)}},select:{sku:true}});
       const selected:Parsed[]=[];
       // Only accepted rows reserve identifiers; excluded rows cannot suppress later valid rows.
       const usedSkus=new Set(catalogue.map(p=>p.sku));
@@ -117,17 +121,19 @@ export class ProductImportService {
         const fields:string[]=[];
         if(usedSkus.has(product.sku))fields.push('sku');
         if(product.barcodes.some(value=>usedBarcodes.has(value)))fields.push('barcodes');
-        if(names.has(normalizeName(product.name)))fields.push('name');
+        const check=checks.get(product.name)!;
+        if(check.taken||names.has(check.key))fields.push('name');
         for(const field of fields.filter(field=>field!=='name'))identifierIssues.push({row,field,code:'IDENTIFIER_EXISTS'});
         if(fields.length){
           duplicates.push({row,name:product.name,sku:product.sku,fields,action:duplicateMode});
           if(duplicateMode==='skip'){skipped++;continue;}
+          if(fields.includes('name'))issues.push({row,field:'name',code:'PRODUCT_NAME_EXISTS'});
           if(duplicateMode==='keep'){
             if(fields.includes('sku'))product.sku=`PRD-${randomUUID().toUpperCase()}`;
             product.barcodes=product.barcodes.filter(value=>!usedBarcodes.has(value));
           }
         }
-        selected.push(entry);usedSkus.add(product.sku);product.barcodes.forEach(value=>usedBarcodes.add(value));names.add(normalizeName(product.name));
+        selected.push(entry);usedSkus.add(product.sku);product.barcodes.forEach(value=>usedBarcodes.add(value));names.add(check.key);
       }
       rows.splice(0,rows.length,...selected);
       const allIssues=[...issues,...(duplicateMode==='review'?identifierIssues:[])];
@@ -161,6 +167,11 @@ export class ProductImportService {
       const completedAt=new Date();await tx.productImport.update({where:{id},data:{status:'COMPLETED',completedAt,payload:''}});
       await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'products.imported',targetId:id,changes:{count:rows.length}}});
       return {id,count:rows.length,completedAt};
-    });}catch(error){if((error as {code?:string}).code==='P2002')throw new ApiError(409,'IMPORT_CONFLICT','Catalogue changed; preview again');throw error;}
+    });}catch(error){
+      // A name may have been claimed after preview, including previews made before the name guard.
+      const e=error as {code?:string;meta?:{code?:string;driverAdapterError?:{cause?:{originalCode?:string}}}};
+      if(e.code==='P2002'||(e.code==='P2010'&&(e.meta?.code==='23505'||e.meta?.driverAdapterError?.cause?.originalCode==='23505')))throw new ApiError(409,'IMPORT_CONFLICT','Catalogue changed; preview again');
+      throw error;
+    }
   }
 }

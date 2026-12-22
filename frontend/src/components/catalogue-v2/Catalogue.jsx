@@ -1,10 +1,10 @@
 import { generatedSkuPrefix } from '../../lib/productSku';
 import CustomizableTable from '../business-v2/CustomizableTable';
-import {rowButtonClass} from '../page-layout/tokens';
+import {rowButtonClass,stack} from '../page-layout/tokens';
 import TableStatus from '../page-layout/TableStatus';
 import {PageLayout, PageSummaryBadge} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import {Info,Pencil,Plus,Upload} from 'lucide-react';
+import {Info,Pencil,Plus,Trash2,Upload} from 'lucide-react';
 import PageToolbar, { TableCsvButton } from '../page-layout/PageToolbar';
 import CopyableCode from '@/components/CopyableCode';
 import {downloadCsv} from '../completion-v2/Shared';
@@ -15,17 +15,23 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 import {errorText} from '../business-v2/feedbackCopy';
 import { Feedback, Modal, Pager, Select } from '../business-v2/UI';
+import {Tabs, TabsContent, TabsList, TabsTrigger} from '../ui/tabs';
+import DeleteProduct from './DeleteProduct';
+import DeletedProducts from './DeletedProducts';
 import ProductForm from './ProductForm';
 import ProductImport from './ProductImport';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 export default function Catalogue({context,api,c,lang,reload:refreshContext,initialAction}){
   const path=`/businesses/${context.business.id}/products`,cost=context.permissions['catalogue.cost'],manage=context.permissions['catalogue.edit'],create=context.permissions['catalogue.create'];
+  const [tab,setTab]=useState('current');
+  const [deleting,setDeleting]=useState(null);
   const [page,setPage]=useState(1),[state,setState]=useState('active'),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[edit,setEdit]=useState(() => ['new','setup'].includes(initialAction) && create && cost ? {product:null} : null),[importing,setImporting]=useState(false),[notice,setNotice]=useState('');
   const [filter,setFilter]=useState('all'),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
   const [selectedIds,setSelectedIds]=useState(()=>new Set());
   const exportRequest=useRef(null);
   useEffect(()=>()=>exportRequest.current?.abort(),[]);
   const stock=context.permissions['inventory.view']&&context.permissions['locations.view'],sales=context.permissions['sales.view']&&context.permissions['locations.view'];
+  const canDelete=stock&&context.permissions['catalogue.delete']&&context.permissions['locations.all'];
   const numberFormat=useMemo(()=>new Intl.NumberFormat(lang==='ar'?'ar-u-nu-latn':'en',{maximumFractionDigits:4}),[lang]);
   const quantity=value=>numberFormat.format(Number(value??0));
   const insightsPath=`${path}/insights?page=${page}&state=${state}&search=${encodeURIComponent(query)}&filter=${filter}`;
@@ -52,7 +58,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
   const found=lookup.data?.product;
   const lookingUp=Boolean(submittedCode&&!lookup.data&&!lookup.error);
   const lookupError=lookup.error==='PRODUCT_NOT_FOUND'?'':lookup.error;
-  const {data,error,reload}=useResource(api,insightsPath);
+  const {data,error,reload}=useResource(api,tab==='current'?insightsPath:null);
   const pageIds=data?.items.map(product=>product.id)??[];
   const pageSelectedCount=pageIds.filter(id=>selectedIds.has(id)).length;
   function selectProducts(ids,checked){
@@ -122,6 +128,21 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
     setNotice(saved?'saved':'');
     if(created)refreshContext();
   }
+  function finishDelete(){
+    selectProducts([deleting.id],false);
+    setDeleting(null);
+    setSubmittedCode('');
+    setNotice('productDeleted');
+    if(page>1&&data?.items.length===1)setPage(page-1);
+    else reload();
+  }
+  function changeTab(value){
+    setTab(value);
+    setNotice('');
+    setSubmittedCode('');
+    setSelectedIds(new Set());
+    setExportError('');
+  }
   const savedLabels=context.business.actionLabels?.[lang] ?? {};
   const defaults={
     catalogue:c('catalogue'), importProducts:c('importProducts'), search:c('search'),
@@ -142,12 +163,22 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
      visible:!!context.permissions['catalogue.manage'],onClick:event=>{trigger.current=event.currentTarget;setReferences(true);}},
   ];
   const currency=data?.currency ?? context.business.baseCurrency;
-  return <PageLayout title={displayLabel('catalogue')}
+  const tabClass='min-h-9 min-w-0 whitespace-normal px-2 text-center text-slate-600 data-[state=active]:bg-white data-[state=active]:text-emerald-800 sm:px-4';
+  return <Tabs dir={ar?'rtl':'ltr'} value={tab} onValueChange={changeTab} className="min-w-0">
+    <PageLayout title={displayLabel('catalogue')}
     titleMeta={currency && <PageSummaryBadge>
       <span>{c('pricesCurrency')}:</span> <bdi dir="ltr" className="font-semibold">{currency}</bdi>
     </PageSummaryBadge>}
-    actions={actions} pagination={data&&<Pager {...{data,setPage}} c={key=>defaults[key]?displayLabel(key):c(key)}/>}
-    toolbar={<PageToolbar layout="wideSearch" optionsOverride={savedLabels.catalogue_options}
+    actions={tab==='current'?actions:[]} pagination={tab==='current'&&data&&<Pager {...{data,setPage}} c={key=>defaults[key]?displayLabel(key):c(key)}/>}
+    toolbar={<TabsList aria-label={displayLabel('catalogue')} className="h-auto max-w-full border border-slate-200 bg-slate-100">
+      <TabsTrigger value="current" className={tabClass}>{ar?'المنتجات الحالية':'Current products'}</TabsTrigger>
+      <TabsTrigger value="deleted" className={tabClass}>{ar?'المنتجات المحذوفة':'Deleted products'}</TabsTrigger>
+    </TabsList>}>
+    <TabsContent value="deleted" className={stack}>
+      <DeletedProducts {...{path,api,lang,c}} timezone={context.business.timezone}/>
+    </TabsContent>
+    <TabsContent value="current" className={stack}>
+    <PageToolbar layout="wideSearch" optionsOverride={savedLabels.catalogue_options}
       search={<ProductTableSearch id="catalogue-search" {...{c,lang}} inputLabel={displayLabel('scanner')}
         searchLabel={savedLabels.catalogue_search || savedLabels.catalogue_findProduct || c('search')} addLabel={addLabel}
         value={search} onChange={changeSearch} onSearch={submitSearch}
@@ -172,12 +203,12 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
       exportAction={<TableCsvButton label={selectedIds.size?`${selectedLabel} CSV (${selectedIds.size})`:displayLabel('exportCsv')}
         compactLabel={selectedIds.size?`${selectedLabel} (${selectedIds.size})`:savedLabels.catalogue_exportCsv}
         disabled={exporting||(!selectedIds.size&&!data)} onClick={exportRows}/>}
-    />}>
+    />
     <Feedback error={error||exportError} notice={notice} c={c} retry={error ? reload : exportRows}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
     {selectedIds.size>0&&<button type="button" className={rowButtonClass} disabled={exporting}
       onClick={()=>{setExportError('');setSelectedIds(new Set());}}>{ar?'إلغاء التحديد':'Clear selection'}</button>}
     {data&&<div>
-      <CustomizableTable tableName="catalogue" renderHeader={renderHeader} extraFields={extraFields} actionKey="addProduct" {...{context,api,lang}} reload={refreshContext} compact numericHeaders={['productUnitsSold','productAvailableTotal','sellingPrice','purchasePrice','productSaleCount']} tools={false} tableClassName="min-w-[1100px] [&_td]:align-middle [&_td]:whitespace-nowrap" headers={['productName','category',...(sales?['productUnitsSold']:[]),...(stock?['productAvailableTotal']:[]),'sku','barcodeColumn','unit','sellingPrice',...(cost?['purchasePrice']:[]),...(sales?['productSaleCount']:[]),'status',...(manage?['actions']:[])]} empty={!data.items.length} c={c}>{data.items.map(p=><tr key={p.id}><td className="px-5 py-3 font-semibold min-w-48">
+      <CustomizableTable tableName="catalogue" renderHeader={renderHeader} extraFields={extraFields} actionKey="addProduct" {...{context,api,lang}} reload={refreshContext} compact numericHeaders={['productUnitsSold','productAvailableTotal','sellingPrice','purchasePrice','productSaleCount']} tools={false} tableClassName="min-w-[1100px] [&_td]:align-middle [&_td]:whitespace-nowrap" headers={['productName','category',...(sales?['productUnitsSold']:[]),...(stock?['productAvailableTotal']:[]),'sku','barcodeColumn','unit','sellingPrice',...(cost?['purchasePrice']:[]),...(sales?['productSaleCount']:[]),'status',...(manage||canDelete?['actions']:[])]} empty={!data.items.length} c={c}>{data.items.map(p=><tr key={p.id}><td className="px-5 py-3 font-semibold min-w-48">
         <label className="inline-flex cursor-pointer items-center gap-2.5">
           <input type="checkbox" className={checkboxClass} checked={selectedIds.has(p.id)} disabled={exporting}
             aria-label={`${ar?'تحديد':'Select'} ${p.name}`} onChange={event=>selectProducts([p.id],event.target.checked)}/>
@@ -192,8 +223,25 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
           <Info aria-hidden="true" className="h-4 w-4"/>
         </button>
       </div>
-    </td>}<td className="px-5 py-3 whitespace-nowrap"><CopyableCode>{p.sku}</CopyableCode></td><td className="px-5 py-3 whitespace-nowrap">{p.barcodes?.length?<div><CopyableCode kind="barcode">{p.barcodes[0]}</CopyableCode>{p.barcodes.length>1&&<details className="mt-1"><summary className="cursor-pointer text-xs text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{lang==='ar'?`عرض ${p.barcodes.length-1} باركود إضافي`:`Show ${p.barcodes.length-1} more barcodes`}</summary><div className="mt-1 space-y-1">{p.barcodes.slice(1).map(barcode=><div key={barcode}><CopyableCode kind="barcode">{barcode}</CopyableCode></div>)}</div></details>}</div>:<span className="text-slate-400">—</span>}</td><td className="px-5 py-3">{unitLabel(p.unit,c)}</td>{['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><td key={k} className="px-5 py-3 tabular text-end"><bdi dir="ltr">{p[k] == null ? '—' : Number(p[k]).toFixed(2)}</bdi></td>)}{sales&&<td className="px-5 py-3 tabular text-end"><bdi>{quantity(p.saleCount)}</bdi></td>}<td className="px-5 py-3"><TableStatus status={p.active?'active':'inactive'}>{c(p.active?'active':'inactive')}</TableStatus></td>{manage&&<td className="px-5 py-3"><div className="flex items-center gap-2 whitespace-nowrap"><button type="button" className={rowButtonClass} aria-label={`${displayLabel('editProduct')}: ${p.name}`} onClick={e=>open(e,p)}><Pencil aria-hidden="true" className="h-4 w-4 shrink-0"/>{displayLabel('editProduct')}</button><button type="button" className={rowButtonClass} onClick={e=>{trigger.current=e.currentTarget;setAssets(p);}}>{displayLabel('assets')}</button></div></td>}</tr>)}</CustomizableTable>
+    </td>}<td className="px-5 py-3 whitespace-nowrap"><CopyableCode>{p.sku}</CopyableCode></td><td className="px-5 py-3 whitespace-nowrap">{p.barcodes?.length?<div><CopyableCode kind="barcode">{p.barcodes[0]}</CopyableCode>{p.barcodes.length>1&&<details className="mt-1"><summary className="cursor-pointer text-xs text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{lang==='ar'?`عرض ${p.barcodes.length-1} باركود إضافي`:`Show ${p.barcodes.length-1} more barcodes`}</summary><div className="mt-1 space-y-1">{p.barcodes.slice(1).map(barcode=><div key={barcode}><CopyableCode kind="barcode">{barcode}</CopyableCode></div>)}</div></details>}</div>:<span className="text-slate-400">—</span>}</td><td className="px-5 py-3">{unitLabel(p.unit,c)}</td>{['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><td key={k} className="px-5 py-3 tabular text-end"><bdi dir="ltr">{p[k] == null ? '—' : Number(p[k]).toFixed(2)}</bdi></td>)}{sales&&<td className="px-5 py-3 tabular text-end"><bdi>{quantity(p.saleCount)}</bdi></td>}<td className="px-5 py-3"><TableStatus status={p.active?'active':'inactive'}>{c(p.active?'active':'inactive')}</TableStatus></td>
+      {(manage||canDelete)&&<td className="px-5 py-3"><div className="flex items-center gap-2 whitespace-nowrap">
+        {manage&&<>
+          <button type="button" className={rowButtonClass} aria-label={`${displayLabel('editProduct')}: ${p.name}`} onClick={e=>open(e,p)}>
+            <Pencil aria-hidden="true"/>{displayLabel('editProduct')}
+          </button>
+          <button type="button" className={rowButtonClass} onClick={e=>{trigger.current=e.currentTarget;setAssets(p);}}>{displayLabel('assets')}</button>
+        </>}
+        {canDelete&&(context.permissions['counts.approve']||Number(p.onHand)===0)&&
+          <button type="button" className={`${rowButtonClass} !text-red-700 hover:!bg-red-50`}
+            aria-label={`${ar?'حذف المنتج':'Delete product'}: ${p.name}`} disabled={exporting}
+            onClick={e=>{trigger.current=e.currentTarget;setNotice('');setDeleting(p);}}>
+            <Trash2 aria-hidden="true"/>{ar?'حذف':'Delete'}
+          </button>}
+      </div></td>}
+    </tr>)}</CustomizableTable>
     </div>}
+    {deleting&&<DeleteProduct {...{path,api,c,lang,reload}} product={deleting} returnFocus={trigger.current}
+      close={()=>setDeleting(null)} done={finishDelete}/>}
     {stock&&stockProduct&&<Modal title={stockProduct.name} description={lang==='ar'?'المخزون المتاح حسب الموقع':'Available stock by location'}
       {...{c,lang}} returnFocus={trigger.current} close={()=>setStockProduct(null)}>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm">
@@ -215,5 +263,6 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
     {assets&&<ProductAssets title={displayLabel('assets')} product={assets} {...{path,api,c,lang}} returnFocus={trigger.current} close={()=>{setAssets(null);reload();}}/>}
     {importing&&<ProductImport businessId={context.business.id} {...{api,c,lang}} returnFocus={trigger.current} close={()=>{setImporting(false);reload();}} done={()=>{setImporting(false);refreshContext();}}/>}
     {edit&&<ProductForm canEditCost={!edit.product||Boolean(context.permissions['locations.all'])} canDelete={context.permissions['catalogue.delete']} product={edit.product} initialName={edit.name} {...{cost,path,api,c,lang}} returnFocus={trigger.current} close={()=>setEdit(null)} done={finishProduct}/>}
-  </PageLayout>;
+    </TabsContent>
+  </PageLayout></Tabs>;
 }

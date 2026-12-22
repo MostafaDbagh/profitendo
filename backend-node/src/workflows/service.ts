@@ -28,7 +28,7 @@ const present=async(tx:Tx,d:Doc,a:Access)=>({
 export function credit(total:string,qty:string,returned:bigint,credited:bigint,next:bigint,digits:number){const step=10n**BigInt(4-digits),units=scaled(total)/step,den=scaled(qty);const cumulative=(units*(returned+next)*2n+den)/(2n*den);return checked(cumulative*step-credited);}
 export class WorkflowService{
  constructor(readonly auth:AuthService){}
- async snapshot(ctx:AuthContext,bid:string,locationId:string,productId:string){return this.auth.transaction(async tx=>{await requireLocation(this.auth,tx,ctx,bid,locationId,'counts.create');if(!await tx.product.findFirst({where:{businessId:bid,id:productId}}))fail('NOT_FOUND',404);const balance=await tx.stockBalance.findFirst({where:{businessId:bid,locationId,productId}});return {expected:balance?.onHand.toFixed(4)??'0.0000',snapshotToken:await stockSnapshot(tx,bid,locationId,productId)};});}
+ async snapshot(ctx:AuthContext,bid:string,locationId:string,productId:string){return this.auth.transaction(async tx=>{await requireLocation(this.auth,tx,ctx,bid,locationId,'counts.create');if(!await tx.product.findFirst({where:{businessId:bid,id:productId,deletedAt:null}}))fail('NOT_FOUND',404);const balance=await tx.stockBalance.findFirst({where:{businessId:bid,locationId,productId}});return {expected:balance?.onHand.toFixed(4)??'0.0000',snapshotToken:await stockSnapshot(tx,bid,locationId,productId)};});}
  async source(tx:Tx,ctx:AuthContext,bid:string,kind:string,id:string){
   if(kind==='CUSTOMER_RETURN'){
    const d=await tx.sale.findFirst({where:{id,businessId:bid,status:'COMPLETED'},include:{lines:true}});if(!d)fail('NOT_FOUND',404);
@@ -103,6 +103,7 @@ export class WorkflowService{
    }else entries=input.lines;
    for(const entry of entries){
     const p=await tx.product.findFirst({where:{businessId:bid,id:entry.productId}});if(!p)fail('PRODUCT_NOT_FOUND',404);
+    if(p.deletedAt&&!(input.kind==='CUSTOMER_RETURN'&&entry.condition==='DAMAGED'))fail('PRODUCT_DELETED');
     const origin=source?.lines.find(l=>l.id===entry.sourceLineId&&l.productId===entry.productId);if(source&&!origin)fail('SOURCE_LINE_INVALID',422);
     const balance=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:input.locationId,productId:p.id}}),expected=balance?.onHand.toFixed(4)??'0.0000',snapshotToken=await stockSnapshot(tx,bid,input.locationId,p.id);
     if(input.kind==='COUNT'&&(entry.snapshotToken!==snapshotToken||scaled(entry.expected!)!==scaled(expected)))fail('COUNT_STALE');
@@ -128,7 +129,7 @@ export class WorkflowService{
    for(const l of [...d.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
     let amount=l.amount.toFixed(4),tax=l.tax.toFixed(4);
     if(source){const origin=source.lines.find(x=>x.id===l.sourceLineId)!;const used=await this.used(tx,bid,origin.id);if(used.quantity+scaled(l.quantity.toFixed(4))>scaled(origin.quantity))fail('RETURN_QUANTITY_EXCEEDED');amount=credit(origin.total,origin.quantity,used.quantity,used.amount,scaled(l.quantity.toFixed(4)),d.currencyDigits);if(scaled(origin.total)>0n)tax=credit(origin.tax,origin.total,used.amount,used.tax,scaled(amount),d.currencyDigits);if(scaled(amount)!==scaled(l.amount.toFixed(4))||scaled(tax)!==scaled(l.tax.toFixed(4)))fail('RETURN_VALUE_CHANGED');}
-    if(d.kind==='COUNT'||d.kind==='OPENING'){if(!await tx.product.count({where:{businessId:bid,id:l.productId,unit:l.unit}}))fail('COUNT_STALE');const latest=await stockSnapshot(tx,bid,d.locationId,l.productId);if(latest!==l.snapshotToken)fail('COUNT_STALE');const b=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:d.locationId,productId:l.productId}});if((b?.onHand.toFixed(4)??'0.0000')!==l.expected.toFixed(4))fail('COUNT_STALE');}
+    if(d.kind==='COUNT'||d.kind==='OPENING'){if(!await tx.product.count({where:{businessId:bid,id:l.productId,unit:l.unit,deletedAt:null}}))fail('COUNT_STALE');const latest=await stockSnapshot(tx,bid,d.locationId,l.productId);if(latest!==l.snapshotToken)fail('COUNT_STALE');const b=await tx.stockBalance.findFirst({where:{businessId:bid,locationId:d.locationId,productId:l.productId}});if((b?.onHand.toFixed(4)??'0.0000')!==l.expected.toFixed(4))fail('COUNT_STALE');}
     let layers:CostSlice[]|undefined,costAmount:string|undefined;
     if(d.kind==='CUSTOMER_RETURN'&&l.sourceLineId&&!a.business.fifoStartedAt){
      const prior=await originalLayers(tx,bid,'SALE',l.sourceLineId);

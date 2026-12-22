@@ -1,3 +1,4 @@
+import { duplicateName } from './product-names.js';
 import { revalueProduct } from '../operations/valuation.js';
 import { pageTotal, productFilter } from './product-search.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -17,18 +18,22 @@ export function present(row:Row,cost:boolean){
     ...(cost?{purchasePrice:purchasePrice.toFixed(4)}:{}),barcodes:barcodes.map(b=>b.value).sort()};
 }
 function unique(error:unknown):never {
+  if(duplicateName(error))throw new ApiError(409,'PRODUCT_NAME_EXISTS','This product name is already in use');
   if((error as {code?:string}).code==='P2002')throw new ApiError(409,'PRODUCT_IDENTIFIER_EXISTS','SKU or barcode already belongs to a product in this business');
   throw error;
 }
 
 export class CatalogueService {
   constructor(readonly auth:AuthService){}
-  async list(ctx:AuthContext,businessId:string,query:{page:number;search?:string;state:'active'|'inactive'|'all'}){
+  async list(ctx:AuthContext,businessId:string,query:{page:number;search?:string;state:'active'|'inactive'|'all'|'deleted'}){
     return this.auth.transaction(async tx=>{
       const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
       const filter=await productFilter(tx,businessId,query);
-      const where=query.state==='all'?filter:{...filter,active:query.state==='active'};
-      const items=await tx.product.findMany({where,skip:(query.page-1)*25,take:25,orderBy:[{name:'asc'},{id:'asc'}],include:{barcodes:true}});
+      const deleted=query.state==='deleted';
+      const where={...filter,deletedAt:deleted?{not:null}:null,
+        ...(query.state==='all'||deleted?{}:{active:query.state==='active'})};
+      const items=await tx.product.findMany({where,skip:(query.page-1)*25,take:25,
+        orderBy:[deleted?{deletedAt:'desc'}:{name:'asc'},{id:'asc'}],include:{barcodes:true}});
       return {page:query.page,pageSize:25,total:await pageTotal(query.page,items.length,()=>tx.product.count({where})),currency:access.business.baseCurrency,items:items.map(row=>present(row,access.permissions['catalogue.cost']))};
     });
   }
@@ -51,7 +56,7 @@ export class CatalogueService {
     return this.auth.transaction(async tx=>{
       const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
       const where='id' in selector?{businessId,id:selector.id}:await productFilter(tx,businessId,selector);
-      const matches=await tx.product.findMany({where,include:{barcodes:true},take:2});
+      const matches=await tx.product.findMany({where:{...where,deletedAt:null},include:{barcodes:true},take:2});
       if(matches.length>1)throw new ApiError(409,'PRODUCT_CODE_AMBIGUOUS','This code matches multiple products. Select the product from the list.');
       const row=matches[0];
       if(!row)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
@@ -70,6 +75,7 @@ export class CatalogueService {
       });
       if (!prior) return null;
       if (prior.requestHash !== requestHash) throw new ApiError(409,'IDEMPOTENCY_CONFLICT','Product creation key was already used with different details');
+      if(prior.product.deletedAt)throw new ApiError(409,'PRODUCT_DELETED','Product deleted');
       return present(prior.product,true);
     }
     const authorize = async (tx:Tx) => {
@@ -105,19 +111,27 @@ export class CatalogueService {
     try{return await this.auth.transaction(async tx=>{
       const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.edit');
       if(input.purchasePrice!==undefined && !access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Purchase-cost permission is required');
-      const current=await tx.product.findFirst({where:{id,businessId}});
+      const current=await tx.product.findFirst({where:{id,businessId,deletedAt:null}});
       if(!current)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
       if(input.active===false&&current.active&&!access.permissions['catalogue.delete'])throw new ApiError(403,'FORBIDDEN','Deactivation permission required');
       if(current.revision!==input.revision)throw conflict();
       // The catalogue price is shared even when a user edits just one location.
       if(input.purchasePrice!==undefined&&!access.permissions['locations.all']&&!current.purchasePrice.equals(input.purchasePrice))
         throw new ApiError(403,'FORBIDDEN','All-location access is required to change the shared purchase cost');
-      if(input.active && !current.active && !(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required to reactivate products');
+      if(input.active && !current.active){
+        if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required to reactivate products');
+        // A legacy duplicate must not reappear alongside a current product,
+        // even when the reactivation request does not include a name change.
+        const matches=await tx.$queryRaw<{id:string}[]>`
+          SELECT id FROM products WHERE business_id=${businessId}::uuid AND active
+            AND product_name_key(name)=product_name_key(${input.name??current.name}) LIMIT 1`;
+        if(matches.length)throw new ApiError(409,'PRODUCT_NAME_EXISTS','This product name is already in use');
+      }
       const newUnit=input.unit!==current.unit?input.unit:undefined;
       await validateReferences(tx,businessId,{category:input.category,unit:newUnit},current.category);
       // Unit corrections only relabel the catalogue item. Keep quantities, pack factors and document snapshots intact.
       const {revision,barcodes,...data}=input;
-      const changed=await tx.product.updateMany({where:{id,businessId,revision},data:{...data,revision:{increment:1}}});if(!changed.count)throw conflict();
+      const changed=await tx.product.updateMany({where:{id,businessId,revision,deletedAt:null},data:{...data,revision:{increment:1}}});if(!changed.count)throw conflict();
       if(input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice) && !access.business.fifoStartedAt){
         if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
         await revalueProduct(tx,{businessId,actorId:ctx.user.id,productId:id,sku:current.sku,currency:access.business.baseCurrency,

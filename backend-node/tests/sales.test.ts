@@ -29,7 +29,7 @@ const checkoutBody=(doc:any,extra:Record<string,unknown>={})=>({clientKey:random
 const checkout=(doc:any,input=checkoutBody(doc),who=owner)=>write(`/${doc.id}/checkout`,input,who);
 async function stock(locationId:string,productId=product){return (await db.stockBalance.findFirst({where:{businessId:business,locationId,productId}}))?.onHand.toFixed(4)??'0.0000';}
 async function funded(quantity='100'){
- const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product',unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
+ const p=await db.product.create({data:{businessId:business,sku:`SKU-${randomUUID().slice(0,8).toUpperCase()}`,name:'Transfer product '+randomUUID(),unit:'PIECE',purchasePrice:'9.8765',sellingPrice:'12'}});
  await auth.transaction(tx=>postStock(tx,{businessId:business,locationId:source,productId:p.id,delta:quantity,type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));return p.id;
 }
 beforeAll(async()=>{
@@ -280,7 +280,7 @@ it('prevents concurrent overselling and respects reserved stock',async()=>{
 });
 it('completed receipt snapshots and payments are immutable',async()=>{
  const p=await funded(),d=await draft({lines:[{productId:p,quantity:'1'}]});const done=await checkout(d);expect(done.status).toBe(200);
- await db.product.update({where:{id:p},data:{name:'Renamed product',sellingPrice:'99'}});expect((await get(`/${d.id}`)).body.lines[0].name).toBe('Transfer product');
+ await db.product.update({where:{id:p},data:{name:'Renamed product',sellingPrice:'99'}});expect((await get(`/${d.id}`)).body.lines[0].name).toBe(d.lines[0].name);
  await expect(db.sale.update({where:{id:d.id},data:{notes:'tamper'}})).rejects.toThrow();await expect(db.saleLine.update({where:{id:done.body.lines[0].id},data:{name:'tamper'}})).rejects.toThrow();await expect(db.salePayment.update({where:{id:done.body.payment.id},data:{reference:'tamper'}})).rejects.toThrow();
  expect((await write(`/${d.id}/cancel`,{revision:1,confirm:true})).body.error.code).toBe('SALE_STATE');
  expect((await write(`/${d.id}/delete`,{revision:done.body.revision,confirm:true})).body.error.code).toBe('SALE_STATE');

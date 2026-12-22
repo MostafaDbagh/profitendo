@@ -667,3 +667,53 @@ it('keeps a one-cent adjustment exact across FIFO, cash and invoice totals',asyn
   await db.business.update({where:{id:business},data:{fifoStartedAt:null}});
  }
 });
+
+it.each([false,true])('removes every balance atomically, writes off actual cost and keeps posted receipts (FIFO %s)',async fifo=>{
+ const item=await db.product.create({data:{businessId:business,sku:'DELETE-'+Number(fifo),name:'Delete stock '+fifo,unit:'GRAM',purchasePrice:'9',sellingPrice:'10'}});
+ const where={businessId:business,productId:item.id};
+ const remove=(who=owner,onHand='253.5')=>request(app).delete('/api/businesses/'+business+'/products/'+item.id)
+  .set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token))
+  .send({confirm:true,revision:0,onHand});
+ const line={productId:item.id,quantity:'250',unitCost:'0.06'};
+ if(fifo)await db.business.update({where:{id:business},data:{fifoStartedAt:new Date()}});
+ try{
+  const receipt=await draft({lines:[line],discount:'3',paymentTerms:'CREDIT'});
+  expect((await receiveDirect(receipt)).status).toBe(200);
+  const next=await draft({lines:[{...line,quantity:'3.5',unitCost:'2'}],paymentTerms:'CREDIT',locationId:hiddenLocation});
+  expect((await receiveDirect(next)).status).toBe(200);
+  const pending=await draft({lines:[line],paymentTerms:'CREDIT'});
+  expect((await remove(staff)).status).toBe(403);
+  expect((await remove(owner,'250')).body.error.code).toBe('REVISION_CONFLICT');
+  await db.stockBalance.updateMany({where:{...where,locationId:hiddenLocation},data:{reserved:1}});
+  expect((await remove()).body.error.code).toBe('PRODUCT_STOCK_COMMITTED');
+  await db.stockBalance.updateMany({where,data:{reserved:0}});
+  await db.business.update({where:{id:business},data:{booksClosedThrough:'2099-12-31'}});
+  expect((await remove()).body.error.code).toBe('PERIOD_CLOSED');
+  await db.business.update({where:{id:business},data:{booksClosedThrough:null}});
+  expect(await db.stockBalance.count({where})).toBe(2);
+  expect(await db.stockMovement.count({where:{...where,type:'PRODUCT_DELETED'}})).toBe(0);
+  const [a,b]=await Promise.all([remove(),remove()]);
+  expect(a.status,a.text).toBe(200);expect(b.body).toEqual(a.body);
+  expect((await receiveDirect(pending)).body.error.code).toBe('PRODUCT_INACTIVE');
+  expect((await get('/purchases/'+receipt.id)).body).toMatchObject({status:'COMPLETED',invoiceTotal:'12.0000'});
+  expect(await db.stockBalance.count({where})).toBe(0);
+  const movements=await db.stockMovement.findMany({where:{...where,type:'PRODUCT_DELETED'}});
+  // The discounted receipt carries its exact net cost. The undiscounted one
+  // uses the shop's costing method (3.5 × receipt cost 2 or catalogue cost 9).
+  const secondCost=fifo?'7.0000':'31.5000';
+  expect(movements.map(m=>m.costAmount!.toFixed(4)).sort()).toEqual(['12.0000',secondCost]);
+  const entries=await db.journalEntry.findMany({where:{businessId:business,source:'PRODUCT_DELETED',sourceId:{in:movements.map(m=>m.sourceId)}},include:{lines:true}});
+  expect(entries).toHaveLength(2);
+  expect(entries.map(e=>e.lines.find(l=>l.purpose==='inventory')!.amount.toFixed(4)).sort()).toEqual(['-12.0000','-'+secondCost]);
+  for(const locationId of [location,hiddenLocation]){
+   const all=await db.stockMovement.aggregate({where:{...where,locationId},_sum:{quantity:true}});
+   expect(all._sum.quantity?.toString()).toBe('0');
+  }
+  expect(await db.fifoLayer.count({where:{...where,remaining:{gt:0}}})).toBe(0);
+  await expect(auth.transaction(tx=>postStock(tx,{...where,locationId:location,delta:'1',unitCost:'2',type:'CUSTOMER_RETURN',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'stale return',actorId:owner.user.id,notes:''}))).rejects.toMatchObject({code:'PRODUCT_DELETED'});
+  expect(await db.stockBalance.count({where})).toBe(0);
+ }finally{
+  await db.fifoLayer.deleteMany({where});
+  await db.business.update({where:{id:business},data:{fifoStartedAt:null,booksClosedThrough:null}});
+ }
+});

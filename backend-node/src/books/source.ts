@@ -86,6 +86,7 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
       };
     }
     case 'LOYALTY_GIFT':
+    case 'PRODUCT_DELETED':
     case 'CATALOGUE_COST':
     case 'TRANSFER_DISPATCH':
     case 'INITIAL':

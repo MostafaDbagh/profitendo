@@ -7,7 +7,7 @@ export class ImageService {
  constructor(readonly auth:AuthService){}
  async get(ctx:AuthContext,businessId:string,productId:string){return this.auth.transaction(async tx=>{
   await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
-  if(!await tx.product.findFirst({where:{id:productId,businessId}}))throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
+  if(!await tx.product.findFirst({where:{id:productId,deletedAt:null,businessId}}))throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
   const row=await tx.productImage.findFirst({where:{businessId,productId}});return {dataUrl:row?`data:image/webp;base64,${row.data}`:null};
  });}
  async save(ctx:AuthContext,businessId:string,productId:string,revision:number,file:string|null){
@@ -27,7 +27,7 @@ export class ImageService {
   }
   return this.auth.transaction(async tx=>{
    await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.edit');
-   const changed=await tx.product.updateMany({where:{id:productId,businessId,revision},data:{revision:{increment:1}}});
+   const changed=await tx.product.updateMany({where:{id:productId,deletedAt:null,businessId,revision},data:{revision:{increment:1}}});
    if(!changed.count)throw new ApiError(409,'REVISION_CONFLICT','Reload before saving');
    if(data===null)await tx.productImage.deleteMany({where:{productId,businessId}});
    else await tx.productImage.upsert({where:{productId},create:{businessId,productId,data},update:{data}});

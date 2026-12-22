@@ -1,5 +1,6 @@
 export const feedbackCopy={
  en:{
+ PRODUCT_DELETED:'This product has been deleted. Its stock cannot be changed.',
  RECEIPT_UNIT_CHANGED:'The product unit has changed. Edit the draft, remove the affected item, then add it again and check the quantity and cost.',
  PLAN_CAPACITY_EXCEEDED:'This plan cannot cover your current shops, warehouses, team or pending invitations. Review usage or choose a larger plan.',
  PAYMENT_METHOD_MISMATCH:'The approved payment method does not match. Review the subscription request.',
@@ -38,6 +39,7 @@ export const feedbackCopy={
  reopen:'Reopen screen',support:'Contact support',
  },
  ar:{
+ PRODUCT_DELETED:'حُذف هذا المنتج ولا يمكن تعديل رصيده.',
  RECEIPT_UNIT_CHANGED:'تغيّرت وحدة المنتج. عدّل المسودة واحذف الصنف المتأثر ثم أضفه مجدداً وراجع الكمية والتكلفة.',
  PLAN_CAPACITY_EXCEEDED:'تتجاوز المتاجر أو المستودعات أو أعضاء الفريق أو الدعوات المعلّقة حدود الخطة. راجع الاستخدام أو اختر خطة أكبر.',
  PAYMENT_METHOD_MISMATCH:'طريقة الدفع لا تطابق الطريقة المعتمدة. راجع طلب الاشتراك.',

@@ -21,6 +21,7 @@ const messages={
  FILE_SIZE:['يتجاوز حجم الملف الحد الأقصى المسموح به (٥٠ ميغابايت).','This file exceeds the 50 MB limit.'],
  CREATE_DETAILS:['أدخل اسم المنتج وتكلفة الوحدة أولاً، أو استخدم إضافة المنتج.','Enter the product name and unit cost first, or use Add product.'],
  CREATE_FAILED:['تعذرت إضافة المنتج. راجع بيانات السطر وأعد المحاولة.','Could not add the product. Check the row and retry.'],
+ PRODUCT_NAME_EXISTS:['اسم المنتج مستخدم بالفعل. اختر المنتج الموجود أو عدّل الاسم.','This name is already in use. Select the existing product or change the name.'],
  PRODUCT_INACTIVE:['المنتج المطابق غير نشط.','The matching product is inactive.'],
  MISSING:['هذا المنتج غير موجود في قائمة منتجاتك النشطة. أضفه أولاً.','This item is not in your active product list. Add it first.'],
  AMBIGUOUS:['يوجد أكثر من تطابق. اختر المنتج الصحيح.','Multiple matches. Select the correct product.'],

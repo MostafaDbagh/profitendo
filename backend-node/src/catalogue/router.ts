@@ -1,3 +1,4 @@
+import {deleteProduct,deleteProductSchema} from './delete-product.js';
 import {addReceiptProducts,receiptProductsSchema} from './receipt-products.js';
 import {productInsights} from './insights.js';
 import { ReferenceService, referenceSchema } from './references.js';
@@ -23,7 +24,7 @@ export function catalogueRouter(auth:AuthService){
   router.use((req,_res,next)=>{if(!z.string().uuid().safeParse(bid(req)).success)throw new ApiError(400,'INVALID_ID','Invalid business identifier');next();});
   router.param('productId',(_req,_res,next,id)=>{if(!z.string().uuid().safeParse(id).success)throw new ApiError(400,'INVALID_ID','Invalid product identifier');next();});
   router.get('/',async(req,res)=>{
-    const q=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),search:z.string().trim().max(160).optional(),state:z.enum(['active','inactive','all']).default('active')}).strict().safeParse(req.query);
+    const q=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),search:z.string().trim().max(160).optional(),state:z.enum(['active','inactive','all','deleted']).default('active')}).strict().safeParse(req.query);
     if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid catalogue filters');res.json(await service.list(ctx(res),bid(req),q.data));
   });
   router.get('/insights',async(req,res)=>{const q=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),search:z.string().trim().max(160).optional(),state:z.enum(['active','inactive','all']).default('active'),filter:z.enum(['all','low','top']).default('all'),lang:z.enum(['ar','en']).default('en'),export:z.enum(['true','false']).default('false').transform(v=>v==='true')}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');res.json(await productInsights(auth,ctx(res),bid(req),q.data));});
@@ -60,6 +61,9 @@ export function catalogueRouter(auth:AuthService){
   });
   router.get('/:productId',async(req,res)=>{res.json(await service.get(ctx(res),bid(req),{id:String(req.params.productId)}));});
   router.post('/',validateBody(createProductSchema),async(req,res)=>{res.status(201).json(await service.create(ctx(res),bid(req),req.body));});
+  router.delete('/:productId',validateBody(deleteProductSchema),async(req,res)=>{
+    res.json(await deleteProduct(auth,ctx(res),bid(req),String(req.params.productId),req.body));
+  });
   router.patch('/:productId',validateBody(patchSchema),async(req,res)=>{res.json(await service.update(ctx(res),bid(req),String(req.params.productId),req.body));});
   return router;
 }

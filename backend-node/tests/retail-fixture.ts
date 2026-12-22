@@ -171,7 +171,7 @@ const product = async (purchasePrice: string, sellingPrice = '10') =>
   (
     await ok('/products', {
       sku: randomUUID(),
-      name: 'Cycle item',
+      name: 'Cycle item ' + randomUUID(),
       unit,
       purchasePrice,
       sellingPrice,

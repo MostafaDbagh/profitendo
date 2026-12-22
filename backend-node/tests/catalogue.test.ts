@@ -20,8 +20,8 @@ async function actor(role:'OWNER'|'CASHIER'|'OPERATIONS_MANAGER'|'SUPER_ADMIN',t
 }
 const cookie=(ctx:AuthContext)=>`pl_session=${ctx.token}`;
 const get=(path='',who=owner,b=business)=>request(app).get(`/api/businesses/${b}/products${path}`).set('Cookie',cookie(who));
-const write=(path:string,body:object,who=owner,method:'post'|'patch'|'put'='post',b=business)=>request(app)[method](`/api/businesses/${b}/products${path}`).set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token)).send(body);
-const input=(sku='SKU-01',barcodes=['001234567890'])=>({sku,name:'Milk one litre',unit:'LITRE',purchasePrice:'1.2345',sellingPrice:'2.5000',minimumStock:'3.2500',barcodes});
+const write=(path:string,body:object,who=owner,method:'post'|'patch'|'put'|'delete'='post',b=business)=>request(app)[method](`/api/businesses/${b}/products${path}`).set('Cookie',cookie(who)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,who.token)).send(body);
+const input=(sku='SKU-01',barcodes=['001234567890'])=>({sku,name:sku==='SKU-01'?'Milk one litre':'Milk '+sku,unit:'LITRE',purchasePrice:'1.2345',sellingPrice:'2.5000',minimumStock:'3.2500',barcodes});
 beforeAll(async()=>{
  hash=await passwordHash('Catalogue test password 412!');business=(await db.business.create({data:{name:'Catalogue tenant'}})).id;other=(await db.business.create({data:{name:'Other tenant'}})).id;bids.push(business,other);
  owner=await actor('OWNER');staff=await actor('CASHIER');manager=await actor('OPERATIONS_MANAGER');admin=await actor('SUPER_ADMIN');foreign=await actor('OWNER',other);
@@ -43,7 +43,7 @@ it('validates precise decimals and unique barcode inputs without rounding',async
  expect((await db.business.findUniqueOrThrow({where:{id:business}})).currencyLockedAt).not.toBeNull();
 });
 it('scopes identifiers per business and atomically rolls back barcode conflicts',async()=>{
- expect((await write('',input('SKU-01',['OTHER']))).body.error.code).toBe('PRODUCT_IDENTIFIER_EXISTS');
+ expect((await write('',{...input('SKU-01',['OTHER']),name:'Different milk'})).body.error.code).toBe('PRODUCT_IDENTIFIER_EXISTS');
  const results=await Promise.all([write('',input('SKU-02',['SHARED'])),write('',input('SKU-03',['SHARED']))]);expect(results.map(r=>r.status).sort()).toEqual([201,409]);
  expect(await db.product.count({where:{businessId:business}})).toBe(2);
  expect((await write('',input(),foreign,'post',other)).status).toBe(201);
@@ -207,10 +207,19 @@ it('separates product deactivation from editing and honors explicit delete denia
  const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:manager.user.id}}});
  await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'catalogue.delete':false}}});
  try {
+  const remove=()=>write('/'+p.id,{revision:0,confirm:true,onHand:'0'},manager,'delete');
+  expect((await remove()).status).toBe(403);
   expect((await write(`/${p.id}`,{revision:0,active:false},manager,'patch')).status).toBe(403);
+  await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'catalogue.delete':true,'locations.all':false}}});
+  expect((await remove()).status).toBe(403);
   expect((await write(`/${p.id}`,{revision:0,name:'Still editable'},manager,'patch')).status).toBe(200);
   await db.membership.update({where:{id:member.id},data:{permissionOverrides:{'catalogue.delete':true}}});
   expect((await write(`/${p.id}`,{revision:1,active:false},manager,'patch')).status).toBe(200);
+  expect((await write('',{name:'STILL EDITABLE',purchasePrice:'1'})).body.error.code).toBe('PRODUCT_NAME_EXISTS');
+  const otherProduct=await write('',{name:'Other active product',purchasePrice:'1'});
+  expect(otherProduct.status).toBe(201);
+  expect((await write('/'+p.id,{revision:2,active:true,name:'Other  ACTIVE product'},manager,'patch')).body.error.code).toBe('PRODUCT_NAME_EXISTS');
+  expect((await write('/'+p.id,{revision:2,active:true},manager,'patch')).status).toBe(200);
  } finally {await db.membership.update({where:{id:member.id},data:{permissionOverrides:member.permissionOverrides!}});}
 });
 
@@ -256,7 +265,7 @@ it('creates one product for simultaneous and later retries, preserving distinct 
  expect((await write('',{...body,purchasePrice:'2'})).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
  expect(await db.product.count({where:{businessId:business,name:body.name}})).toBe(1);
  expect(await db.authAudit.count({where:{businessId:business,targetId:id,action:'product.created'}})).toBe(1);
- expect((await write('',{...body,clientKey:randomUUID()})).body.id).not.toBe(id);
+ expect((await write('',{...body,clientKey:randomUUID()})).body.error.code).toBe('PRODUCT_NAME_EXISTS');
  const independent=await write('',body,foreign,'post',other);
  expect(independent.status).toBe(201);
  expect(independent.body.id).not.toBe(id);
@@ -264,11 +273,11 @@ it('creates one product for simultaneous and later retries, preserving distinct 
 
 it('batch matches only active tenant products, preserves barcode zeros and redacts costs',async()=>{
  const first=await write('',{...input('BATCH-01',['000711']),name:'Batch lookup'});
- await write('',{...input('BATCH-02',['000712']),name:'Batch lookup'});
+ expect((await write('',{...input('BATCH-02',['000712']),name:'Batch lookup'})).body.error.code).toBe('PRODUCT_NAME_EXISTS');
  const keys=[{kind:'name',value:'batch LOOKUP'},{kind:'sku',value:'batch-01'},{kind:'barcode',value:'000711'},{kind:'barcode',value:'711'},{kind:'id',value:first.body.id}];
  const response=await write('/import-matches',{keys},staff);
  expect(response.status).toBe(200);
- expect(response.body.matches).toMatchObject([{ambiguous:true},{product:{id:first.body.id}},{product:{id:first.body.id}},{product:null},{product:{id:first.body.id}}]);
+ expect(response.body.matches).toMatchObject([{product:{id:first.body.id}},{product:{id:first.body.id}},{product:{id:first.body.id}},{product:null},{product:{id:first.body.id}}]);
  expect(response.text).not.toContain('purchasePrice');
  expect((await write('/import-matches',{keys},foreign,'post',other)).body.matches).toEqual(keys.map(()=>({product:null})));
  await write('/'+first.body.id,{revision:0,active:false},owner,'patch');
@@ -295,4 +304,49 @@ it('adds missing receipt products once, returns per-row issues and enforces cata
  expect(conflict.body.results).toEqual([{error:'AMBIGUOUS'}]);
  const collision=await write('/receipt-items',{items:[{...item,sku:'012307'}]});
  expect(collision.body.results).toEqual([{error:'AMBIGUOUS'}]);
+});
+
+it('rejects the same product name across categories, codes, edits, receipt batches and concurrent requests',async()=>{
+ const name='سكرت شارم - فيكتوريا سكرت';
+ const first=await write('',{name,category:'نسائي',purchasePrice:'1.25'});
+ expect(first.status,first.text).toBe(201);
+ const almost=' سـكرت   شارم - فيكتوريا\u200f سكرت ';
+ const repeat=await write('',{...input('DIFFERENT',['9990001']),name:almost,category:'أخرى'});
+ expect(repeat.status).toBe(409);expect(repeat.body.error.code).toBe('PRODUCT_NAME_EXISTS');
+ const rename=await write('/'+productId,{name,revision:2},owner,'patch');
+ expect(rename.body.error.code).toBe('PRODUCT_NAME_EXISTS');
+ const payload={name,unit:'PIECE',purchasePrice:'1',sellingPrice:'2'};
+ const batch=await write('/receipt-items',{items:[{...payload,sku:'OTHER-123'},{...payload,name:'Green Tea',sku:'TEA-1'},{...payload,name:'green  tea',sku:'TEA-2'}]});
+ expect(batch.body.results).toMatchObject([{error:'PRODUCT_NAME_EXISTS'},{created:true},{error:'PRODUCT_NAME_EXISTS'}]);
+ const results=await Promise.all(['New Coffee','NEW  COFFEE'].map(name=>write('',{name,purchasePrice:'1.2'})));
+ expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+ expect(results.find(r=>r.status===409)?.body.error.code).toBe('PRODUCT_NAME_EXISTS');
+});
+
+it('deletes only the intended tenant product, preserves inactive records and reserves deleted names',async()=>{
+ const body={...input('DELETED-01',['777001']),name:'Unique test product',clientKey:randomUUID()};
+ const p=(await write('',body)).body;
+ const path='/'+p.id,remove={revision:0,onHand:'0.0000',confirm:true};
+ for(const who of [foreign,admin,staff])expect((await write(path,remove,who,'delete')).status).toBe(403);
+ expect((await write(path,remove,foreign,'delete',other)).status).toBe(404);
+ expect((await request(app).delete('/api/businesses/'+business+'/products'+path).set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).send(remove)).status).toBe(403);
+ expect((await write(path,{...remove,confirm:false},owner,'delete')).status).toBe(422);
+ expect((await write(path,{...remove,revision:3},owner,'delete')).body.error.code).toBe('REVISION_CONFLICT');
+ const response=await write(path,remove,owner,'delete');
+ expect(response.status,response.text).toBe(200);
+ expect((await write(path,remove,owner,'delete')).body).toEqual(response.body);
+ for(const state of ['all','active','inactive']){
+  for(const prefix of ['','/insights'])expect((await get(prefix+'?search=777001&state='+state)).body.total).toBe(0);
+ }
+ expect((await get('?state=inactive&search=SKU-01')).body.total).toBe(1);
+ const archive=await get('?state=deleted&search=777001',staff);
+ expect(archive.body).toMatchObject({total:1,items:[{id:p.id,active:false,deletedAt:response.body.deletedAt}]});
+ expect(archive.text).not.toContain('purchasePrice');
+ expect((await get('?state=deleted&search=777001',foreign,other)).body.total).toBe(0);
+ for(const url of [path,path+'/image',path+'/packs','/barcode?value=777001'])expect((await get(url)).status).toBe(404);
+ expect((await write('/insights/export',{productIds:[p.id]})).status).toBe(404);
+ expect((await write(path,{revision:1,active:true},owner,'patch')).status).toBe(404);
+ expect((await write('',body)).body.error.code).toBe('PRODUCT_DELETED');
+ expect((await write('',{name:body.name,purchasePrice:'0'})).body.error.code).toBe('PRODUCT_NAME_EXISTS');
+ expect(await db.authAudit.count({where:{businessId:business,targetId:p.id,action:'product.deleted'}})).toBe(1);
 });

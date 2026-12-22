@@ -25,7 +25,7 @@ export class PackService {
   async list(ctx:AuthContext,businessId:string,productId:string){
     return this.auth.transaction(async tx=>{
       await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
-      const product=await tx.product.findFirst({where:{businessId,id:productId}});
+      const product=await tx.product.findFirst({where:{businessId,id:productId,deletedAt:null}});
       if(!product)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
       const rows=await tx.productPack.findMany({where:{businessId,productId},orderBy:{name:'asc'}});
       return {baseUnit:product.unit,items:rows.map(row=>({...row,baseQuantity:row.baseQuantity.toFixed(4)}))};
@@ -34,7 +34,7 @@ export class PackService {
   async create(ctx:AuthContext,businessId:string,productId:string,input:z.infer<typeof packSchema>){
     try{return await this.auth.transaction(async tx=>{
       await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.edit');
-      const product=await tx.product.findFirst({where:{businessId,id:productId}});
+      const product=await tx.product.findFirst({where:{businessId,id:productId,deletedAt:null}});
       if(!product)throw new ApiError(404,'PRODUCT_NOT_FOUND','Product not found');
       if(!product.active)throw new ApiError(409,'PRODUCT_INACTIVE','Product is inactive');
       if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required');
@@ -51,7 +51,7 @@ export class PackService {
     return this.auth.transaction(async tx=>{
       await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.edit');
       await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.delete');
-      const pack=await tx.productPack.findFirst({where:{id,businessId,productId}});
+      const pack=await tx.productPack.findFirst({where:{id,businessId,productId,product:{deletedAt:null}}});
       if(!pack)throw new ApiError(404,'PACK_NOT_FOUND','Pack not found');
       if(pack.retiredAt)return {ok:true};
       await tx.productPack.update({where:{id},data:{retiredAt:new Date()}});
@@ -62,7 +62,7 @@ export class PackService {
   async convert(ctx:AuthContext,businessId:string,productId:string,id:string,quantity:string){
     return this.auth.transaction(async tx=>{
       await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.view');
-      const pack=await tx.productPack.findFirst({where:{id,businessId,productId},include:{product:true}});
+      const pack=await tx.productPack.findFirst({where:{id,businessId,productId,product:{deletedAt:null}},include:{product:true}});
       if(!pack)throw new ApiError(404,'PACK_NOT_FOUND','Pack not found');
       if(!pack.product.active)throw new ApiError(409,'PRODUCT_INACTIVE','Product is inactive');
       return {packId:id,quantity,baseUnit:pack.product.unit,baseQuantity:convertPack(quantity,pack.baseQuantity.toFixed(4))};

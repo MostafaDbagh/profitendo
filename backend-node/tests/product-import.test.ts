@@ -36,7 +36,7 @@ beforeAll(async()=>{
 afterAll(async()=>{await db.productImport.deleteMany({where:{businessId:{in:bids}}});await db.productBarcode.deleteMany({where:{businessId:{in:bids}}});await db.product.deleteMany({where:{businessId:{in:bids}}});await db.authAudit.deleteMany({where:{businessId:{in:bids}}});await db.business.deleteMany({where:{id:{in:bids}}});await db.authUser.deleteMany({where:{id:{in:ids}}});await db.billingPlan.delete({where:{id:planId}});await db.$disconnect();});
 
 
-const productRow=(sku='IMPORT-01',barcode='001234567890')=>[sku,'Imported milk','LITRE','1.2345','3.7500','0','','','','',barcode,'true'];
+const productRow=(sku='IMPORT-01',barcode='001234567890')=>[sku,'Imported milk '+sku,'LITRE','1.2345','3.7500','0','','','','',barcode,'true'];
 async function file(rows:unknown[][],headers:readonly string[]=columns){const wb=new Excel.Workbook(),sheet=wb.addWorksheet('Products');sheet.addRow([...headers]);for(const row of rows)sheet.addRow(row);return {filename:'products.xlsx',fileBase64:Buffer.from(await wb.xlsx.writeBuffer()).toString('base64')};}
 async function preview(rows:unknown[][]){return write('/preview',await file(rows));}
 it('requires owner/manager cost permission and CSRF before processing uploads',async()=>{
@@ -249,18 +249,18 @@ it('reports missing purchase cost and duplicate new SKUs without creating produc
 });
 
 
-it('shows duplicates and supports explicitly excluding or keeping them without overwriting products',async()=>{
+it('blocks repeated names in keep mode and imports only unique names in skip mode',async()=>{
  const tester=await actor('OWNER');
  const upload=await file([productRow('IMPORT-01','001234567890'),productRow('RESOLVE-NEW','RESOLVE-BAR')]);
  const before=await db.product.findUniqueOrThrow({where:{businessId_sku:{businessId:business,sku:'IMPORT-01'}}});
  const review=await write('/preview',upload,tester);
  expect(review.body.id).toBeNull();expect(review.body.duplicates[0]).toMatchObject({row:2,sku:'IMPORT-01',fields:expect.arrayContaining(['sku','barcodes','name'])});
  const skipped=await write('/preview',{...upload,duplicateMode:'skip'},tester);
- expect(skipped.body).toMatchObject({id:null,skipped:2,total:0,issues:[]});
+ expect(skipped.body).toMatchObject({skipped:1,total:1,issues:[]});
  const kept=await write('/preview',{...upload,duplicateMode:'keep'},tester);
- expect(kept.body.issues).toEqual([]);expect(kept.body.rows[0].product.sku).toMatch(/^PRD-/);expect(kept.body.rows[0].product.barcodes).toEqual([]);
+ expect(kept.body.id).toBeNull();expect(kept.body.issues).toContainEqual({row:2,field:'name',code:'PRODUCT_NAME_EXISTS'});
  expect(kept.body.rows[1].product).toMatchObject({sku:'RESOLVE-NEW',barcodes:['RESOLVE-BAR']});
- expect((await write(`/${kept.body.id}/commit`,{confirm:true},tester)).body.count).toBe(2);
+ expect((await write(`/${skipped.body.id}/commit`,{confirm:true},tester)).body.count).toBe(1);
  expect(await db.product.findUniqueOrThrow({where:{id:before.id}})).toEqual(before);
  expect(await db.stockBalance.count({where:{businessId:business}})).toBe(0);
 });
@@ -293,18 +293,19 @@ it('never bypasses invalid prices when resolving duplicates',async()=>{
 
 it('keeps in-file identifier copies as separate products and preserves exact financial values',async()=>{
  const tester=await actor('OWNER');const row=productRow('COPY-FILE','000-COPY-FILE');row[1]='Repeated copy';row[3]='99999999999999.9999';row[4]='0';
- const res=await write('/preview',{...await file([row,row]),duplicateMode:'keep'},tester);
- expect(res.body.issues).toEqual([]);expect(res.body.rows[1].product).toMatchObject({name:'Repeated copy',purchasePrice:'99999999999999.9999',sellingPrice:'0',barcodes:[]});
+ const otherName=[...row];otherName[1]='Different product';
+ const res=await write('/preview',{...await file([row,otherName]),duplicateMode:'keep'},tester);
+ expect(res.body.issues).toEqual([]);expect(res.body.rows[1].product).toMatchObject({name:'Different product',purchasePrice:'99999999999999.9999',sellingPrice:'0',barcodes:[]});
  expect(res.body.rows[1].product.sku).not.toBe('COPY-FILE');
  expect((await write(`/${res.body.id}/commit`,{confirm:true},tester)).body.count).toBe(2);
  expect((await db.product.findUniqueOrThrow({where:{businessId_sku:{businessId:business,sku:'COPY-FILE'}}})).purchasePrice.toString()).toBe('99999999999999.9999');
 });
-it('shows same-name warnings without changing distinct valid identifiers',async()=>{
+it('blocks same-name products despite distinct valid identifiers',async()=>{
  const tester=await actor('OWNER');const first=productRow('NAME-ONE','NAME-BAR-ONE'),second=productRow('NAME-TWO','NAME-BAR-TWO');first[1]='Special Coffee';second[1]='special   coffee';
  const res=await write('/preview',await file([first,second]),tester);
- expect(res.body.issues).toEqual([]);expect(res.body.duplicates).toEqual([expect.objectContaining({row:3,fields:['name']})]);
- expect(res.body.rows.map((r:{product:{sku:string}})=>r.product.sku)).toEqual(['NAME-ONE','NAME-TWO']);
- await write(`/${res.body.id}/discard`,{},tester);
+ expect(res.body.id).toBeNull();expect(res.body.issues).toEqual([{row:3,field:'name',code:'PRODUCT_NAME_EXISTS'}]);
+ const kept=await write('/preview',{...await file([first,second]),duplicateMode:'keep'},tester);
+ expect(kept.body.id).toBeNull();expect(kept.body.issues).toEqual(res.body.issues);
 });
 it('reports invalid units, boolean values and excessive precision together without partial writes',async()=>{
  const tester=await actor('OWNER');const row=productRow('BAD-FIELDS','BAD-FIELDS-BAR');row[2]='UNKNOWN';row[3]='1.23456';row[11]='maybe';
@@ -341,7 +342,7 @@ it('keeps nonconflicting barcodes while resolving a barcode-only duplicate',asyn
  expect(res.body.duplicates[0].fields).toEqual(['barcodes']);expect((await write(`/${res.body.id}/commit`,{confirm:true},tester)).status).toBe(200);
 });
 it('does not let an excluded row reserve its otherwise unique identifiers',async()=>{
- const tester=await actor('OWNER');const first=productRow('REUSE-SKIPPED','REUSE-SKIPPED-BAR'),second=[...first];second[1]='Distinct survivor';
+ const tester=await actor('OWNER');const first=productRow('REUSE-SKIPPED','REUSE-SKIPPED-BAR'),second=[...first];first[1]=productRow()[1]!;second[1]='Distinct survivor';
  const res=await write('/preview',{...await file([first,second]),duplicateMode:'skip'},tester);
  expect(res.body).toMatchObject({total:1,skipped:1,issues:[]});expect(res.body.rows[0].row).toBe(3);
  expect((await write(`/${res.body.id}/commit`,{confirm:true},tester)).body.count).toBe(1);
@@ -415,4 +416,15 @@ it('exports exactly the selected catalogue products with current tenant and cost
  await exportSelection([first!.id,outside.id]).expect(404);
  await exportSelection([first!.id],foreign).expect(403);
  await exportSelection([]).expect(422);
+});
+
+it('rechecks normalized name conflicts at commit and rolls back the whole import',async()=>{
+ const tester=await actor('OWNER');
+ const pending=productRow('PENDING-NAME','PN-001');pending[1]='Mint tea';
+ const res=await write('/preview',await file([productRow('ROLLBACK-NAME','RB-001'),pending]),tester);
+ expect(res.body.issues).toEqual([]);
+ await db.product.create({data:{businessId:business,sku:'CLAIM-NAME',name:'Mint   TEA',unit:'PIECE',purchasePrice:'1',sellingPrice:'1'}});
+ const commit=await write('/'+res.body.id+'/commit',{confirm:true},tester);
+ expect(commit.body.error?.code,commit.text).toBe('IMPORT_CONFLICT');
+ expect(await db.product.count({where:{businessId:business,sku:'ROLLBACK-NAME'}})).toBe(0);
 });
