@@ -89,7 +89,23 @@ test.each([
  await act(async()=>review.click());
  const writes=api.mock.calls.filter(([,options])=>options?.method);
  expect(writes).toHaveLength(1);
- expect(writes[0][1].body.lines).toEqual([expect.objectContaining({quantity,packId:null})]);
+ expect(writes[0][1].body.lines).toEqual([expect.objectContaining({quantity,unit,packId:null})]);
+});
+
+test.each([
+ ['0.004', '$0.004', '$1.00'],
+ ['0.0125', '$0.0125', '$3.13'],
+ ['0.01', '$0.01', '$2.50'],
+])('keeps the quoted per-gram rate %s in search and basket, rounding only the line total', async (sellingPrice, rate, total)=>{
+ await render('en');
+ api.mockResolvedValueOnce({items:[{...product,unit:'GRAM',available:'500',sellingPrice}]});
+ await searchProducts();
+ const match=host.querySelector('#sale-products-panel li button');
+ expect(match.textContent).toContain(rate);
+ act(()=>match.click());
+ act(()=>fill(host.querySelector('#sale-quantity-0'),'250'));
+ expect(host.querySelector('.sale-unit-price').textContent).toBe(rate);
+ expect(host.querySelector('.sale-basket-total bdi').textContent).toBe(total);
 });
 
 test('measured base amounts and counted packs share the same available stock',async()=>{

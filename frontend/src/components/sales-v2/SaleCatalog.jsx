@@ -3,7 +3,7 @@ import {PackageOpen, Plus} from 'lucide-react';
 import {Feedback, Pager} from '../business-v2/UI';
 import {useResource} from '../business-v2/useBusinessApi';
 import {unitLabel} from '../catalogue-v2/units';
-import {currencyFormatter} from '../../lib/currencyFormat';
+import {unitPriceFormatter} from '../../lib/currencyFormat';
 import {formatQuantity} from '../../lib/quantity';
 
 export default function SaleCatalog({api,path,text,shop,context,c,lang,add,busy,clear}) {
@@ -16,7 +16,7 @@ export default function SaleCatalog({api,path,text,shop,context,c,lang,add,busy,
   },[text]);
   const {data,error,reload}=useResource(api,query && query===text.trim() ? `${path}/products?locationId=${shop.id}&page=${page}&search=${encodeURIComponent(query)}` : null);
   if(!shop)return null;
-  const money=currencyFormatter(lang,{style:'currency',currency:context.business.baseCurrency});
+  const rate=unitPriceFormatter(lang,context.business.baseCurrency);
   if(error)return <Feedback {...{c,error}} retry={reload}/>;
   if(!data||query!==text.trim())return <p role="status">{c('loading')}</p>;
   return <>
@@ -31,7 +31,7 @@ export default function SaleCatalog({api,path,text,shop,context,c,lang,add,busy,
               {ar && <> {unitLabel(p.unit,c)}</>}
               {Number(p.available)<=0 && (ar?' · نفد المخزون':' · Out of stock')}
             </small>
-            <bdi className="break-words text-sm font-semibold tabular-nums">{money.format(p.sellingPrice)}</bdi>
+            <bdi className="break-words text-sm font-semibold tabular-nums">{rate.format(p.sellingPrice)}</bdi>
           </span>
         </span>
         <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><Plus aria-hidden="true" className="h-4 w-4"/></span>

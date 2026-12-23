@@ -19,7 +19,7 @@ import type { SaleInput, SalePatch, Checkout } from './contracts.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function fail(code:string,status=409):never{throw new ApiError(status,code,code);}
 const returnState={select:{fullyReturned:true}} as const;
-const include={lines:{include:{product:{select:{active:true,sellingPrice:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true,returnState} as const;
+const include={lines:{include:{product:{select:{active:true,unit:true,sellingPrice:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true,returnState} as const;
 type Sale=Prisma.SaleGetPayload<{include:typeof include}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
 function checkUnitPriceChange(access:Access, belowCatalogue:boolean) {
@@ -81,6 +81,7 @@ export class SalesService{
   const byId=new Map(products.map(p=>[p.id,p]));
   for(const entry of input){
    const p=byId.get(entry.productId.toLowerCase());if(!p)fail('PRODUCT_INACTIVE');
+   if(entry.unit!==undefined&&entry.unit!==p.unit)fail('SALE_UNIT_CHANGED');
    const pack=entry.packId?p.packs.find(p=>p.id===entry.packId&&!p.retiredAt):null;if(entry.packId&&!pack)fail('PACK_NOT_FOUND',404);
    const listPrice=p.sellingPrice.toFixed(4);
    const unitPrice=entry.unitPriceOverride??listPrice;
@@ -174,7 +175,11 @@ export class SalesService{
  async update(ctx:AuthContext,bid:string,id:string,input:SalePatch){return this.auth.transaction(async tx=>{
   const {doc,access}=await this.document(tx,ctx,bid,id,true);this.edit(doc,access,input.revision);await requireLocation(this.auth,tx,ctx,bid,doc.locationId,'sales.create');await entitled(tx,bid);
   if(input.customerId&&!access.permissions['customers.view'])fail('FORBIDDEN',403);
-  const {lines,...pricing}=await this.price(tx,bid,input.lines,access,doc.locationId);await tx.saleLine.deleteMany({where:{businessId:bid,saleId:id}});await tx.saleLine.createMany({data:lines.map(l=>({...l,saleId:id}))});
+  // Earlier clients omit the expected unit. Preserve the saved unit until the
+  // cashier explicitly reviews the item in its corrected catalogue unit.
+  const savedUnits=new Map(doc.lines.map(line=>[line.productId,line.unit]));
+  const entries=input.lines.map(line=>({...line,unit:line.unit??savedUnits.get(line.productId.toLowerCase())}));
+  const {lines,...pricing}=await this.price(tx,bid,entries,access,doc.locationId);await tx.saleLine.deleteMany({where:{businessId:bid,saleId:id}});await tx.saleLine.createMany({data:lines.map(l=>({...l,saleId:id}))});
   await tx.sale.update({where:{id},data:{...pricing,...await customerFields(tx,bid,{...input,customerId:input.customerId===undefined?doc.customerId:input.customerId}),notes:input.notes,pricedBy:ctx.user.id,pricedName:ctx.user.name,revision:{increment:1}}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.repriced',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  });}
@@ -215,6 +220,8 @@ export class SalesService{
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
   for(const line of doc.lines){
    if(!line.product.active)fail('PRODUCT_INACTIVE');
+   if(line.product.unit!==line.unit)fail('SALE_UNIT_CHANGED');
+   if(line.packId&&!line.product.packs.some(pack=>pack.id===line.packId&&pack.baseQuantity.equals(line.factor)))fail('PACK_NOT_FOUND');
    if(!line.product.sellingPrice.equals(line.catalogueUnitPrice??line.unitPrice))fail('PRICE_CHANGED');
   }
   const cost=await postSaleStock(tx,doc,ctx.user.id,details?.notes??doc.notes);

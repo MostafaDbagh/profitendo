@@ -3,17 +3,34 @@
 Implemented locally on 2026-11-11. Migration `202611110014_sales` is applied to
 isolated test PostgreSQL only. No production deployment or legacy data migration.
 
+See the [measured-sales QA sign-off](MEASURED_SALES_QA.md) for the December 2026
+checkout, inventory, accounting, refund and browser verification.
+
+## Selling the same item in grams and kilograms
+
+Keep one stock unit per product. For a product stocked in KG, enter `0.25` to
+sell 250 g, or configure a Gram pack with `baseQuantity: "0.001"` and enter
+`250` for that pack. For a GRAM product, a Kilogram pack has a factor of
+`1000`. A catalogue unit correction only changes the label. It does not
+convert existing quantities or prices.
+
+The POS shows the price per base unit with up to four decimals. The server
+converts pack quantities to stock units and rounds each extended line to the
+currency precision. Returns use the original line's base quantity.
+
 ## Workflow
 
-1. Choose an assigned, active **shop**. Warehouses cannot be a sale location.
+1. Choose an assigned, active shop or warehouse.
 2. Search products or scan an exact barcode. For grams, kilograms, litres and
    metres, enter a positive amount in the product's unit with up to four decimal
    places. Scanning again selects the entered amount for editing. The basket
    previews available stock after the sale, including any counted packs of the
    same product. Counted items still increment by one on each scan. Only checkout
    posts inventory changes. The receipt shows the measured unit or pack.
-3. Review a server-priced draft. Prices always come from the product catalogue;
-   no client price override is accepted. Line discounts require the discount permission. The reason is optional. Drafts expire after 15 minutes and do not reserve stock.
+3. Review a server-priced draft. The catalogue supplies the base-unit price.
+   The server checks price changes against the cashier policy and permissions.
+   Manual discounts require the discount permission. The reason is optional.
+   Drafts expire after 15 minutes and do not reserve stock.
 4. Record money already received: cash, card through an external terminal, or
    bank transfer. This module does not charge a processor. Noncash payment must
    equal the sale total and include a reference. Cash may exceed the total;
@@ -34,8 +51,9 @@ isolated test PostgreSQL only. No production deployment or legacy data migration
   cashiers have view/create and still require a shop assignment. Warehouse
   staff and viewers have no default sales access.
 - Checkout rechecks entitlement, active products/shop, quote expiration, current
-  catalogue selling prices, expected total and discount permission. Changed
-  prices require a new review. Editing is revision protected.
+  catalogue selling prices, units, active pack factors, expected total and discount
+  permission. For a changed unit or retired pack, remove the affected item and
+  re-add it with the correct quantity before payment. Editing is revision protected.
 - Creation and checkout use durable client UUIDs and payload hashes. Identical
   checkout replays return the completed receipt even after trial expiry, but
   still require live authorization. Other payloads or reused payment keys fail.
@@ -65,6 +83,9 @@ authenticated session, and send no-store headers. Writes require CSRF/origin che
 - `GET /:id`: authorized draft or receipt, including allowed actions.
 - `POST /`: create a priced draft with `clientKey`, `locationId`, optional customer
   name/notes and lines (`productId`, optional `packId`, quantity, discount/reason).
+  The POS sends the expected base `unit` on creation and edits to detect stale
+  baskets. Earlier clients can omit it. Edits then retain the saved unit for
+  existing items, and checkout always compares the draft to the current product.
 - `PATCH /:id`: revise/reprice a draft with its current revision and line content.
 - `POST /:id/cancel`: cancel a draft with revision and explicit confirmation.
 - `POST /:id/checkout`: client key, revision, expected total, explicit confirmation
@@ -90,7 +111,10 @@ components, fonts and Arabic/English direction; inputs include useful examples.
   print media, dialog focus restoration, and Arabic/English at widths
   320/390/768/1024/1440. Artifacts: `tmp/sales-design` at repository root.
 
-## Remaining boundaries
+## Original service boundaries (November 2026)
+
+The following describes the initial delivery. Later services added returns,
+cash reconciliation and configurable sales tax, as covered in the December review.
 
 Online only; no offline synchronization, split/partial/credit payments, terminal
 integration, cash drawer shifts, refunds, customer accounts or customer master

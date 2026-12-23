@@ -29,6 +29,12 @@ export function currencyPrecision(currency) {
   return currency ? currencyFormatter('en-US', {style:'currency',currency}).fractionDigits : 2;
 }
 
+// Catalogue rates can be smaller than one currency minor unit, e.g. $0.004/g.
+// Only the extended line and payment amounts use the currency's rounding.
+export function unitPriceFormatter(locale, currency) {
+  return currencyFormatter(locale, {style:'currency',currency,maximumFractionDigits:4});
+}
+
 // Both inputs and the returned amount are in ten-thousandths. Round each
 // positive line once before adding it to a receipt or a stock valuation.
 export function roundedLineValue(quantity, price, digits) {

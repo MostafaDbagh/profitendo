@@ -1,7 +1,7 @@
 import {PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import {basketTotal} from './basketTotal';
-import {currencyFormatter} from '../../lib/currencyFormat';
+import {currencyFormatter, unitPriceFormatter} from '../../lib/currencyFormat';
 import SaleCatalog from './SaleCatalog';
 import { Switch } from '../ui/switch';
 import { useResource } from '../business-v2/useBusinessApi';
@@ -136,6 +136,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  }
  const currency=doc?.currency??context.business.baseCurrency;
  const money=currencyFormatter(lang,{style:'currency',currency});
+ const rate=unitPriceFormatter(lang,currency);
  const [expandedLine,setExpandedLine]=useState(null);
  const requested=new Map();
  const available=new Map();
@@ -157,7 +158,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const total=basketTotal(rows,context.business);
  const cannotReview=!shop||!rows.length||busy||pending>0||insufficientStock||invalidQuantity||invalidPrice||rows.some(invalidDiscount)||total===null;
  async function save(e){e.preventDefault();if(cannotReview||reviewing||saving.current)return;saving.current=true;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({
-  productId:r.productId,packId:r.packId,quantity:r.quantity,...discountPayload(r),discountReason:r.discountReason,
+  productId:r.productId,packId:r.packId,quantity:r.quantity,unit:r.unit,...discountPayload(r),discountReason:r.discountReason,
   ...(priceChanged(r)?{unitPriceOverride:r.unitPrice}:{}),
  }))};const fingerprint=JSON.stringify({...content,locationId:shop.id});if(request.current!==fingerprint){key.current=crypto.randomUUID();request.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:request.current});
  try{const result=await api(doc?`${path}/${doc.id}`:path,{method:doc?'PATCH':'POST',body:doc?{...content,revision:doc.revision}:{...content,locationId:shop.id,clientKey:key.current}});draft.clear();
@@ -248,6 +249,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   const lineTotal=basketTotal([r],context.business);
   const formattedLineTotal=lineTotal==null?'—':money.format(lineTotal);
   const pack=r.packs.find(p=>p.id===r.packId);
+  const packBase=pack&&isMeasuredUnit(r.unit)?measureLabel(r.unit,lang,c):null;
   const byMeasure=measured(r);
   const unit=unitLabel(r.unit,c);
   const measure=byMeasure?measureLabel(r.unit,lang,c):null;
@@ -305,14 +307,16 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     </div>
     </div>
     <div className="sale-line-field sale-line-price">
-    <label htmlFor={canEditPrice?priceId:undefined} className="sale-line-label">{pack?c('salePrice'):unitPriceLabel}</label>
+    <label htmlFor={canEditPrice?priceId:undefined} className={packBase?'text-center text-xs text-slate-600':'sale-line-label'}>
+     {packBase?(ar?`السعر لكل ${packBase}`:`Price per ${packBase}`):pack?c('salePrice'):unitPriceLabel}
+    </label>
     {canEditPrice ? <input ref={i===0?firstPriceInput:null} id={priceId} dir="ltr" type="text" inputMode="decimal" required pattern={pricePattern.source} autoComplete="off"
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={priceError} aria-describedby={priceError?`${priceId}-error`:undefined}
        className="sale-number-input"
        data-localized-decimal="" value={r.unitPrice} onChange={e=>changePrice(decimalEntry(e.target.value))}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
-    : <bdi className="sale-unit-price text-sm font-semibold leading-tight tabular-nums">{pricePattern.test(r.unitPrice)?money.format(r.unitPrice).replace(/\u00a0/g,' '):'—'}</bdi>}
+    : <bdi className="sale-unit-price text-sm font-semibold leading-tight tabular-nums">{pricePattern.test(r.unitPrice)?rate.format(r.unitPrice).replace(/\u00a0/g,' '):'—'}</bdi>}
     </div>
     {showDiscount && <div className="sale-line-field sale-line-discount">
      <label className="sale-line-label" htmlFor={`sale-discount-${i}`}>{ar?discountLabel:'Disc. (%)'}</label>
@@ -363,7 +367,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
     <div className="grid items-center gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
      {r.sku&&<CopyableCode>{r.sku}</CopyableCode>}
      {automaticRate!=null && <>
-      <p className="text-xs text-slate-600">{lang==='ar'?'سعر الوحدة قبل الخصم':'Original unit price'}: <bdi>{money.format(r.catalogueUnitPrice)}</bdi></p>
+      <p className="text-xs text-slate-600">{lang==='ar'?'سعر الوحدة قبل الخصم':'Original unit price'}: <bdi>{rate.format(r.catalogueUnitPrice)}</bdi></p>
       <Field id={`sale-reason-${i}`} label={c('saleReason')} value={r.discountReason} onChange={e=>change(r.key,{discountReason:e.target.value})} maxLength={500}/>
      </>}
     </div>

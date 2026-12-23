@@ -21,6 +21,8 @@ import DeletedProducts from './DeletedProducts';
 import ProductForm from './ProductForm';
 import ProductImport from './ProductImport';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
+const priceFormat = new Intl.NumberFormat('en', {useGrouping:false, minimumFractionDigits:2, maximumFractionDigits:4});
+
 export default function Catalogue({context,api,c,lang,reload:refreshContext,initialAction}){
   const path=`/businesses/${context.business.id}/products`,cost=context.permissions['catalogue.cost'],manage=context.permissions['catalogue.edit'],create=context.permissions['catalogue.create'];
   const [tab,setTab]=useState('current');
@@ -223,7 +225,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
           <Info aria-hidden="true" className="h-4 w-4"/>
         </button>
       </div>
-    </td>}<td className="px-5 py-3 whitespace-nowrap"><CopyableCode>{p.sku}</CopyableCode></td><td className="px-5 py-3 whitespace-nowrap">{p.barcodes?.length?<div><CopyableCode kind="barcode">{p.barcodes[0]}</CopyableCode>{p.barcodes.length>1&&<details className="mt-1"><summary className="cursor-pointer text-xs text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{lang==='ar'?`عرض ${p.barcodes.length-1} باركود إضافي`:`Show ${p.barcodes.length-1} more barcodes`}</summary><div className="mt-1 space-y-1">{p.barcodes.slice(1).map(barcode=><div key={barcode}><CopyableCode kind="barcode">{barcode}</CopyableCode></div>)}</div></details>}</div>:<span className="text-slate-400">—</span>}</td><td className="px-5 py-3">{unitLabel(p.unit,c)}</td>{['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><td key={k} className="px-5 py-3 tabular text-end"><bdi dir="ltr">{p[k] == null ? '—' : Number(p[k]).toFixed(2)}</bdi></td>)}{sales&&<td className="px-5 py-3 tabular text-end"><bdi>{quantity(p.saleCount)}</bdi></td>}<td className="px-5 py-3"><TableStatus status={p.active?'active':'inactive'}>{c(p.active?'active':'inactive')}</TableStatus></td>
+    </td>}<td className="px-5 py-3 whitespace-nowrap"><CopyableCode>{p.sku}</CopyableCode></td><td className="px-5 py-3 whitespace-nowrap">{p.barcodes?.length?<div><CopyableCode kind="barcode">{p.barcodes[0]}</CopyableCode>{p.barcodes.length>1&&<details className="mt-1"><summary className="cursor-pointer text-xs text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{lang==='ar'?`عرض ${p.barcodes.length-1} باركود إضافي`:`Show ${p.barcodes.length-1} more barcodes`}</summary><div className="mt-1 space-y-1">{p.barcodes.slice(1).map(barcode=><div key={barcode}><CopyableCode kind="barcode">{barcode}</CopyableCode></div>)}</div></details>}</div>:<span className="text-slate-400">—</span>}</td><td className="px-5 py-3">{unitLabel(p.unit,c)}</td>{['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><td key={k} className="px-5 py-3 tabular text-end"><bdi dir="ltr">{p[k] == null ? '—' : priceFormat.format(p[k])}</bdi></td>)}{sales&&<td className="px-5 py-3 tabular text-end"><bdi>{quantity(p.saleCount)}</bdi></td>}<td className="px-5 py-3"><TableStatus status={p.active?'active':'inactive'}>{c(p.active?'active':'inactive')}</TableStatus></td>
       {(manage||canDelete)&&<td className="px-5 py-3"><div className="flex items-center gap-2 whitespace-nowrap">
         {manage&&<>
           <button type="button" className={rowButtonClass} aria-label={`${displayLabel('editProduct')}: ${p.name}`} onClick={e=>open(e,p)}>
