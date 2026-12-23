@@ -84,6 +84,27 @@ test.each([
  expect(toggle.getAttribute('aria-expanded')).toBe('false');
  expect(panel.isConnected).toBe(false);
 });
+test('import edits remove numeric padding while preserving identifiers and empty optional costs',async()=>{
+ render();
+ await upload('sku,quantity,unit_cost\n001,2,4');
+ await click('Preview items');
+ act(()=>host.querySelector('[aria-label="Edit item, row 2"]').click());
+ function edit(label,value) {
+  const input=host.querySelector(`input[aria-label="${label} 2"]`);
+  act(()=>{
+   input.focus();
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  act(()=>input.blur());
+  return input.value;
+ }
+ expect(edit('SKU','00023')).toBe('00023');
+ expect(edit('Barcode','001234')).toBe('001234');
+ expect(edit('Quantity','0050')).toBe('50');
+ expect(edit('Selling price','000.05')).toBe('0.05');
+ expect(edit('Unit cost','')).toBe('');
+});
 test('invalid quantity can be corrected in the review table',async()=>{
  render();await upload('sku,quantity\n001,wrong');await click('Preview items');
  act(()=>host.querySelector('[aria-label="Edit item, row 2"]').click());

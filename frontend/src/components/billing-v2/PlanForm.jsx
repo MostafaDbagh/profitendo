@@ -1,3 +1,4 @@
+import { numericInput } from '../../lib/numericInput';
 import { useState } from 'react';
 import { Field } from '../auth-v2/Fields';
 import { Feedback, Select, buttonClass, primaryClass } from '../business-v2/UI';
@@ -14,7 +15,7 @@ export default function PlanForm({api,c,done,cancel,setBusy,busy,plan}) {
     <Field id="plan-code" label={c('code')} placeholder={c('codePlaceholder')} dir="ltr" value={form.code} onChange={set('code')} required pattern={'[a-z0-9][a-z0-9\\-]{2,59}'} maxLength={60}/>
     <Field id="plan-name" label={c('nameEn')} placeholder={c('nameEnPlaceholder')} dir="ltr" value={form.name} onChange={set('name')} required minLength={2} maxLength={80}/>
     <Field id="plan-name-ar" label={c('nameAr')} placeholder={c('nameArPlaceholder')} dir="rtl" value={form.nameAr} onChange={set('nameAr')} required minLength={2} maxLength={80}/>
-    <Field id="plan-price" label={c('price')} placeholder={c('pricePlaceholder')} hint={c('priceHint')} dir="ltr" inputMode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,2})?" value={form.price} onChange={set('price')}/>
+    <Field id="plan-price" label={c('price')} placeholder={c('pricePlaceholder')} hint={c('priceHint')} dir="ltr" inputMode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,2})?" value={form.price} {...numericInput(price=>setForm(f=>({...f,price})), {keepEmpty:true})}/>
     <Select id="plan-currency" label={c('currency')} value={form.currency} onChange={set('currency')}>{['USD','EUR','GBP','AED','SAR'].map(v=><option key={v}>{v}</option>)}</Select>
     <Select id="plan-tier" label={c('planTier')} value={form.tier} onChange={set('tier')}>
       <option value="">{c('planCustom')}</option>

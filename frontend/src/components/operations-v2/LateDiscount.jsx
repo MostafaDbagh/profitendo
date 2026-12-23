@@ -1,3 +1,4 @@
+import { numericInput } from '../../lib/numericInput';
 import { Field } from '../auth-v2/Fields';
 import { formatPurchaseAmount } from './Totals';
 
@@ -44,7 +45,7 @@ export default function LateDiscount({ doc, lang, entry, setEntry, values }) {
         autoComplete="off"
         aria-invalid={entry.field === key && invalid}
         aria-describedby={entry.field === key && invalid ? 'late-discount-error' : 'late-discount-help'}
-        onChange={(e) => setEntry({ field: key, value: e.target.value })}
+        {...numericInput(value => setEntry({ field: key, value }), { keepEmpty: true })}
       />
     );
   }

@@ -3,7 +3,7 @@ import {panelClass} from '../components/page-layout/tokens';
 import {useLegacyList, useLocalTablePage} from '../hooks/useLegacyList';
 import {EmptyState, Feedback, LoadingState, Pager} from '../components/page-layout/PageResults';
 import {PageHeader, PageLayout, TableRegion} from '../components/page-layout/PageLayout';
-import {selectInputOnFocus} from '../lib/selectInputOnFocus';
+import {numericInput} from '../lib/numericInput';
 import RequiredMark from '../components/RequiredMark';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -249,8 +249,8 @@ export default function Inventory() {
             </div>}
             <div>
               <label htmlFor="adjust-qty-input" className="text-sm font-medium text-slate-700 mb-1.5 block">{t("adjustQty")}<RequiredMark/></label>
-              <input id="adjust-qty-input" data-testid="adjust-qty-input" {...selectInputOnFocus} type="number" min="1" step="1" required value={adjForm.quantity}
-                onChange={(e) => setAdjForm((f) => ({ ...f, quantity: e.target.value }))} className={`${inputCls} tabular`} />
+              <input id="adjust-qty-input" data-testid="adjust-qty-input" type="number" min="1" step="1" required value={adjForm.quantity}
+                {...numericInput(value => setAdjForm(f => ({ ...f, quantity: value })), { selectAll: true })} className={`${inputCls} tabular`} />
               <p className="text-xs text-slate-400 mt-1">{t("currentStock")}: {adjustFor?.stock_qty}</p>
             </div>
             <div>

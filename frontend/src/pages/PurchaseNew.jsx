@@ -1,6 +1,6 @@
 import CalendarInput from '../components/CalendarInput';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
-import {selectInputOnFocus} from '../lib/selectInputOnFocus';
+import {numericInput} from '../lib/numericInput';
 import RequiredMark from '../components/RequiredMark';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useLocation, useSearchParams, Navigate } from "react-router-dom";
@@ -227,7 +227,7 @@ export default function PurchaseNew() {
           </div>
           <div>
             <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("additionalCostsLabel")}</label>
-            <input data-testid="purchase-additional-input" type="number" min="0" step="0.01" value={additionalCosts} onChange={(e) => setAdditionalCosts(e.target.value)} placeholder="0" className={`${inputCls} tabular`} />
+            <input data-testid="purchase-additional-input" type="number" min="0" step="0.01" value={additionalCosts} {...numericInput(setAdditionalCosts)} placeholder="0" className={`${inputCls} tabular`} />
           </div>
           <div className="sm:col-span-2">
             <label className="text-sm font-medium text-slate-700 mb-1.5 block">{t("notesLabel")}</label>
@@ -257,11 +257,11 @@ export default function PurchaseNew() {
                 </div>
                 <div>
                   <label htmlFor={`purchase-item-qty-${i}`} className="text-xs text-slate-500 mb-1 block">{t("qtyLabel")}<RequiredMark/></label>
-                  <input id={`purchase-item-qty-${i}`} data-testid={`purchase-item-qty-${i}`} {...selectInputOnFocus} type="number" min="1" step="1" value={r.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className={`${inputCls} tabular`} required />
+                  <input id={`purchase-item-qty-${i}`} data-testid={`purchase-item-qty-${i}`} type="number" min="1" step="1" value={r.quantity} {...numericInput(value => setItem(i, "quantity", value), { selectAll: true })} className={`${inputCls} tabular`} required />
                 </div>
                 <div>
                   <label htmlFor={`purchase-item-cost-${i}`} className="text-xs text-slate-500 mb-1 block">{t("unitCostLabel")}<RequiredMark/></label>
-                  <input id={`purchase-item-cost-${i}`} data-testid={`purchase-item-cost-${i}`} type="number" min="0" step="any" value={r.unit_cost} onChange={(e) => setItem(i, "unit_cost", e.target.value)} className={`${inputCls} tabular`} required />
+                  <input id={`purchase-item-cost-${i}`} data-testid={`purchase-item-cost-${i}`} type="number" min="0" step="any" value={r.unit_cost} {...numericInput(value => setItem(i, "unit_cost", value))} className={`${inputCls} tabular`} required />
                 </div>
                 <div>
                   <label className="text-xs text-slate-500 mb-1 block">{t("lineTotal")}</label>

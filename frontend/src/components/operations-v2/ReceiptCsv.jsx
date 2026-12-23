@@ -1,3 +1,4 @@
+import { numericInput } from '../../lib/numericInput';
 import TableStatus from '../page-layout/TableStatus';
 import {useId,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,ChevronDown,Copy,Download,Loader2,Undo2,Upload,XCircle} from 'lucide-react';
@@ -412,7 +413,9 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
       </tr>{expanded&&<tr aria-rowindex={rowNumber+1} id={editorId}><td colSpan={7} className="bg-slate-50 p-3">
        <div className="grid grid-cols-3 gap-2">{reviewFields.map(key=><label key={key} className="text-xs">{label(key)}
         <input aria-label={`${label(key)} ${row.sourceRow}`} className={inputClass} value={row[key]||''} disabled={rowBusy} maxLength={key==='name'?160:128}
-         onChange={e=>edit(index,key,e.target.value)} inputMode={['quantity','unitCost','sellingPrice'].includes(key)?'decimal':undefined}/></label>)}</div>
+         {...(['quantity','unitCost','sellingPrice'].includes(key)
+           ? {inputMode:'decimal',...numericInput(value=>edit(index,key,value), {keepEmpty:key!=='quantity'})}
+           : {onChange:e=>edit(index,key,e.target.value)})}/></label>)}</div>
        <p className="mt-2 text-xs text-slate-600">{status}</p>
       </td></tr>}</>;
      }}</ReceiptTableScroll>

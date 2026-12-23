@@ -1,5 +1,5 @@
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
-import {selectInputOnFocus} from '../lib/selectInputOnFocus';
+import {numericInput} from '../lib/numericInput';
 import RequiredMark from '../components/RequiredMark';
 import { formatQuantity } from '@/lib/quantity';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -252,7 +252,7 @@ export default function ReturnNew() {
                 </div>
                 <div>
                   <label htmlFor={`return-item-qty-${i}`} className="text-xs text-slate-500 mb-1 block">{t("qtyLabel")}<RequiredMark/></label>
-                  <input id={`return-item-qty-${i}`} data-testid={`return-item-qty-${i}`} {...selectInputOnFocus} type="number" min="1" step="1" value={r.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className={`${inputCls} tabular`} required />
+                  <input id={`return-item-qty-${i}`} data-testid={`return-item-qty-${i}`} type="number" min="1" step="1" value={r.quantity} {...numericInput(value => setItem(i, "quantity", value), { selectAll: true })} className={`${inputCls} tabular`} required />
                 </div>
                 <button type="button" data-testid={`return-item-remove-${i}`} onClick={() => setItems((rows) => rows.filter((_, j) => j !== i))}
                   className="p-2.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors">

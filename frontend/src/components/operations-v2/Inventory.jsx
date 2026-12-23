@@ -1,3 +1,4 @@
+import { numericInput } from '../../lib/numericInput';
 import { displayTimestamp } from '../../lib/displayDate';
 import { Field } from '../auth-v2/Fields';
 import TableStatus from '../page-layout/TableStatus';
@@ -66,7 +67,7 @@ function EditUnitCost({row,api,context,c,lang,currency,close,returnFocus,reload}
   <form onSubmit={save} className="space-y-4">
    <Feedback c={c} error={error} retry={conflict?()=>{close();reload();}:undefined}/>
    <Field id="stock-unit-cost" label={`${c('stockUnitCost')} (${currency})`} value={value}
-    onChange={event=>setValue(event.target.value)} required dir="ltr" inputMode="decimal"
+    {...numericInput(setValue)} required dir="ltr" inputMode="decimal"
     pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" disabled={busy||conflict}/>
    <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
     {lang!=='ar'&&cancelButton}

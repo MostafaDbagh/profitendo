@@ -232,6 +232,29 @@ test.each([
  })});
 });
 
+test('saves normalized costs and stock without changing barcode zeros or price precision', async () => {
+  const api = jest.fn(async () => ({items: []}));
+  await act(async () => root.render(<LanguageProvider><ProductForm product={{...milk,revision:2}} cost
+    path="/products" api={api} lang="en" c={key=>key} close={()=>{}} done={()=>{}}/></LanguageProvider>));
+  const price = host.querySelector('#product-sellingPrice');
+  const cost = host.querySelector('#product-purchasePrice');
+  const minimum = host.querySelector('#product-minimumStock');
+  act(() => fill(price, '000.0500'));
+  act(() => fill(cost, '0005.0'));
+  act(() => fill(minimum, '0050'));
+  expect(price.form.checkValidity()).toBe(true);
+  act(() => cost.focus());
+  act(() => fill(cost, ''));
+  expect(cost.value).toBe('');
+  expect(cost.validity.valueMissing).toBe(true);
+  act(() => cost.blur());
+  expect(cost.value).toBe('0');
+  await act(async () => price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(api).toHaveBeenCalledWith('/products/milk',{method:'PATCH',body:expect.objectContaining({
+    sellingPrice:'0.0500',purchasePrice:'0',minimumStock:'50',barcodes:milk.barcodes,
+  })});
+});
+
 describe('product unit corrections', () => {
   async function editor(lang, unit='PIECE') {
     localStorage.setItem('profitlens_lang',lang);

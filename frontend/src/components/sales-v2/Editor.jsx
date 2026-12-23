@@ -5,10 +5,10 @@ import {currencyFormatter, unitPriceFormatter} from '../../lib/currencyFormat';
 import SaleCatalog from './SaleCatalog';
 import { Switch } from '../ui/switch';
 import { useResource } from '../business-v2/useBusinessApi';
-import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
+import { numericInput } from '../../lib/numericInput';
 import { ArrowRight, Barcode, ChevronDown, CircleAlert, LockKeyhole, Plus, ShoppingBasket, ShoppingCart, Trash2, X } from 'lucide-react';
 import useLocationOptions from '../business-v2/useLocationOptions';
-import { formatQuantity, normalizeDecimal } from '../../lib/quantity';
+import { formatQuantity } from '../../lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
 import { percentageRow, discountPayload, priceDiscountPercent, pricePattern } from './discount';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
@@ -19,7 +19,6 @@ import { Feedback,buttonClass,primaryClass } from '../business-v2/UI';
 
 const scale=v=>{const [a,b='']=v.split('.');return BigInt(a||0)*10000n+BigInt(b.padEnd(4,'0'));};
 const measured=row=>!row.packId&&isMeasuredUnit(row.unit);
-const decimalEntry=value=>normalizeDecimal(value).replace(/^\./,'0.');
 const positiveQuantity=value=>pricePattern.test(value)&&/[1-9]/.test(value);
 const discountPattern=/^((0|[1-9]\d?)(\.\d{1,4})?|100(\.0{1,4})?)$/;
 const invalidDiscount=row=>row.legacyDiscount==null&&!discountPattern.test(row.discountPercent||'0');
@@ -260,11 +259,11 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   const discountError=invalidDiscount(r);
   const quantityInfoId=`sale-measure-info-${i}`;
   const quantityProps={
-   ...selectInputOnFocus, id:`sale-quantity-${i}`, dir:'ltr', inputMode:'decimal',
+   id:`sale-quantity-${i}`, dir:'ltr', inputMode:'decimal',
    required:true, autoComplete:'off', 'data-localized-decimal':'',
    'aria-invalid':invalidAmount||overStock,
    'aria-describedby':byMeasure||invalidAmount||overStock?quantityInfoId:undefined,
-   value:r.quantity, onChange:e=>change(r.key,{quantity:decimalEntry(e.target.value)}),
+   value:r.quantity, ...numericInput(value=>change(r.key,{quantity:value}), {selectAll:true}),
   };
   const automaticRate=automaticRates[i];
   const showDiscount = canDiscount || automaticRate != null || Number(r.discountPercent) > 0;
@@ -314,7 +313,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
        aria-label={`${c('salePrice')} · ${unitLabel(r.unit,c)} (${currency}) · ${r.name}`}
        aria-invalid={priceError} aria-describedby={priceError?`${priceId}-error`:undefined}
        className="sale-number-input"
-       data-localized-decimal="" value={r.unitPrice} onChange={e=>changePrice(decimalEntry(e.target.value))}
+       data-localized-decimal="" value={r.unitPrice} {...numericInput(changePrice)}
        onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}/>
     : <bdi className="sale-unit-price text-sm font-semibold leading-tight tabular-nums">{pricePattern.test(r.unitPrice)?rate.format(r.unitPrice).replace(/\u00a0/g,' '):'—'}</bdi>}
     </div>
@@ -323,7 +322,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
      <input id={`sale-discount-${i}`} aria-labelledby={`sale-discount-heading sale-line-name-${i}`} title={automaticRate!=null?(ar?'خصم تلقائي':'Automatic discount'):undefined} dir="ltr" inputMode="decimal" pattern={discountPattern.source} data-localized-decimal=""
        aria-invalid={discountError} aria-describedby={discountError?`sale-discount-error-${i}`:undefined}
        value={automaticRate??r.discountPercent} readOnly={automaticRate!=null||!canDiscount}
-       onFocus={e=>{if(Number(e.target.value)===0)e.target.select();}} onChange={e=>change(r.key,{discountPercent:decimalEntry(e.target.value)})}
+       {...numericInput(value=>change(r.key,{discountPercent:value}))}
        placeholder="0" className="sale-number-input sale-discount-input"/>
     </div>}
     <div className={`sale-line-field sale-line-quantity ${byMeasure?'':'sale-line-count'}`}>

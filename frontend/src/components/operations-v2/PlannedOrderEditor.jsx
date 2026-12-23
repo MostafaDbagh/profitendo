@@ -1,5 +1,5 @@
 import {PageHeader} from '../page-layout/PageLayout';
-import {selectInputOnFocus} from '../../lib/selectInputOnFocus';
+import {numericInput} from '../../lib/numericInput';
 import {OptionalFields} from '../business-v2/Disclosure';
 import { ArrowRight, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -85,8 +85,8 @@ export default function PlannedOrderEditor({context,api,c,lang,document,initialS
             : <Field id={`planned-name-${index}`} label={ar?'اسم المنتج':'Product name'} placeholder={ar?'اكتب اسم المنتج':'Enter product name'}
                 value={item.name} onChange={event=>editItem(item.key,'name',event.target.value)} required maxLength={160}/>}
           <div className="flex items-start gap-2">
-           <div className="min-w-0 flex-1"><Field id={`planned-quantity-${index}`} {...selectInputOnFocus} label={c('quantity')} placeholder="10" dir="ltr" inputMode="decimal" pattern={quantityPattern}
-            value={item.quantity} onChange={event=>editItem(item.key,'quantity',event.target.value)} required/></div>
+           <div className="min-w-0 flex-1"><Field id={`planned-quantity-${index}`} label={c('quantity')} placeholder="10" dir="ltr" inputMode="decimal" pattern={quantityPattern}
+            value={item.quantity} {...numericInput(value=>editItem(item.key,'quantity',value), {selectAll:true})} required/></div>
           {form.items.length>1&&<button type="button" className={`${buttonClass} mt-6 shrink-0`} aria-label={`${c('remove')} ${index+1}`}
             onClick={()=>change({items:form.items.filter(row=>row.key!==item.key)})}><X aria-hidden="true" className="h-4 w-4"/></button>}
           </div>

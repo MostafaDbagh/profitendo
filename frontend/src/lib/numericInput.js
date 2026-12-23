@@ -1,4 +1,47 @@
 import { normalizeDecimal } from './quantity';
+import { selectInputOnFocus, selectZeroOnFocus } from './selectInputOnFocus';
+
+// Work on the integer prefix only. The decimal point, trailing fractional
+// zeros and even invalid precision must reach the existing form validators.
+export function normalizeNumericEntry(value) {
+  return normalizeDecimal(value).replace(/^0+(?=\d)/, '').replace(/^\./, '0.');
+}
+
+// Shared props for controlled quantity and price inputs. Some optional fields
+// distinguish a missing value from an explicit zero (e.g. a trial-only plan).
+export function numericInput(onValue, { selectAll = false, keepEmpty = false, formatOnBlur } = {}) {
+  const selection = selectAll ? selectInputOnFocus : selectZeroOnFocus;
+  return {
+    ...selection,
+    onChange(event) {
+      const input = event.currentTarget;
+      const raw = input.value;
+      const value = normalizeNumericEntry(raw);
+      if (raw !== value) {
+        // React may skip an update for an unchanged value (00 -> 0). Keep the
+        // caret next to the edited digits, including after a mid-string edit.
+        const caret = input.selectionStart;
+        input.value = value;
+        if (caret !== null) {
+          const next = Math.max(0, caret + value.length - raw.length);
+          input.setSelectionRange(next, next);
+        }
+      }
+      onValue(value);
+    },
+    onBlur(event) {
+      selection.onBlur(event);
+      const input = event.currentTarget;
+      if (input.readOnly || input.matches(':disabled') || input.validity.badInput) return;
+      if (!input.value) {
+        if (!keepEmpty) onValue('0');
+      } else if (formatOnBlur) {
+        const formatted = formatOnBlur(input.value);
+        if (formatted !== input.value) onValue(formatted);
+      }
+    },
+  };
+}
 
 // Keep numeric entry consistent across native number inputs and decimal text fields.
 export function hasNonAsciiDigits(value = '') {

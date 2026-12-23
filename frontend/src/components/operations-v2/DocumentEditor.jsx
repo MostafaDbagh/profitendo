@@ -4,7 +4,7 @@ import {EmptyState} from '../page-layout/PageResults';
 import LocationChips from '../business-v2/LocationChips';
 import ReceiptCsv from './ReceiptCsv';
 import RequiredMark from '../RequiredMark';
-import { selectInputOnFocus } from '../../lib/selectInputOnFocus';
+import { numericInput } from '../../lib/numericInput';
 import SupplierForm from './SupplierForm';
 import { formatQuantity } from '@/lib/quantity';
 import CopyableCode from '@/components/CopyableCode';
@@ -222,19 +222,14 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    </div>
    <div className="receipt-line-field [grid-area:quantity]">
     <label htmlFor={`line-quantity-${index}`} className="mb-1.5 block text-sm font-medium text-slate-700">{c('quantity')}<RequiredMark/></label>
-    <input ref={el=>quantityRefs.current[line.productId]=el} id={`line-quantity-${index}`} {...selectInputOnFocus}
+    <input ref={el=>quantityRefs.current[line.productId]=el} id={`line-quantity-${index}`}
      className={inputClass} dir="ltr" inputMode="decimal" pattern={validNumber} placeholder={c('lineQuantityPlaceholder')}
-     required value={line.quantity} disabled={busy||importing} onChange={e=>edit(index,'quantity',e.target.value)}
+     required value={line.quantity} disabled={busy||importing} {...numericInput(value=>edit(index,'quantity',value), {selectAll:true})}
      onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(scannedProduct.current===line.productId)productSearchRef.current?.focus();else if(cost)document.getElementById(`line-cost-${index}`)?.focus();}}}/>
    </div>
    {cost&&<>
-    <Field wrapperClassName="receipt-line-field [grid-area:cost]" id={`line-cost-${index}`} {...selectInputOnFocus} label={c('unitCost')} placeholder={c('costPlaceholder')} dir="ltr" inputMode="decimal"
-     pattern={validNumber} required value={line.unitCost} disabled={busy||importing} onChange={e=>edit(index,'unitCost',e.target.value)}
-     onBlur={event=>{
-      selectInputOnFocus.onBlur(event);
-      const value=event.currentTarget.value,formatted=formatUnitCost(value);
-      if(formatted!==value)edit(index,'unitCost',formatted);
-     }}/>
+    <Field wrapperClassName="receipt-line-field [grid-area:cost]" id={`line-cost-${index}`} label={c('unitCost')} placeholder={c('costPlaceholder')} dir="ltr" inputMode="decimal"
+     pattern={validNumber} required value={line.unitCost} disabled={busy||importing} {...numericInput(value=>edit(index,'unitCost',value), {selectAll:true, formatOnBlur:formatUnitCost})}/>
     <div className="receipt-line-total min-w-0 text-sm">
      <p className="text-slate-500">{c('total')}</p>
      <p className="flex min-h-[var(--page-control-height)] items-center font-bold tabular-nums [overflow-wrap:anywhere]"><bdi dir="ltr">{preview?.lines?formatPurchaseAmount(preview.lines[index].total,currency):lineTotal(line)} {currency}</bdi></p>
@@ -253,10 +248,10 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   <div className="grid max-w-[28.75rem] grid-cols-2 items-end gap-3">
    <Field {...discountProps} id="receipt-discount" wrapperClassName="min-w-0" label={c('receiptDiscount')+' ('+currency+')'}
     value={discount} aria-invalid={discountError&&!discountInput.byPercent}
-    onChange={e=>setDiscountInput({value:e.target.value,byPercent:false})}/>
+    {...numericInput(value=>setDiscountInput({value,byPercent:false}), {keepEmpty:true})}/>
    <Field {...discountProps} id="receipt-discount-percent" wrapperClassName="min-w-0" label={c('receiptDiscount')+' (%)'}
     value={percent} aria-invalid={discountError&&discountInput.byPercent}
-    onChange={e=>setDiscountInput({value:e.target.value,byPercent:true})}/>
+    {...numericInput(value=>setDiscountInput({value,byPercent:true}), {keepEmpty:true})}/>
   </div>
   {discountError&&<p role="alert" id="discount-error" className="mt-1 text-sm text-red-700">
    {discountInput.byPercent?(lang==='ar'?'أدخل نسبة من 0 إلى 100 بأربع منازل عشرية كحد أقصى.':'Enter a percentage from 0 to 100 with up to four decimal places.'):c('RECEIPT_DISCOUNT_INVALID')}

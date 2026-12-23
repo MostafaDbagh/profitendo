@@ -1,3 +1,4 @@
+import { numericInput } from '../../lib/numericInput';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import {useLocalDraft,LocalDraftNotice} from '../../lib/localDraft';
@@ -91,7 +92,7 @@ export function ReturnItems({source,invoice,api,c,lang,root,done,onBusy=()=>{},f
     <span className="text-slate-600">{ar?'المتاح للإرجاع':'Available to return'}: <bdi>{available}</bdi></span>
    </div>
    {r.selected&&<><div className="grid gap-3 sm:grid-cols-2">
-    {!fullReturn&&<Field id={`return-quantity-${i}`} label={`${ar?'الكمية المرتجعة':'Quantity returned'} (${unitLabel(r.unit,c)})`} required inputMode="decimal" pattern={decimalPattern} value={r.quantity} onChange={e=>update(r.id,{quantity:e.target.value})}/>}
+    {!fullReturn&&<Field id={`return-quantity-${i}`} label={`${ar?'الكمية المرتجعة':'Quantity returned'} (${unitLabel(r.unit,c)})`} required inputMode="decimal" pattern={decimalPattern} value={r.quantity} {...numericInput(value=>update(r.id,{quantity:value}))}/>}
     <Select id={`return-condition-${i}`} label={ar?'حالة المنتج':'Item condition'} value={r.condition} onChange={e=>update(r.id,{condition:e.target.value})}>{['RESTOCK','DAMAGED'].map(k=><option value={k} key={k}>{c(k)}</option>)}</Select>
    </div>{r.condition==='DAMAGED'&&<p className="text-xs text-slate-600">{ar?'لن تُضاف هذه الكمية للمخزون القابل للبيع.':'These items will not be added to sellable stock.'}</p>}</>}
   </div>;

@@ -96,6 +96,21 @@ test.each(['en','ar'])('edits a prefilled receipt cost without padding or losing
  await act(async()=>cost.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.mock.calls.at(-1)[1].body.lines[0].unitCost).toBe('99999999999999.9999');
 });
+test('receipt quantity and cost keep the total and the submitted values in sync',async()=>{
+ await render();
+ const quantity=host.querySelector('#line-quantity-0');
+ const cost=host.querySelector('#line-cost-0');
+ act(()=>fill(quantity,'0050'));
+ act(()=>cost.focus());
+ act(()=>fill(cost,'00.0500'));
+ expect(quantity.value).toBe('50');
+ expect(cost.value).toBe('0.0500');
+ expect(host.querySelector('.receipt-line-total').textContent).toContain('2.50 USD');
+ act(()=>cost.blur());
+ expect(cost.value).toBe('0.05');
+ await act(async()=>cost.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api.mock.calls.at(-1)[1].body.lines).toEqual([expect.objectContaining({quantity:'50',unitCost:'0.05'})]);
+});
 test('scanner still adds products and transfers focus to their quantity',async()=>{
  api.mockResolvedValue({product});await render();const scanner=host.querySelector('#receipt-scan');
  act(()=>{fill(scanner,'MILK');});

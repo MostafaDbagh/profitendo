@@ -1,6 +1,6 @@
 import CalendarInput from '../components/CalendarInput';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
-import {selectInputOnFocus} from '../lib/selectInputOnFocus';
+import {numericInput} from '../lib/numericInput';
 import RequiredMark from '../components/RequiredMark';
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useLocation, useSearchParams, Navigate } from "react-router-dom";
@@ -94,7 +94,7 @@ function CostField({ t, label, field, modeField, form, set }) {
           min="0"
           step="0.01"
           value={form[field]}
-          onChange={(e) => set(field, e.target.value)}
+          {...numericInput(value => set(field, value))}
           placeholder="0"
           className={moneyCls}
         />
@@ -274,7 +274,7 @@ export default function ProductForm() {
                     data-testid="form-selling-price-input"
                     type="number" min="0" step="0.01"
                     value={form.selling_price}
-                    onChange={(e) => set("selling_price", e.target.value)}
+                    {...numericInput(value => set("selling_price", value), { keepEmpty: true })}
                     placeholder="0"
                     className={moneyCls}
                   />
@@ -291,7 +291,7 @@ export default function ProductForm() {
                     data-testid="form-product-cost-input"
                     type="number" min="0" step="any" required
                     value={form.product_cost}
-                    onChange={(e) => set("product_cost", e.target.value)}
+                    {...numericInput(value => set("product_cost", value))}
                     placeholder="0"
                     className={moneyCls}
                   />
@@ -335,10 +335,10 @@ export default function ProductForm() {
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <input
-                    data-testid="form-spec-quantity-input" {...selectInputOnFocus}
+                    data-testid="form-spec-quantity-input"
                     type="number" min="0" step="0.01"
                     value={form.spec_quantity}
-                    onChange={(e) => set("spec_quantity", e.target.value)}
+                    {...numericInput(value => set("spec_quantity", value), { selectAll: true, keepEmpty: true })}
                     placeholder={t("fSpecQty")}
                     className={`${inputCls} tabular`}
                   />
@@ -375,8 +375,8 @@ export default function ProductForm() {
                 <input
                   data-testid="form-min-stock-input"
                   type="number" min="0" step="1"
-                  {...selectInputOnFocus} value={form.minimum_stock_level}
-                  onChange={(e) => set("minimum_stock_level", e.target.value)}
+                  value={form.minimum_stock_level}
+                  {...numericInput(value => set("minimum_stock_level", value), { selectAll: true })}
                   placeholder="0"
                   className={`${inputCls} tabular`}
                 />
@@ -427,7 +427,7 @@ export default function ProductForm() {
                     max={form.discount_mode === "percent" ? "100" : undefined}
                     step="0.01"
                     value={form.discount}
-                    onChange={(e) => set("discount", e.target.value)}
+                    {...numericInput(value => set("discount", value))}
                     placeholder="0"
                     className={moneyCls}
                   />

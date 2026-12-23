@@ -1,4 +1,4 @@
-import { installNumericInputGuard } from './numericInput';
+import { installNumericInputGuard, normalizeNumericEntry, numericInput } from './numericInput';
 
 let removeGuard;
 beforeEach(() => { removeGuard = installNumericInputGuard(); });
@@ -11,6 +11,58 @@ function field(type, mode) {
   document.body.appendChild(input);
   return input;
 }
+
+test.each([
+  ['', ''], ['0', '0'], ['00', '0'], ['05', '5'], ['0025', '25'], ['0050', '50'],
+  ['.', '0.'], ['00.', '0.'], ['0.0', '0.0'], ['.5', '0.5'], ['0.05', '0.05'],
+  ['000.0500', '0.0500'], [' ٠٠٥٠ ', '50'], ['۰۰٫۰۵', '0.05'],
+  ['0099999999999999.9999', '99999999999999.9999'],
+  ['1.00001', '1.00001'], ['1.2.3', '1.2.3'], ['5a', '5a'],
+])('normalizes %j as an editable string without rounding', (value, expected) => {
+  expect(normalizeNumericEntry(value)).toBe(expected);
+});
+
+test.each([['text', 'decimal'], ['number', '']])('clearing a %s field restores zero only on blur', (type, mode) => {
+  const input = field(type, mode);
+  const onValue = jest.fn();
+  const handlers = numericInput(onValue);
+  const event = {currentTarget: input};
+  input.value = '12.50';
+  handlers.onFocus(event);
+  expect(input.value).toBe('12.50');
+  expect(onValue).not.toHaveBeenCalled();
+  input.value = '0050';
+  handlers.onChange(event);
+  expect(input.value).toBe('50');
+  input.value = '';
+  handlers.onChange(event);
+  expect(input.value).toBe('');
+  handlers.onBlur(event);
+  expect(onValue.mock.calls).toEqual([['50'], [''], ['0']]);
+});
+
+test('removes only the redundant prefix and keeps the caret beside the edit', () => {
+  const input = field('text', 'decimal');
+  const handlers = numericInput(jest.fn());
+  input.value = '0012.03';
+  input.setSelectionRange(3, 3);
+  handlers.onChange({ currentTarget: input });
+  expect(input.value).toBe('12.03');
+  expect(input.selectionStart).toBe(1);
+});
+
+test('leaves nullable, disabled and read-only fields alone on blur', () => {
+  const input = field('text', 'decimal');
+  const onValue = jest.fn();
+  const event = {currentTarget: input};
+  numericInput(onValue, {keepEmpty: true}).onBlur(event);
+  input.readOnly = true;
+  numericInput(onValue).onBlur(event);
+  input.readOnly = false;
+  input.disabled = true;
+  numericInput(onValue).onBlur(event);
+  expect(onValue).not.toHaveBeenCalled();
+});
 
 test.each([['number', ''], ['text', 'decimal']])('rejects negative edits in %s fields', (type, mode) => {
   const input = field(type, mode);

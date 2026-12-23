@@ -1,3 +1,4 @@
+import { numericInput } from '../../lib/numericInput';
 import { LoadingState } from '../page-layout/PageResults';
 import RequiredMark from '../RequiredMark';
 import { formatQuantity } from '../../lib/quantity';
@@ -214,11 +215,10 @@ function OpeningReview({ context, api, c, lang, close, done, returnFocus }) {
                       dir="ltr"
                       pattern={decimalPattern}
                       disabled={busy}
-                      onChange={(e) => {
-                        const value = e.target.value;
+                      {...numericInput(value => {
                         setCosts((v) => ({ ...v, [l.balanceId]: value }));
                         setConfirmed(false);
-                      }}
+                      })}
                     />
                   </li>
                 ))}

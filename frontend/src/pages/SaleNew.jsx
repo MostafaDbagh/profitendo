@@ -1,5 +1,5 @@
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
-import {selectInputOnFocus} from '../lib/selectInputOnFocus';
+import {numericInput} from '../lib/numericInput';
 import RequiredMark from '../components/RequiredMark';
 import { formatQuantity } from '@/lib/quantity';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -227,8 +227,8 @@ export default function SaleNew() {
                   </div>
                   <div>
                     <label htmlFor={`sale-item-qty-${i}`} className="text-xs text-slate-500 mb-1 block">{t("qtyLabel")}<RequiredMark/></label>
-                    <input id={`sale-item-qty-${i}`} data-testid={`sale-item-qty-${i}`} {...selectInputOnFocus} type="number" min="1" step="1" value={r.quantity}
-                      onChange={(e) => setItem(i, "quantity", e.target.value)} className={`${inputCls} tabular`} required />
+                    <input id={`sale-item-qty-${i}`} data-testid={`sale-item-qty-${i}`} type="number" min="1" step="1" value={r.quantity}
+                      {...numericInput(value => setItem(i, "quantity", value), { selectAll: true })} className={`${inputCls} tabular`} required />
                   </div>
                   <div>
                     <label htmlFor={`sale-item-unit-${i}`} className="text-xs text-slate-500 mb-1 block">{t("unitType")}<RequiredMark/></label>
@@ -247,7 +247,7 @@ export default function SaleNew() {
                   <div>
                     <label className="text-xs text-slate-500 mb-1 block">{t("lineDiscount")}</label>
                     <input data-testid={`sale-item-discount-${i}`} type="number" min="0" step="0.01" value={r.discount}
-                      onChange={(e) => setItem(i, "discount", e.target.value)} className={`${inputCls} tabular`} placeholder="0" />
+                      {...numericInput(value => setItem(i, "discount", value))} className={`${inputCls} tabular`} placeholder="0" />
                   </div>
                   <div className="col-span-2 flex justify-end md:col-span-3 xl:col-span-1">
                     <button type="button" data-testid={`sale-item-remove-${i}`} onClick={() => setItems((rows) => rows.filter((_, j) => j !== i))}
@@ -265,7 +265,7 @@ export default function SaleNew() {
                         ))}
                       </select>
                       <input id={`sale-item-total-${i}`} data-testid={`sale-item-total-${i}`} type="number" min="0" step="0.01" value={r.total}
-                        onChange={(e) => setItem(i, "total", e.target.value)} className="flex-1 min-w-0 border-0 px-4 text-lg font-extrabold tabular text-emerald-700 focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" required placeholder="0" />
+                        {...numericInput(value => setItem(i, "total", value))} className="flex-1 min-w-0 border-0 px-4 text-lg font-extrabold tabular text-emerald-700 focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" required placeholder="0" />
                     </div>
                   </div>
                   {p && (parseInt(r.quantity, 10) || 0) > p.stock_qty && (

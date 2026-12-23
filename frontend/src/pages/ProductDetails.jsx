@@ -1,3 +1,4 @@
+import { numericInput } from '../lib/numericInput';
 import { displayDate } from '../lib/displayDate';
 import {PageHeader, PageLayout} from '../components/page-layout/PageLayout';
 import { formatQuantity } from '@/lib/quantity';
@@ -227,7 +228,7 @@ export default function ProductDetails() {
               min="0"
               step="0.01"
               value={newPrice}
-              onChange={(e) => setNewPrice(e.target.value)}
+              {...numericInput(setNewPrice)}
               placeholder={`${t("simCurrentPrice")}: $${p.selling_price}`}
               className="w-full ps-7 pe-4 py-2.5 rounded-lg border border-slate-200 text-sm tabular focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
             />

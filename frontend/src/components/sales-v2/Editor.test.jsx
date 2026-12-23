@@ -306,6 +306,47 @@ test('retains a failed or ambiguous scan for selection without adding a basket l
  }
 });
 
+test('a zero-priced gram sale accepts 02 as 2 and submits the same values used for the total', async () => {
+ await render('ar');
+ act(()=>host.querySelector('#sale-price-editing').click());
+ api.mockResolvedValueOnce({items:[{...product,unit:'GRAM',sellingPrice:'0',available:'250'}]});
+ await searchProducts();
+ act(()=>host.querySelector('#sale-products-panel li button').click());
+ const price=host.querySelector('#sale-price-0');
+ const quantity=host.querySelector('#sale-quantity-0');
+ const review=host.querySelector('.sale-basket-total button');
+ act(()=>fill(quantity,'٠٠٥٠'));
+ expect(quantity.value).toBe('50');
+ act(()=>price.focus());
+ expect(price.value).toBe('0');
+ act(()=>fill(price,'02'));
+ expect(price.value).toBe('2');
+ expect(price.validity.valid).toBe(true);
+ expect(price.getAttribute('aria-invalid')).toBe('false');
+ expect(host.querySelector('.sale-basket-total').textContent).toContain('100.00');
+ expect(review.disabled).toBe(false);
+ act(()=>fill(price,''));
+ expect(price.value).toBe('');
+ expect(review.disabled).toBe(true);
+ act(()=>price.blur());
+ expect(price.value).toBe('0');
+ act(()=>fill(price,'٠٠٫٠٥'));
+ expect(price.value).toBe('0.05');
+ expect(host.querySelector('.sale-basket-total').textContent).toContain('2.50');
+ act(()=>fill(price,'02'));
+ act(()=>quantity.focus());
+ act(()=>fill(quantity,''));
+ expect(quantity.value).toBe('');
+ act(()=>quantity.blur());
+ expect(quantity.value).toBe('0');
+ expect(review.disabled).toBe(true);
+ act(()=>fill(quantity,'0050'));
+ await act(async()=>review.click());
+ const writes=api.mock.calls.filter(([,options])=>options?.method);
+ expect(writes).toHaveLength(1);
+ expect(writes[0][1].body.lines[0]).toMatchObject({unitPriceOverride:'2',quantity:'50',unit:'GRAM'});
+});
+
 test('edits a basket price, validates it against cashier permissions and can restore catalogue pricing',async()=>{
  await render('en');
  await searchProducts();
