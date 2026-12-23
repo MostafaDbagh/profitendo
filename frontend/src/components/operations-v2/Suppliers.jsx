@@ -20,7 +20,7 @@ export default function Suppliers({context,api,c,lang,initialAction}){
  const [page,setPage]=useState(1),[state,setState]=useState('active'),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[edit,setEdit]=useState(() => initialAction === 'new' && create ? {row:null} : null),[history,setHistory]=useState(null),[historyView,setHistoryView]=useState('purchases'),[notice,setNotice]=useState('');
  const trigger=useRef(null),{data,error,reload}=useResource(api,`${path}?page=${page}&state=${state}&search=${encodeURIComponent(query)}`);
  useLiveSearch(search,query,setQuery,setPage);
- if(history)return <PageLayout as="div"><button className={buttonClass} onClick={()=>setHistory(null)}><ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button><PageHeader title={<>{history.name} · {c('history')}</>}/>{context.permissions['returns.view']&&<div className="flex flex-wrap gap-2"><button className={buttonClass} onClick={()=>setHistoryView('purchases')}>{c('purchases')}</button><button className={buttonClass} onClick={()=>setHistoryView('returns')}>{c('SUPPLIER_RETURN')}</button></div>}{historyView==='returns'&&context.permissions['returns.view']?<Adjustments {...{context,api,c,lang}} initialSupplier={history}/>:<Purchases {...{context,api,c,lang}} initialSupplier={history}/>}</PageLayout>;
+ if(history)return <PageLayout as="div"><button className={buttonClass} onClick={()=>setHistory(null)}><ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button><PageHeader title={<><bdi>{history.name}</bdi>{history.code && <> · <bdi dir="ltr">{history.code}</bdi></>} · {c('history')}</>}/>{context.permissions['returns.view']&&<div className="flex flex-wrap gap-2"><button className={buttonClass} onClick={()=>setHistoryView('purchases')}>{c('purchases')}</button><button className={buttonClass} onClick={()=>setHistoryView('returns')}>{c('SUPPLIER_RETURN')}</button></div>}{historyView==='returns'&&context.permissions['returns.view']?<Adjustments {...{context,api,c,lang}} initialSupplier={history}/>:<Purchases {...{context,api,c,lang}} initialSupplier={history}/>}</PageLayout>;
  return <PageLayout>
   <PageHeader title={lang==='ar'?'الموردون (مندوبو الشركات)':c('suppliers')} accessory={create&&<button className={primaryClass} onClick={e=>{trigger.current=e.currentTarget;setEdit({row:null});}}><Plus aria-hidden="true" className="h-4 w-4 shrink-0"/>{c('addSupplier')}</button>}/>
   <Feedback {...{error,notice,c}} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
@@ -37,6 +37,7 @@ export default function Suppliers({context,api,c,lang,initialAction}){
     <tr key={row.id}>
      <th scope="row" className="min-w-32 whitespace-nowrap px-4 py-3 text-start font-semibold text-slate-900 sm:px-5">
       <bdi>{row.name}</bdi>
+      {row.code && <bdi dir="ltr" className="block text-xs font-medium text-slate-600">{row.code}</bdi>}
      </th>
      <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800 sm:px-5">
       <bdi>{row.contact || '—'}</bdi>

@@ -1,3 +1,4 @@
+import {supplierActivity} from '../finance/supplier-balances.js';
 import {invoicePeriod} from '../sales/invoice-time.js';
 import {reportTimezone} from '../businesses/date-range.js';
 import { invoiceDiscounts } from '../operations/invoice-discount.js';
@@ -16,11 +17,20 @@ import {billingState, planFeatures} from '../billing/entitlements.js';
 export type ReportQuery={from:string;to:string;locationId?:string;view:'summary'|'stock'|'sales'|'purchases'|'returns'|'payments'|'expenses'|'profit'|'cash'|'balances'|'refunds';page:number;lowStock:boolean;export:boolean;format?:'rows'};
 export function csvCell(v:unknown){let s=v==null?'':String(v);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
 
+// Only decimal amounts produced by the server may carry an unescaped minus.
+// Keep spreadsheet formula protection for all user-supplied names and references.
+const signedColumns = new Set(['amount','opening','inflow','outflow','expected','counted','variance',
+  'paid','refundReceived','total','credit','outstanding','refundDue','onHand','reserved','available','estimatedValue']);
+function reportCell(key:string,value:unknown){
+ if(signedColumns.has(key) && typeof value==='string' && /^-\d+(?:\.\d+)?$/.test(value))return '"'+value+'"';
+ return csvCell(value);
+}
+
 async function exportReport(tx:Tx, businessId:string, userId:string, q:ReportQuery,
  base:{currency:string;from:string;to:string}, headers:string[], rows:Record<string,unknown>[]) {
  await tx.authAudit.create({data:{businessId,userId,action:'report.exported',changes:{view:q.view,rowCount:rows.length}}});
  if(q.format==='rows')return {...base,headers,items:rows,total:rows.length};
- const csv=[headers.map(csvCell).join(','),...rows.map(row=>headers.map(key=>csvCell(row[key])).join(','))].join('\r\n');
+ const csv=[headers.map(csvCell).join(','),...rows.map(row=>headers.map(key=>reportCell(key,row[key])).join(','))].join('\r\n');
  return {...base,filename:`${q.view}-${q.from}-${q.to}.csv`,csv,total:rows.length};
 }
 
@@ -161,10 +171,16 @@ export class ReportService{
    const receiptWhere={...scoped,kind:'RECEIPT',status:'COMPLETED',...(q.view==='purchases'?{completedAt:range}:{})};
    if(!q.export)pagedTotal=await tx.purchaseDocument.count({where:receiptWhere});
    const receipts=await tx.purchaseDocument.findMany({where:receiptWhere,include:{lines:true},orderBy:[{completedAt:'desc'},{id:'asc'}],...paging});if(receipts.length>limit)fail('REPORT_TOO_LARGE',422);
-   const receiptIds=receipts.map(r=>r.id);const credits=q.view==='balances'?await tx.adjustment.groupBy({by:['sourceId'],where:{businessId:bid,sourceId:{in:receiptIds},status:'COMPLETED',kind:'SUPPLIER_RETURN'},_sum:{total:true}}):[],payments=q.view==='balances'?await tx.moneyEntry.groupBy({by:['sourceId','kind'],where:{businessId:bid,sourceId:{in:receiptIds},kind:{in:['SUPPLIER_PAYMENT','SUPPLIER_REFUND']}},_sum:{amount:true}}):[];
-   const creditsBySource=new Map(credits.map(c=>[c.sourceId,c._sum.total?.toFixed(4)??'0'])),paymentsBySource=new Map(payments.map(p=>[`${p.sourceId}:${p.kind}`,p._sum.amount?.toFixed(4)??'0']));
+   const receiptIds=receipts.map(r=>r.id);
+   const activity=await supplierActivity(tx,bid,q.view==='balances'?receiptIds:[]);
    const reductions=await invoiceDiscounts(tx,bid,receiptIds);
-   for(const r of receipts){const total=r.lines.reduce((s,l)=>s+scaled(l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n)-(reductions.get(r.id)??0n);if(q.view==='balances'){const credit=scaled(creditsBySource.get(r.id)??'0'),paid=scaled(paymentsBySource.get(`${r.id}:SUPPLIER_PAYMENT`)??'0'),refunded=scaled(paymentsBySource.get(`${r.id}:SUPPLIER_REFUND`)??'0'),remaining=total-credit-paid+refunded;rows.push({reference:purchaseReference(r),supplier:r.supplierName,location:r.locationName,total:fixed(total),credit:fixed(credit),paid:fixed(paid),refundReceived:fixed(refunded),outstanding:fixed(remaining>0n?remaining:0n),refundDue:fixed(remaining<0n?-remaining:0n),currency:r.currency});}else rows.push({reference:purchaseReference(r),supplier:r.supplierName,location:r.locationName,date:r.completedAt?.toISOString(),total:fixed(total),currency:r.currency});}
+   for(const r of receipts){const total=r.lines.reduce((s,l)=>s+scaled(l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n)-(reductions.get(r.id)??0n);
+    if(q.view==='balances'){
+     const {credits,paid,refunded,outstanding,refundDue}=activity(r.id,total);
+     rows.push({reference:purchaseReference(r),supplier:r.supplierId?r.supplierName:'',location:r.locationName,
+      total:fixed(total),credit:fixed(credits),paid:fixed(paid),refundReceived:fixed(refunded),
+      outstanding:fixed(outstanding),refundDue:fixed(refundDue),currency:r.currency});
+    }else rows.push({reference:purchaseReference(r),supplier:r.supplierName,location:r.locationName,date:r.completedAt?.toISOString(),total:fixed(total),currency:r.currency});}
   }
   if(rows.length>limit)fail('REPORT_TOO_LARGE',422);
   if(q.export)return exportReport(tx,bid,ctx.user.id,q,base,Object.keys(rows[0]??{}),rows);

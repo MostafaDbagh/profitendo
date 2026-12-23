@@ -1,5 +1,5 @@
 import {invoicePeriod} from './invoice-time.js';
-import {post,settlementAccount} from '../books/post.js';
+import {postSale} from '../books/post.js';
 import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
 import { exclusiveTax } from './tax.js';
 import {recordVisit,programOf} from '../loyalty/service.js';
@@ -19,6 +19,15 @@ import { checked, exactMoney, lineGross, currencyDigits, priceDiscountPercent } 
 import type { SaleInput, SalePatch, Checkout } from './contracts.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function fail(code:string,status=409):never{throw new ApiError(status,code,code);}
+// The reporting day determines when revenue and COGS appear. The journal
+// separately checks the ledger day of the actual payment in postSale().
+function checkInvoiceDay(business: Access['business'], invoiceDate: Date, now: Date) {
+ const zone=reportTimezone(business);
+ const day=businessDay(invoiceDate,zone);
+ if(day>businessDay(now,zone))fail('FUTURE_INVOICE_DATE',422);
+ if(business.booksClosedThrough && day<=business.booksClosedThrough)fail('PERIOD_CLOSED');
+ return day;
+}
 const returnState={select:{fullyReturned:true}} as const;
 const include={lines:{include:{product:{select:{active:true,unit:true,sellingPrice:true,packs:{where:{retiredAt:null},select:{id:true,name:true,baseQuantity:true}}}}}},payment:true,returnState} as const;
 type Sale=Prisma.SaleGetPayload<{include:typeof include}>;
@@ -189,7 +198,7 @@ export class SalesService{
    if(!local?.valid)fail('VALIDATION_ERROR',422);
    invoiceDate=local.instant;
   }else invoiceDate=new Date(input);
-  if(access.business.booksClosedThrough && businessDay(invoiceDate,zone)<=access.business.booksClosedThrough)fail('PERIOD_CLOSED');
+  checkInvoiceDay(access.business,invoiceDate,new Date());
   const updated=await tx.sale.update({where:{id},data:{invoiceDate,revision:{increment:1}},include});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.invoice_date_changed',targetId:id,changes:{invoiceDate:invoiceDate.toISOString()}}});
   return present(updated,access);
@@ -222,9 +231,8 @@ export class SalesService{
   const metadata=details?{...await customerFields(tx,bid,{...details,customerId}),notes:details.notes}:{};
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
-  if(doc.invoiceDate && access.business.booksClosedThrough &&
-     businessDay(doc.invoiceDate,reportTimezone(access.business))<=access.business.booksClosedThrough)fail('PERIOD_CLOSED');
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
+  const invoiceDay=checkInvoiceDay(access.business,doc.invoiceDate??postedAt,postedAt);
   for(const line of doc.lines){
    if(!line.product.active)fail('PRODUCT_INACTIVE');
    if(line.product.unit!==line.unit)fail('SALE_UNIT_CHANGED');
@@ -233,9 +241,9 @@ export class SalesService{
   }
   const cost=await postSaleStock(tx,doc,ctx.user.id,details?.notes??doc.notes);
   const tax=scaled(doc.tax.toFixed(4));
-  await post(tx,{businessId:bid,locationId:doc.locationId,source:'SALE',sourceId:id,reference:doc.reference,
-    currency:doc.currency,actorId:ctx.user.id,postedAt},
-    {[settlementAccount(input.payment.method)]:total,sales:-scaled(doc.subtotal.toFixed(4)),returns:scaled(doc.discount.toFixed(4)),tax:-tax,cost,inventory:-cost});
+  await postSale(tx,{businessId:bid,locationId:doc.locationId,sourceId:id,reference:doc.reference,
+    currency:doc.currency,actorId:ctx.user.id,postedAt},invoiceDay,input.payment.method,total,
+    {sales:-scaled(doc.subtotal.toFixed(4)),returns:scaled(doc.discount.toFixed(4)),tax:-tax,cost,inventory:-cost});
   await tx.salePayment.create({data:{businessId:bid,saleId:id,method:input.payment.method,createdAt:postedAt,amount:doc.total,received:input.payment.received,change:checked(received-total),reference:input.payment.reference,actorId:ctx.user.id,actorName:ctx.user.name}});
   const program=programOf(access.business.loyaltyProgram);
   const day=customerId&&program.enabled?businessDay(postedAt,access.business.timezone):null;

@@ -66,11 +66,13 @@ const labels = {
   LOYALTY_GIFT: ['Loyalty gift', 'هدية ولاء'],
   INITIAL: ['Opening balances', 'الأرصدة الافتتاحية'],
   SALE: ['Sale', 'بيع'],
+  SALE_PAYMENT: ['Sale payment', 'تحصيل فاتورة بيع'],
   PURCHASE_DISCOUNT: ['Purchase discount', 'خصم مشتريات'],
   RECEIPT: ['Goods received', 'استلام بضاعة'],
   LOSS: ['Transfer loss', 'فاقد تحويل'],
   OPENING: ['Opening stock', 'مخزون افتتاحي'],
   CASH_VARIANCE: ['Cash over and short', 'فروقات الصندوق'],
+  CASH_CLOSE_REQUIRED: ['Close all drawers with cash activity in Treasury before closing this period.', 'أغلق الصناديق التي شهدت حركة نقدية من الخزينة قبل إقفال الفترة.'],
   CASH_VARIANCE_PENDING: ['Review and approve outstanding cash differences in Treasury before closing.', 'راجع فروقات الصندوق واعتمدها في الخزينة قبل الإقفال.'],
   SETTLEMENT: ['Card settlement', 'تسوية بطاقة'],
   COUNT: ['Stock count', 'جرد'],
@@ -133,7 +135,11 @@ function Lines({ items, t }) {
     </Table>
   );
 }
-function Setup({ data, t, ar, names, submit, busy, baseCurrency }) {
+function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
+  const [through, setThrough] = useState('');
+  const missing = data.pendingCashClose;
+  const blocked = missing && through >= missing.day;
+  const location = missing && data.locations.find((row) => row.id === missing.locationId);
   const nextDay = data.closedThrough && new Date(Date.parse(data.closedThrough) + 86400000).toISOString().slice(0, 10);
   const firstDay = nextDay && nextDay > data.start ? nextDay : data.start;
   const opening = ['cash', 'bank', 'card', ...(data.needsOpening ? ['inventory'] : []), 'supplier', 'refund', 'tax'];
@@ -185,14 +191,27 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency }) {
           </button>
         </form>
       )}
-      <form className={panelClass + ' space-y-4'} onSubmit={(e) => submit(e, { action: 'close' })}>
+      <form className={panelClass + ' space-y-4'} onSubmit={(e) => blocked ? e.preventDefault() : submit(e, { action: 'close' })}>
         <p className="text-sm">
           {ar
             ? 'الإقفال يمنع تسجيل قيود في جميع المواقع والعملات حتى التاريخ المختار.'
             : 'Closing blocks postings for every location and currency through the selected day.'}
         </p>
+        {missing && <div role="status" className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-semibold break-words">
+            {ar ? 'أول صندوق غير مغلق' : 'First unclosed drawer'} · <bdi>{location?.name}</bdi> · <bdi dir="ltr">{displayDay(missing.day, ar ? 'ar' : 'en')}</bdi>
+          </p>
+          <p>{ar ? 'لإقفال هذه الفترة حتى ذلك اليوم أو بعده، أغلق الصندوق من الخزينة ثم حدّث الحالة.' :
+            'To close through this date or later, close the drawer in Treasury, then refresh its status.'}</p>
+          <button type="button" disabled={busy} onClick={reload}
+            className="rounded font-semibold underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-600">
+            {ar ? 'تحديث الحالة' : 'Refresh status'}
+          </button>
+        </div>}
         <Field
           label={t('lock')}
+          value={through}
+          onChange={(event) => setThrough(event.target.value)}
           type="date"
           id="books-day"
           name="day"
@@ -201,7 +220,7 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency }) {
           disabled={busy || firstDay >= data.today || data.needsOpening}
           max={new Date(Date.parse(data.today) - 86400000).toISOString().slice(0, 10)}
         />
-        <button className={primaryClass} disabled={busy || data.needsOpening || firstDay >= data.today}>
+        <button className={primaryClass} disabled={busy || data.needsOpening || firstDay >= data.today || blocked}>
           {t('lock')}
         </button>
       </form>
@@ -244,7 +263,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const root = '/businesses/' + context.business.id + '/books';
-  const path = root + '?' + new URLSearchParams({ ...filters, page });
+  const path = root + '?' + new URLSearchParams({ ...filters, page, ...(view === 'setup' && {closing:'1'}) });
   const { data, error: loadError, reload } = useResource(api, path, { retainOnReload: true });
   const change = (key) => (event) => {
     const next = { ...filters, [key]: event.target.value };
@@ -268,6 +287,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
       reload();
     } catch (e) {
       setError(e.message);
+      if (e.message === 'CASH_CLOSE_REQUIRED') reload();
     } finally {
       setBusy(false);
     }
@@ -348,7 +368,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
             </p>
           )}
           {view === 'setup' && (
-            <Setup {...{ data, t, ar, names, submit, busy }} baseCurrency={context.business.baseCurrency} />
+            <Setup key={data.closedThrough || 'open'} {...{ data, t, ar, names, submit, busy, reload }} baseCurrency={context.business.baseCurrency} />
           )}
           {['income', 'balance'].includes(view) && (
             <dl className={panelClass + ' divide-y divide-slate-100'}>

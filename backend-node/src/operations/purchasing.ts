@@ -6,7 +6,8 @@ import {post} from '../books/post.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { requireBusiness } from '../businesses/access.js';
+import {supplierActivity} from '../finance/supplier-balances.js';
+import { ownerPinStatus, requireBusiness } from '../businesses/access.js';
 import { requireAssignedLocation, requireLocation } from '../locations/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
@@ -54,6 +55,21 @@ async function entitled(tx:Tx,businessId:string){if(!(await billingState(tx,busi
 function checkPlanAccess(access:BusinessAccess,doc:{actorId:string}){
  if(!access.permissions['locations.all']&&access.user.id!==doc.actorId)throw new ApiError(404,'NOT_FOUND','Purchase order not found');
 }
+// Only the existing payments audience may see that an old cash receipt
+// has an open balance. Scope the lookup to the authorized page of receipts.
+async function unassignedCash(tx:Tx, access:BusinessAccess, rows:Pick<Doc,'id'|'kind'|'status'|'paymentTerms'|'supplierId'>[]){
+ const {enabled,unlockedUntil}=ownerPinStatus(access);
+ if(!access.permissions['payments.view'] || !access.permissions['catalogue.cost'] ||
+    (enabled && (!unlockedUntil || unlockedUntil<=new Date()))) return;
+ const ids=rows.filter(r=>r.kind==='RECEIPT' && r.status==='COMPLETED' && r.paymentTerms==='CASH' && !r.supplierId).map(r=>r.id);
+ if(!ids.length)return;
+ const activity=await supplierActivity(tx,access.business.id,ids);
+ return (id:string,invoice:string)=>{
+  if(!ids.includes(id))return;
+  const {outstanding,refundDue}=activity(id,scaled(invoice));
+  if(outstanding || refundDue)return {unassignedBalance:true};
+ };
+}
 export class PurchasingService{
  constructor(readonly auth:AuthService){}
  async read(ctx:AuthContext,businessId:string,id:string){
@@ -63,7 +79,9 @@ export class PurchasingService{
    if(!doc)throw new ApiError(404,'NOT_FOUND','Document not found');
    if(!doc.locationId)checkPlanAccess(businessAccess,doc);
    const access=doc.locationId?await requireAssignedLocation(tx,businessAccess,doc.locationId,false):businessAccess;
-   return present(tx,doc,access.permissions['catalogue.cost']);
+   const result=await present(tx,doc,access.permissions['catalogue.cost']);
+   const flag=await unassignedCash(tx,access,[doc]);
+   return {...result,...(result.invoiceTotal && flag?.(doc.id,result.invoiceTotal))};
   });
  }
  async list(ctx:AuthContext,businessId:string,query:{page:number;kind:'ALL'|'ORDER'|'RECEIPT';locationId?:string;supplierId?:string;status?:string;includeValues?:'true';reference?:string;from?:string;to?:string}){
@@ -105,6 +123,7 @@ export class PurchasingService{
      FROM purchase_documents d ${amounts}
      WHERE d.business_id=${businessId}::uuid AND d.id=ANY(${ids}::uuid[])`:[];
    const valueById=new Map(values.map(row=>[row.id,row]));
+   const flag=await unassignedCash(tx,access,rows);
 
    const includesCompletedReceipts=query.kind!=='ORDER'&&(!query.status||query.status==='COMPLETED');
    // Keep each receipt lookup on the composite index even before PostgreSQL
@@ -124,7 +143,7 @@ export class PurchasingService{
            AND a.location_id=d.location_id AND a.membership_id=${access.membership.id}::uuid)`}
      GROUP BY d.currency ORDER BY d.currency`:[];
    return {...result,
-     items:items.map(row=>row.locationId?{...row,totalValue:valueById.get(row.id)?.value??'0.00000000',invoiceTotal:valueById.get(row.id)?.invoice??'0.0000'}:row),
+     items:items.map(row=>row.locationId?{...row,...flag?.(row.id,valueById.get(row.id)?.invoice??'0'),totalValue:valueById.get(row.id)?.value??'0.00000000',invoiceTotal:valueById.get(row.id)?.invoice??'0.0000'}:row),
      invoiceTotals:purchaseTotals.length?purchaseTotals.map(({currency,invoice})=>({currency,value:invoice})):[{currency:access.business.baseCurrency,value:'0.0000'}],
      purchaseTotals:purchaseTotals.length?purchaseTotals.map(({currency,value})=>({currency,value})):[{currency:access.business.baseCurrency,value:'0.00000000'}],
    };

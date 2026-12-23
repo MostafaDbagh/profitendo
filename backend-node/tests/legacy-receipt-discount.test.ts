@@ -170,7 +170,7 @@ async function openingBalances(inventory: string) {
   });
 }
 
-async function applyInvoiceDiscount(id: string) {
+async function applyInvoiceDiscount(id: string, linkSupplier=false) {
   const url = purchases + '/' + id;
   const snapshot = () => Promise.all([
     db.purchaseLine.findMany({ where: { businessId }, orderBy: { id: 'asc' } }),
@@ -179,7 +179,7 @@ async function applyInvoiceDiscount(id: string) {
     db.saleLine.findMany({ where: { businessId }, orderBy: { id: 'asc' } }),
   ]);
   const before = await snapshot();
-  expect(await ok(url + '/discounts', discount)).toMatchObject({
+  expect(await ok(url + '/discounts', linkSupplier ? {...discount, supplierId} : discount)).toMatchObject({
     invoiceTotal: '900.0000', outstanding: '900.0000', refundDue: '0.0000', revision: 2,
   });
   expect(await snapshot()).toEqual(before);
@@ -209,11 +209,14 @@ it('discounts an imported invoice without requiring or creating a receipt moveme
   await reconcile();
 });
 
-it('discounts a receipt from before the opening balances without a supplier or original journal', async () => {
+it('requires a supplier to discount a receipt from before opening balances without an original journal', async () => {
   const productId = await product('100');
   const id = await legacyReceipt(productId, -22, 'preBooks');
   await openingBalances('1000');
-  await applyInvoiceDiscount(id);
+  const denied = await api(purchases+'/'+id+'/discounts', discount);
+  expect(denied.status).toBe(422);
+  expect(denied.body.error.code).toBe('CREDIT_SUPPLIER_REQUIRED');
+  await applyInvoiceDiscount(id, true);
   const statement = await books();
   expect(balance(statement, 'supplier')).toBe('-900.0000');
   expect(balance(statement, 'inventory')).toBe('1000.0000');
@@ -226,14 +229,14 @@ it('discounts a receipt from before the opening balances without a supplier or o
 
 it('links a missing supplier once and puts the existing unpaid balance on the supplier statement', async () => {
   const id = await legacyReceipt(await product('100'), -2);
-  await db.purchaseDocument.update({ where: { id }, data: { supplierId: null, supplierName: '', supplierReference: 'Vendor' } });
   const url = purchases + '/' + id;
   const statement = purchases + '?kind=ALL&includeValues=true&supplierId=' + supplierId;
-  expect((await ok(statement)).total).toBe(0);
   await ok('/workflows/payments', {
     clientKey: randomUUID(), sourceId: id, locationId: shop, kind: 'SUPPLIER_PAYMENT', amount: '250',
     method: 'CARD', reason: 'Partial payment', reference: 'P-1', confirm: true,
   });
+  await db.purchaseDocument.update({ where: { id }, data: { supplierId: null, supplierName: '', supplierReference: 'Vendor' } });
+  expect((await ok(statement)).total).toBe(0);
   const postings = () => Promise.all([
     db.journalEntry.findMany({ where: { businessId }, orderBy: { number: 'asc' } }),
     db.stockMovement.findMany({ where: { businessId } }),

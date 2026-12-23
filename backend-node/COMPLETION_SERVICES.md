@@ -321,3 +321,51 @@ Corrections post today in the business timezone. Earlier cash closings and saved
 Validation: all 238 integration tests passed; all 9 focused reversal tests passed after adding the final closing-race case. Real browser checks passed expense posting/reversal, response loss after commit and same-key retry, single correction/audit, cash totals, linked history, AR/EN at 320/390/768/1024/1440, keyboard containment and focus restoration. Backend typecheck/build and frontend production build passed (existing bundle-size advisory remains). Screenshots: `tmp/payment-reversals-ui/`; staging screen: `tmp/login-check/payments-after.png`. The pre-change Treasury screen was also captured and visually inspected during implementation.
 
 Migration `20261112140000_payment_reversals` is applied to isolated test and guarded local staging databases. Staging API restarted; no real business payment was reversed during verification.
+
+### Invoice dates, reporting clocks and queued deliveries
+
+Both invoice-date edits and checkout check the effective sale date in the
+business reporting timezone. Checkout defaults to its actual posting instant.
+A day after today fails with `FUTURE_INVOICE_DATE`. Both manual and default
+dates must be after `booksClosedThrough`. Signed decimal amounts remain numeric
+in CSV exports while text fields retain spreadsheet formula protection.
+
+For new checkouts the `SALE` journal day follows the effective invoice day in
+reports. The collection day uses the drawer timezone. Same-day checkouts keep
+one entry. When the days differ, the sale debits `customers` for the total and
+posts revenue, discount, tax, inventory and cost on the invoice day. A separate
+`SALE_PAYMENT` entry clears `customers` against cash, card or bank on the
+collection day. Both entries identify the same sale and keep the actual checkout
+timestamp in `postedAt`. Only the collection appears for bank matching. There
+is one payment and one stock withdrawal. The transaction fails if either day is
+closed. Previously posted journal entries remain untouched.
+
+Changing the effective reporting timezone while any period is closed fails
+with `REPORT_TIMEZONE_LOCKED`, including attempts to clear a custom setting.
+Reopening only the latest period leaves earlier closes protected. Other settings
+remain editable.
+
+`GET /books?closing=1` shows the earliest missing drawer close among all locations
+from the first open ledger day through yesterday. The server checks that range
+again through the requested cutoff during the close transaction. Each location
+and local day with nonzero cash payments or money entries needs its own close.
+Offsetting inflows and outflows still count. No drawer close is required solely
+because of a card or bank payment. On `CASH_CLOSE_REQUIRED`, close the indicated
+drawer in Treasury, refresh the status and resolve any pending variance. An
+earlier period ending before that drawer day can still close. See
+`tests/month-end.test.ts` for the month boundary cases.
+
+Apply `202612230002_report_delivery_period` before rolling out the API and jobs
+worker. Regenerate Prisma Client for both. The migration freezes unprepared
+deliveries using the settings available at migration time. Historical settings
+at the original request cannot be inferred. Existing snapshots stay unchanged.
+
+New requests store the timezone and exact start and exclusive end instants when
+queued. Date ranges follow local calendar days, including daylight saving changes.
+Cash-only and close-triggered reports use the ledger clock. A daily report with
+cash and other sections waits until both days have ended. The cash section names
+its timezone when the two clocks differ. The daily request key still prevents
+duplicate delivery for the same business, owner and date.
+
+The integration suite includes `tests/accounting-controls.test.ts`. It uses a
+disposable database and checks prepared snapshots without sending email.

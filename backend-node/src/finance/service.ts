@@ -1,3 +1,4 @@
+import {supplierActivity} from './supplier-balances.js';
 import { invoiceDiscount } from '../operations/invoice-discount.js';
 import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
 import { purchaseReference } from '../operations/purchase-reference.js';
@@ -22,9 +23,14 @@ async function requireDrawerAccess(auth:AuthService,tx:Tx,ctx:AuthContext,bid:st
 export async function supplierBalance(tx:Tx,bid:string,id:string){
  const d=await tx.purchaseDocument.findFirst({where:{businessId:bid,id,kind:'RECEIPT',status:'COMPLETED'},include:{lines:true}});if(!d?.locationId)fail('NOT_FOUND',404);
  const digits=currencyDigits(d.currency),gross=d.lines.reduce((s,l)=>s+scaled(l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),digits)),0n)-await invoiceDiscount(tx,bid,id);
- const credits=(await tx.adjustment.findMany({where:{businessId:bid,sourceId:id,kind:'SUPPLIER_RETURN',status:'COMPLETED'}})).reduce((s,r)=>s+scaled(r.total.toFixed(4)),0n);
- const entries=await tx.moneyEntry.findMany({where:{businessId:bid,sourceId:id,kind:{in:['SUPPLIER_PAYMENT','SUPPLIER_REFUND']}}}),paid=entries.filter(e=>e.kind==='SUPPLIER_PAYMENT').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n),refunded=entries.filter(e=>e.kind==='SUPPLIER_REFUND').reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n),net=gross-credits,remaining=net-paid+refunded;
- return {doc:{...d,locationId:d.locationId},gross,credits,paid,refunded,outstanding:remaining>0n?remaining:0n,refundDue:remaining<0n?-remaining:0n,net};
+ const activity=await supplierActivity(tx,bid,[id]);
+ return {doc:{...d,locationId:d.locationId},gross,...activity(id,gross)};
+}
+// Positive deltas increase the payable. Negative deltas increase the refund due.
+// Walk-in cash purchases may settle in full without opening a supplier account.
+export function checkSupplierBalance(balance:Awaited<ReturnType<typeof supplierBalance>>,delta:bigint) {
+ if(!balance.doc.supplierId && balance.outstanding-balance.refundDue+delta!==0n)
+  fail('SUPPLIER_BALANCE_REQUIRED',422);
 }
 export async function refundBalance(tx:Tx,bid:string,id:string){const d=await tx.adjustment.findFirst({where:{businessId:bid,id,kind:'CUSTOMER_RETURN',status:'COMPLETED'}});if(!d)fail('NOT_FOUND',404);const paid=(await tx.moneyEntry.findMany({where:{businessId:bid,sourceId:id,kind:'CUSTOMER_REFUND'}})).reduce((s,e)=>s+scaled(e.amount.toFixed(4)),0n);return {doc:d,paid,remaining:scaled(d.total.toFixed(4))-paid};}
 export class FinanceService{
@@ -58,7 +64,9 @@ export class FinanceService{
   if(input.kind.startsWith('SUPPLIER')&&(!a.permissions['catalogue.cost']||!a.permissions['purchasing.manage']))fail('FORBIDDEN',403);
   const requestHash=hash(input),prior=await tx.moneyEntry.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}}});if(prior){if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return {id:prior.id};}
   if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);const amount=exactMoney(input.amount,currencyDigits(a.business.baseCurrency));
-  if(input.kind.startsWith('SUPPLIER')){const b=await supplierBalance(tx,bid,input.sourceId!);if(b.doc.locationId!==input.locationId)fail('SOURCE_LOCATION_MISMATCH',422);if(b.doc.currency!==a.business.baseCurrency)fail('PAYMENT_CURRENCY_MISMATCH',409);if(amount>(input.kind==='SUPPLIER_PAYMENT'?b.outstanding:b.refundDue))fail('PAYMENT_EXCEEDS_BALANCE');}
+  if(input.kind.startsWith('SUPPLIER')){const b=await supplierBalance(tx,bid,input.sourceId!);if(b.doc.locationId!==input.locationId)fail('SOURCE_LOCATION_MISMATCH',422);if(b.doc.currency!==a.business.baseCurrency)fail('PAYMENT_CURRENCY_MISMATCH',409);if(amount>(input.kind==='SUPPLIER_PAYMENT'?b.outstanding:b.refundDue))fail('PAYMENT_EXCEEDS_BALANCE');
+   checkSupplierBalance(b,input.kind==='SUPPLIER_PAYMENT'?-amount:amount);
+  }
   if(input.kind==='CUSTOMER_REFUND'){const b=await refundBalance(tx,bid,input.sourceId!);if(b.doc.locationId!==input.locationId)fail('SOURCE_LOCATION_MISMATCH',422);if(b.doc.currency!==a.business.baseCurrency)fail('PAYMENT_CURRENCY_MISMATCH',409);if(amount>b.remaining)fail('PAYMENT_EXCEEDS_BALANCE');}
   const postedAt=input.method==='CASH'?(await lockCash(tx,bid,input.locationId,a.business.timezone)).at:new Date();
   await tx.business.update({where:{id:bid},data:{currencyLockedAt:a.business.currencyLockedAt??new Date()}});
@@ -77,6 +85,11 @@ export class FinanceService{
   if(original.reversalOfId)fail('REVERSAL_NOT_ALLOWED');
   if(await tx.moneyEntry.findUnique({where:{reversalOfId:id}}))fail('PAYMENT_ALREADY_REVERSED');
   if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
+  if(original.kind==='SUPPLIER_PAYMENT'||original.kind==='SUPPLIER_REFUND'){
+   const b=await supplierBalance(tx,bid,original.sourceId!);
+   const amount=scaled(original.amount.toFixed(4));
+   checkSupplierBalance(b,original.kind==='SUPPLIER_PAYMENT'?amount:-amount);
+  }
   const postedAt=original.method==='CASH'?(await lockCash(tx,bid,original.locationId,a.business.timezone)).at:new Date();
   const entry=await tx.moneyEntry.create({data:{businessId:bid,locationId:original.locationId,kind:original.kind,sourceId:original.sourceId,reversalOfId:id,expenseCategory:original.expenseCategory,clientKey:input.clientKey,requestHash,method:original.method,amount:original.amount.negated(),currency:original.currency,reference:original.reference,reason:input.reason,actorId:ctx.user.id,actorName:ctx.user.name,createdAt:postedAt}});
   await postPayment(tx,entry);

@@ -24,6 +24,7 @@ function Differences({ previous, corrected, c, format, lang }) {
       {[previous, corrected].map((snapshot, index) => <dd key={index} className="mt-1 whitespace-pre-wrap break-words">
         <span className="text-slate-500">{c(index ? 'amendAfter' : 'amendBefore')} </span>
         <bdi>{display(key, snapshot[key])}</bdi>
+        {key==='supplierName' && snapshot.supplierCode && <> · <bdi dir="ltr" className="text-xs text-slate-600">{snapshot.supplierCode}</bdi></>}
       </dd>)}
     </div>)}
   </dl>;
@@ -77,7 +78,7 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
   const discount = canDiscount ? additionalDiscount(doc.invoiceTotal, doc.currency, entry.field, entry.value) : null;
   const supplierPath = '/businesses/' + context.business.id + '/operations/suppliers';
   const missingSupplier = !doc.supplierId;
-  const supplierRequired = missingSupplier && doc.paymentTerms !== 'CASH';
+  const supplierRequired = missingSupplier && (doc.paymentTerms !== 'CASH' || Boolean(entry.value));
   const hasDetails = changed(details(doc), corrected).length > 0;
   const ready = values.documentDate && reason.trim() && (!supplierRequired || supplier?.id)
     && (entry.value ? discount?.ready : hasDetails || supplier?.id);
@@ -128,7 +129,7 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
         <form onSubmit={submit} className="min-w-0 space-y-3 sm:space-y-4">
           <Feedback {...{error,c}} retry={error==='REVISION_CONFLICT'?reload:undefined}/>
           {review ? <>
-            <Differences previous={doc} corrected={{...corrected,supplierName:supplier?.name ?? doc.supplierName}}
+            <Differences previous={doc} corrected={{...corrected,supplierName:supplier?.name ?? doc.supplierName,supplierCode:supplier?.code}}
               c={c} lang={lang} format={context.business.dateFormat}/>
             {supplier && <p className="text-sm text-slate-600">{c('amendSupplierReview')}</p>}
             {discount?.ready && <>
@@ -146,6 +147,9 @@ export default function ReceiptAmendment({doc, context, api, path, c, lang, init
               <Field {...field('documentDate')} wrapperClassName="min-w-0" type="date" required label={c('documentDate')}/>
               <Field {...field('supplierReference')} wrapperClassName="min-w-0" maxLength={120} label={c('supplierReference')} placeholder={c('supplierReferencePlaceholder')}/>
             </div>
+            {supplierRequired && !supplier && doc.paymentTerms==='CASH' && <p role="status" className="text-sm text-amber-800">
+              {lang==='ar'?'اختر المورد لتسجيل رصيد الخصم على حسابه.':'Select a supplier to record the discount on their account.'}
+            </p>}
             {canDiscount && <LateDiscount {...{doc, lang, entry, setEntry}} values={discount}/>}
             <label className="block text-sm font-medium">{c('notes')}
               <textarea {...field('notes')} className={inputClass} rows={2} maxLength={2000}/>

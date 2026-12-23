@@ -603,3 +603,26 @@ test.each(['close','saleEdit'])('opens a separate payment review, returns via %s
  expect(host.querySelector('#sale-basket-heading, #sale-products-heading, #sale-method')).toBeNull();
  expect(api.mock.calls.some(([url])=>url.startsWith('/businesses/b/sales?'))).toBe(false);
 });
+
+test.each(['en','ar'])('invoice editor blocks future days on the reporting clock (%s)',async lang=>{
+ jest.useFakeTimers();
+ try{
+  jest.setSystemTime(new Date('2026-12-21T21:00:00Z'));
+  localStorage.setItem('profitlens_lang',lang);
+  const doc={id:'s',reference:'SALE-42',status:'DRAFT',timezone:'Asia/Dubai',createdAt:new Date().toISOString(),
+    currency:'USD',total:'0',subtotal:'0',locationName:'Shop',lines:[],capabilities:{edit:true}};
+  const context={business:{id:'b',timezone:'UTC',reportingTimezone:'Asia/Dubai'},permissions:{}};
+  api.mockImplementation(async path=>path.endsWith('/s')?doc:{items:[doc],page:1,pageSize:25,total:1});
+  await act(async()=>root.render(<LanguageProvider><Sales {...{api,context,lang}} c={key=>businessCopy[lang][key]}/></LanguageProvider>));
+  await act(async()=>host.querySelector('tbody tr button').click());
+  act(()=>host.querySelector('button[aria-label="'+(lang==='ar'?'تعديل تاريخ الفاتورة':'Edit invoice date')+'"]').click());
+  const field=host.querySelector('input[type="datetime-local"]');
+  const save=[...host.querySelectorAll('button')].find(b=>b.textContent===(lang==='ar'?'حفظ':'Save'));
+  expect(field.max).toBe('2026-12-22T23:59');
+  act(()=>fill(field,'2026-12-23T00:00'));
+  expect(save.disabled).toBe(true);
+  expect(host.querySelector('[role=alert]')).not.toBeNull();
+  act(()=>fill(field,'2026-12-22T12:00'));
+  expect(save.disabled).toBe(false);
+ }finally{jest.useRealTimers();}
+});

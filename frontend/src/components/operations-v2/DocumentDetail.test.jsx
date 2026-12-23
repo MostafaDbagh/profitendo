@@ -340,11 +340,11 @@ test.each(['DRAFT','PENDING'])('blocks an old credit receipt without a supplier 
 
 test.each(['ar','en'])('selects the actual supplier on a completed credit invoice before saving (%s)',async lang=>{
  const c=operationsCopy[lang];
- const supplier={id:'vendor-1',name:lang==='ar'?'شركة الورد':'Rose Company'};
+ const supplier={id:'vendor-1',code:'VEN-012',phone:'+971 555 0101',name:lang==='ar'?'شركة الورد':'Rose Company'};
  doc={...doc,status:'COMPLETED',revision:2,paymentTerms:'CREDIT',supplierId:null,supplierName:'',
    supplierReference:supplier.name,invoiceTotal:'17.5000'};
  api.mockImplementation(async(path,options={})=>{
-   if(path.includes('/operations/suppliers?'))return {items:[supplier],total:1,pageSize:25};
+   if(path.includes('/operations/suppliers?'))return {items:[{...supplier,id:'other',code:'VEN-019',phone:''},supplier],total:2,pageSize:25};
    if(options.method){
      doc={...doc,revision:3,supplierId:supplier.id,supplierName:supplier.name};
      return {revision:3};
@@ -370,10 +370,20 @@ test.each(['ar','en'])('selects the actual supplier on a completed credit invoic
  fill(search,supplier.name);
  await act(async()=>new Promise(resolve=>setTimeout(resolve,280)));
  expect(button(c.reviewAmendment).disabled).toBe(true);
- act(()=>button(supplier.name).click());
+ const options=[...dialog().querySelectorAll('li button')];
+ expect(options).toHaveLength(2);
+ expect(options[0].textContent).toContain('VEN-019');
+ expect(options[1].textContent).toContain(supplier.code);
+ expect(options[1].textContent).toContain(supplier.phone);
+ act(()=>dialog().querySelector(search).dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+ expect(button(c.reviewAmendment).disabled).toBe(true);
+ act(()=>options[1].click());
+ expect(dialog().textContent).toContain(supplier.code);
  act(()=>button(c.reviewAmendment).click());
  expect(dialog().textContent).toContain(c.supplierName);
  expect(dialog().textContent).toContain(supplier.name);
+ expect(dialog().textContent).toContain(supplier.code);
+ expect(dialog().textContent).not.toContain('VEN-019');
  expect(writes()).toEqual([]);
  await act(async()=>button(c.saveAmendment).click());
  expect(writes()).toEqual([['/businesses/business/operations/purchases/receipt/amendments',
@@ -383,4 +393,22 @@ test.each(['ar','en'])('selects the actual supplier on a completed credit invoic
  expect(host.querySelector('dl dd').textContent).toBe(supplier.name);
  act(()=>button(c.amendInvoice).click());
  expect(dialog().querySelector(search)).toBeNull();
+});
+
+test('a cash invoice requires a supplier only when a discount creates a credit',async()=>{
+ const c=operationsCopy.en;
+ doc={...doc,status:'COMPLETED',paymentTerms:'CASH',supplierId:null,supplierName:'',invoiceTotal:'17.5000'};
+ await render({'suppliers.view':true},'en','dmy','OWNER');
+ expect(host.textContent).not.toContain(c.missingCreditSupplier);
+ act(()=>button(c.amendInvoice).click());
+ const supplier=host.querySelector('input[placeholder="'+c.supplierSearchPlaceholder+'"]');
+ expect(supplier.required).toBe(false);
+ const amount=host.querySelector('#late-discount-amount');
+ act(()=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(amount,'2');
+   amount.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ expect(supplier.required).toBe(true);
+ expect(host.textContent).toContain('Select a supplier to record the discount');
+ expect(button(c.reviewAmendment).disabled).toBe(true);
 });

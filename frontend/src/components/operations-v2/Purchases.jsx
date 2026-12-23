@@ -83,7 +83,7 @@ export default function Purchases({context, api, c, lang, initialSupplier, initi
           <Table compact tools={false} c={c} headers={['selectedSupplier', 'selectedLocation', 'documentDate', 'purchasePaymentStatus', ...(showValues ? ['purchaseValue'] : []), 'status', 'actions']} numericHeaders={['purchaseValue']}
             empty={!data.items.length} tableClassName="min-w-[640px] [&_td]:whitespace-nowrap">
             {data.items.map(doc => <tr key={doc.id}>
-              <td className="px-5 py-3">{doc.paymentTerms==='CREDIT' && doc.status==='COMPLETED' && !doc.supplierId
+              <td className="px-5 py-3">{doc.kind==='RECEIPT' && (doc.paymentTerms!=='CASH' || doc.unassignedBalance) && doc.status==='COMPLETED' && !doc.supplierId
                 ? <span className="text-amber-800">{c('missingCreditSupplier')}</span> : doc.supplierName || '—'}</td>
               <td className="px-5 py-3">{doc.locationName || '—'}</td>
               <td className="px-5 py-3"><time dir="ltr" dateTime={doc.documentDate}>{formatBusinessDate(doc.documentDate, context.business.dateFormat, lang)}</time></td>

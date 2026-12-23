@@ -229,12 +229,28 @@ coverage is in `sales.test.ts`, `completion.test.ts`, and `tax.test.ts`.
    text and never identifies a supplier. Send the selected UUID as the optional
    top-level supplierId on the amendment or discount request. The server checks
    the linked order, resolves the name and records the link in the revision.
-   Credit receipt detail corrections require this link. The change appears in
-   supplier history and outstanding balances without reposting the receipt.
+   The supplier code identifies the selection on review and in new amendment
+   history. A credit receipt or a legacy receipt without payment terms requires
+   a supplier for both detail corrections and standalone discounts. Linking puts
+   the receipt in supplier history without reposting it.
 3. Financial and stock corrections need a separate posting workflow. Before enabling
    them, reconcile affected payments, returns, transfers, order progress, FIFO or
    pooled costs and sales against the proposed correction. Never reopen a completed
    receipt as a draft or replay its original stock posting.
+
+Cash receipts can still settle in full without a supplier. A payment, refund,
+reversal, supplier return or later discount that would leave a nonzero balance
+on an unlinked receipt fails with `SUPPLIER_BALANCE_REQUIRED`. The owner can
+attach a supplier in Correct invoice and retry, or submit the link with the
+discount. The original period locks still apply. Existing unassigned balances
+are flagged for review. Supplier names in free text are never used for matching.
+
+For non-FIFO inventory, a product PATCH with only `revision` and
+`purchasePrice` explicitly requests revaluation. It requires all-location
+revaluation access and the existing owner PIN and plan checks even if the
+catalogue price is unchanged. This matters after a discounted receipt.
+A product form save with other fields and an unchanged price preserves the
+carrying cost. A nonzero change posts inventory against variance by location.
 
 Run the amendment contract with `npm test`. For the browser regression, build
 the frontend locally with `REACT_APP_AUTH_API_URL=http://localhost:3000 npm run build`.

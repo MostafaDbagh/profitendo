@@ -675,7 +675,9 @@ describe('retail audit', () => {
     });
     expect(sale.invoiceDate).toBe(invoiceDate);
     const journal = await db.journalEntry.findFirstOrThrow({ where: { businessId, source: 'SALE' } });
-    expect(journal.day).toBe(day());
+    expect(journal.day).toBe(day(-1));
+    const collection = await db.journalEntry.findFirstOrThrow({where:{businessId,source:'SALE_PAYMENT',sourceId:sale.id}});
+    expect(collection.day).toBe(day());
     const on = (date: string) => ok('/sales?from=' + date + '&to=' + date + '&status=COMPLETED');
     expect.soft(await on(day(-1))).toMatchObject({ items: [{ id: sale.id }], salesTotals: [{ value: '10' }] });
     expect.soft(await on(day())).toMatchObject({ items: [], salesTotals: [{ value: '0' }] });

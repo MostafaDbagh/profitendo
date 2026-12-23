@@ -26,6 +26,40 @@ export async function post(tx: Tx, event: Event, amounts: Record<string, bigint>
   });
   const day = businessDay(postedAt, business.timezone);
   if (business.booksClosedThrough && day <= business.booksClosedThrough) fail('PERIOD_CLOSED');
+  return writeEntry(tx, event, day, amounts);
+}
+
+// Keep postedAt as the audit timestamp. A sale can affect two accounting days,
+// but both entries and the single stock withdrawal commit in the same checkout.
+export async function postSale(
+  tx: Tx,
+  event: Omit<Event, 'source' | 'reverses'>,
+  invoiceDay: string,
+  method: string,
+  total: bigint,
+  amounts: { sales: bigint; returns: bigint; tax: bigint; cost: bigint; inventory: bigint },
+) {
+  const business = await tx.business.findUniqueOrThrow({
+    where: { id: event.businessId },
+    select: { timezone: true, booksClosedThrough: true },
+  });
+  const collectionDay = businessDay(event.postedAt, business.timezone);
+  const through = business.booksClosedThrough;
+  if (through && (invoiceDay <= through || collectionDay <= through)) fail('PERIOD_CLOSED');
+  const account = settlementAccount(method);
+  const split = invoiceDay !== collectionDay;
+  await writeEntry(tx, { ...event, source: 'SALE' }, invoiceDay, {
+    [split ? 'customers' : account]: total, ...amounts,
+  });
+  if (split && total !== 0n) {
+    await writeEntry(tx, { ...event, source: 'SALE_PAYMENT' }, collectionDay, {
+      [account]: total, customers: -total,
+    });
+  }
+}
+
+async function writeEntry(tx: Tx, event: Event, day: string, amounts: Record<string, bigint>) {
+  const { businessId } = event;
   const lines = Object.entries(amounts).filter(([, value]) => value !== 0n);
   if (!lines.length) return; // e.g. a count without a stock difference
   if (lines.some(([, value]) => value <= -(10n ** 26n) || value >= 10n ** 26n)) fail('MONEY_OVERFLOW', 422);

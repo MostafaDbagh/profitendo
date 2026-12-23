@@ -31,10 +31,12 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
   }));
   const editable = permissions['business.edit'];
   const timezoneLocked=Boolean(business.timezoneLocked);
+  const reportingLocked=Boolean(business.booksClosedThrough);
   const zoneKey=timezoneLocked?'reportingTimezone':'timezone';
   const suggestedZone=initialSetup && business.timezone==='UTC'
     ? regionalTimezones[form.countryCode] || Intl.DateTimeFormat().resolvedOptions().timeZone : null;
-  const selectedZone=form.selectedZone || suggestedZone || form.reportingTimezone || form.timezone || 'UTC';
+  const selectedZone=reportingLocked ? business.reportingTimezone || business.timezone || 'UTC'
+    : form.selectedZone || suggestedZone || form.reportingTimezone || form.timezone || 'UTC';
   const syria = form.countryCode === 'SY';
   const countryNames = new Intl.DisplayNames([lang === 'ar' ? 'ar' : 'en'], {type:'region'});
   const changeCountry = event => {
@@ -49,7 +51,7 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
     try {
       const { revision, name, baseCurrency, dateFormat, numberFormat, salesTaxRate, countryCode } = form;
       const body = { revision, name, baseCurrency, dateFormat, numberFormat, salesTaxRate: syria ? '0' : salesTaxRate, countryCode: countryCode ?? null, allowCashierPriceChanges: form.allowCashierPriceChanges, ...(form.actionLabels && {actionLabels:form.actionLabels}) };
-      if(selectedZone!==(business.reportingTimezone||business.timezone)){
+      if(!reportingLocked && selectedZone!==(business.reportingTimezone||business.timezone)){
         body[zoneKey]=timezoneLocked && selectedZone===business.timezone ? null : selectedZone;
         if(!timezoneLocked && business.reportingTimezone)body.reportingTimezone=null;
       }
@@ -71,8 +73,11 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
       <div><Select id="business-currency" disabled={locked} label={c('currency')} value={form.baseCurrency} onChange={set('baseCurrency')}>{(form.countryCode ? [...new Set([countryCurrencies[form.countryCode],'USD'])] : currencies).map(v => <option key={v}>{v}</option>)}</Select><p className="text-xs text-slate-500 mt-1.5">{c(locked ? 'CURRENCY_LOCKED' : 'currencyHint')}</p></div>
       {syria ? <div className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800" role="status">{c('syriaTaxDisabled')}</div> : <div><Field id="business-tax" label={c('salesTaxRate')} type="number" dir="ltr" min="0" max="100" step="0.0001" value={form.salesTaxRate ?? '0'} onChange={set('salesTaxRate')} required aria-describedby="business-tax-hint" /><p id="business-tax-hint" className="text-xs text-slate-500 mt-1.5">{c('salesTaxHint')}</p></div>}
       <div className="sm:col-span-2">
-        <TimezoneField value={selectedZone} {...{lang,c}} disabled={!editable||busy}
+        <TimezoneField value={selectedZone} {...{lang,c}} disabled={!editable||busy||reportingLocked}
           onChange={selectedZone=>{setForm(current=>({...current,selectedZone}));setNotice('');}}/>
+        {reportingLocked && <p role="note" className="mt-1.5 text-sm text-amber-800">
+          {lang==='ar'?'توقيت التقارير ثابت لوجود فترات محاسبية مقفلة.':'The reporting timezone is locked while accounting periods are closed.'}
+        </p>}
         <p className="mt-1.5 text-xs leading-5 text-slate-600">
           {lang==='ar'?'تاريخ اليوم للمبيعات ولوحة المتابعة والتقارير':'Today for sales, dashboard and reports'}{' '}
           <bdi dir="ltr">{new Intl.DateTimeFormat('en-GB',{timeZone:selectedZone}).format(new Date())}</bdi>

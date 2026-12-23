@@ -1,4 +1,4 @@
-import {reportTimezone} from '../businesses/date-range.js';
+import {deliveryPeriod} from './period.js';
 import {effectivePermissions} from '../businesses/permissions.js';
 import {randomUUID} from 'node:crypto';
 import type {PrismaClient} from '../generated/prisma/client.js';
@@ -26,10 +26,12 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
    const subscription=await billingState(tx,row.businessId);
    if(!recipient||row.automatic&&!pref?.enabled||!planFeatures(subscription.subscription?.plan.tier,subscription.active).pro){await tx.reportDelivery.update({where:{id:row.id},data:{cancelledAt:new Date()}});cancelled++;return false;}
    const b=recipient.business,lang=row.language==='ar'?'ar':'en',c=copy[lang];
-   const timezone=row.closeId?b.timezone:reportTimezone(b);
-   const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${row.fromDay}::date)::timestamp AT TIME ZONE ${timezone} AS start,(${row.toDay}::date+1)::timestamp AT TIME ZONE ${timezone} AS end`;
+   const period=row.timezone && row.cashTimezone && row.periodStart && row.periodEnd
+    ? {timezone:row.timezone,cashTimezone:row.cashTimezone,periodStart:row.periodStart,periodEnd:row.periodEnd}
+    : await deliveryPeriod(tx,b,row.reportTypes,row.fromDay,row.toDay,!!row.closeId);
+   const {timezone,cashTimezone}=period;
    // Inclusive cutoff to include the immutable close itself; no later activity.
-   const cutoff=new Date(row.createdAt.getTime()+1),range={gte:bounds[0]!.start,lt:new Date(Math.min(bounds[0]!.end.getTime(),cutoff.getTime()))};
+   const cutoff=new Date(row.createdAt.getTime()+1),range={gte:period.periodStart,lt:new Date(Math.min(period.periodEnd.getTime(),cutoff.getTime()))};
    const totals=await summaryTotals(tx,row.businessId,range,row.locationId?{locationId:row.locationId}:{},currencyDigits(b.baseCurrency),undefined,cutoff);
    const metrics:Record<string,unknown>={...totals};
    const reportCurrencies=new Set<string>();
@@ -54,9 +56,9 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
    const currency=managed&&reportCurrencies.size===1?[...reportCurrencies][0]!:b.baseCurrency;
    const money=new Intl.NumberFormat(lang,{style:'currency',currency}),labels=c as Record<string,string>;
    const location=row.locationId?await tx.location.findFirstOrThrow({where:{id:row.locationId,businessId:row.businessId}}):null;
-   const sections=row.reportTypes.map(type=>({type,title:labels[type],metrics:groups[type]!.map(key=>({key,label:labels[key],value:['saleCount','closeCount'].includes(key)?String(metrics[key]):mixed||metrics[key]===null?c.unavailable:money.format(Number(metrics[key]))}))}));
+   const sections=row.reportTypes.map(type=>({type,title:type==='CASH' && cashTimezone!==timezone ? labels[type]+' ('+cashTimezone+')' : labels[type],metrics:groups[type]!.map(key=>({key,label:labels[key],value:['saleCount','closeCount'].includes(key)?String(metrics[key]):mixed||metrics[key]===null?c.unavailable:money.format(Number(metrics[key]))}))}));
    const profit=row.reportTypes.some(t=>['GROSS_PROFIT','NET_PROFIT'].includes(t));
-   const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone,asOf:row.createdAt.toISOString(),language:lang,currency,sections,note:mixed?(lang==='ar'?'تتضمن الفترة أكثر من عملة، لذلك لم تُجمع المبالغ.':'The period contains multiple currencies, so amounts are unavailable.'):profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
+   const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone,...(row.reportTypes.includes('CASH')?{cashTimezone}:{}),asOf:row.createdAt.toISOString(),language:lang,currency,sections,note:mixed?(lang==='ar'?'تتضمن الفترة أكثر من عملة، لذلك لم تُجمع المبالغ.':'The period contains multiple currencies, so amounts are unavailable.'):profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
    const showDay=(day:string)=>lang==='ar'?day.split('-').reverse().join('/'):day;
    const asOf=lang==='ar'
     ?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:timezone}).format(row.createdAt)

@@ -141,16 +141,19 @@ it.each([
 ])('links a missing credit supplier through the UI and checks their statement after reload ($lang)', async ({lang,width,create,name})=>{
   const ar = lang==='ar';
   const path = '/operations/purchases';
-  if (!create) await db.supplier.update({where:{id:supplierId},data:{name}});
+  if (!create) {
+    await db.supplier.update({where:{id:supplierId},data:{name}});
+    await db.supplier.create({data:{name,businessId,code:'OTHER'}});
+  }
   const draft = await ok(path, {clientKey:randomUUID(), locationId:shop, supplierId, kind:'RECEIPT',
     documentDate:day(-1), supplierReference:name, paymentTerms:'CREDIT',
     lines:[{productId:await product('8.75'), quantity:'2', unitCost:'8.75'}]});
   const url = path+'/'+draft.id;
   await ok(url+'/status',{action:'receive',revision:0,confirm:true});
-  // Reproduce a legacy invoice. The reference contains a name but the supplier link is missing.
-  await db.purchaseDocument.update({where:{id:draft.id},data:{supplierId:null,supplierName:''}});
   await ok('/workflows/payments',{kind:'SUPPLIER_PAYMENT',sourceId:draft.id,locationId:shop,method:'CARD',
     clientKey:randomUUID(),amount:'5',reference:'P-1',reason:'Partial settlement',confirm:true});
+  // Reproduce a legacy invoice. The reference contains a name but the supplier link is missing.
+  await db.purchaseDocument.update({where:{id:draft.id},data:{supplierId:null,supplierName:''}});
   const financialState = () => Promise.all([
     db.journalEntry.findMany({where:{businessId},orderBy:{number:'asc'}}),
     db.stockMovement.findMany({where:{businessId}}),
@@ -196,14 +199,17 @@ it.each([
       await page.locator('#supplier-name').waitFor({state:'hidden'});
     } else {
       await search.fill(name);
-      const option=dialog.getByRole('button',{name,exact:true});
-      await option.waitFor();
+      const matches=dialog.getByRole('button',{name,exact:true});
+      await matches.nth(1).waitFor();
+      const option=matches.filter({hasText:'VEN'});
+      await search.press('Enter');
       expect(await review.isDisabled()).toBe(true);
       await option.click();
     }
     expect(await search.inputValue()).toBe(name);
     await review.click();
     await dialog.getByText(name,{exact:true}).waitFor();
+    if (!create) await dialog.getByText('VEN',{exact:true}).waitFor();
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await shot('review');
     const saved=page.waitForResponse(r=>r.url().endsWith('/amendments')&&r.request().method()==='POST');
@@ -215,7 +221,8 @@ it.each([
 
     await page.reload();
     await openSection(page,ar?'الموردون':'Suppliers');
-    const row=page.getByRole('row').filter({hasText:name});
+    const rowsByName=page.getByRole('row').filter({hasText:name});
+    const row=create?rowsByName:rowsByName.filter({hasText:'VEN'});
     await row.getByRole('button',{name:ar?'سجل المشتريات':'Purchase history',exact:true}).click();
     const invoice=page.getByRole('row').filter({hasText:name});
     await invoice.getByText(/17\.50/).waitFor();
@@ -239,7 +246,7 @@ it.each([
     expect(rows).toHaveLength(1);
     expect(rows[0]).toContain(name);
     expect(rows[0]).toContain('12.5000');
-    const vendor=await db.supplier.findFirstOrThrow({where:{businessId,name}});
+    const vendor=await db.supplier.findFirstOrThrow({where:{businessId,name,...(!create&&{id:supplierId})}});
     expect(await ok(url)).toMatchObject({supplierId:vendor.id,supplierName:name,supplierReference:name,revision:2});
     expect((await report('balances')).items).toMatchObject([{
       supplier:name,total:'17.5000',paid:'5.0000',outstanding:'12.5000',

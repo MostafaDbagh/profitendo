@@ -35,6 +35,7 @@ export async function revalueProduct(
     where: { businessId, productId, onHand: { gt: 0 } },
     select: { locationId: true, onHand: true, carryingValue: true },
   });
+  const priorCosts = new Map(balances.map(b => [b.locationId, b.carryingValue?.div(b.onHand).toFixed(4) ?? oldPrice]));
   const deltas = new Map(balances.map((b) => {
     const qty=scaled(b.onHand.toFixed(4));
     return [b.locationId, b.carryingValue===null ? change(qty)
@@ -72,7 +73,7 @@ export async function revalueProduct(
         postedAt,
         source: 'CATALOGUE_COST',
         sourceId: randomUUID(),
-        reference: `${sku} · ${oldPrice} → ${newPrice}`,
+        reference: `${sku} · ${priorCosts.get(locationId) ?? oldPrice} → ${newPrice}`,
       },
       { inventory, variance: -inventory },
     );

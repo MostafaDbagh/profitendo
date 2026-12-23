@@ -204,3 +204,35 @@ test.each(['ar','en'])('shows the business-local start of the ledger above all-t
   await act(async()=>root.render(<LanguageProvider><ChartAccounts context={{business}} {...{lang,api}} c={k=>k}/></LanguageProvider>));
   expect(host.querySelector('[role=note]').textContent).toContain('14/12/2026');
 });
+
+test.each(['en','ar'])('blocks only dates that include an unclosed drawer and refreshes it (%s)', async lang => {
+  localStorage.setItem('profitlens_lang',lang);
+  const data={
+    today:'2026-12-23', start:'2026-12-01', closedThrough:'2026-12-14',
+    currency:'USD', trial:[], locations:[{id:'shop',name:'Main shop'}],
+    pendingCashClose:{locationId:'shop',day:'2026-12-18'},
+  };
+  const api=jest.fn().mockResolvedValueOnce(data).mockResolvedValue({...data,pendingCashClose:null});
+  await act(async()=>root.render(<LanguageProvider>
+    <Books {...{lang, context, api, accounts}} view="setup" title="Setup" c={key=>key}/>
+  </LanguageProvider>));
+  expect(api.mock.calls[0][0]).toContain('closing=1');
+  const day=host.querySelector('#books-day');
+  const submit=day.form.querySelector('button:not([type=button])');
+  const change=value=>act(()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(day,value);
+    day.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  expect(day.form.textContent).toContain('Main shop');
+  change('2026-12-17');
+  expect(submit.disabled).toBe(false);
+  change('2026-12-18');
+  expect(submit.disabled).toBe(true);
+  change('2026-12-19');
+  act(()=>day.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(api).toHaveBeenCalledTimes(1);
+  await act(async()=>day.form.querySelector('button[type=button]').click());
+  expect(day.value).toBe('2026-12-19');
+  expect(day.form.textContent).not.toContain('Main shop');
+  expect(submit.disabled).toBe(false);
+});

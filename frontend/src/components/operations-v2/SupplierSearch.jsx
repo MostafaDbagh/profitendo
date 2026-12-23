@@ -5,6 +5,11 @@ import { Field } from '../auth-v2/Fields';
 import { Feedback, Pager, buttonClass } from '../business-v2/UI';
 import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 
+function SupplierIdentifiers({supplier,id}) {
+  const identifiers=[supplier.code,supplier.phone].filter(Boolean).join(' · ');
+  return identifiers ? <bdi id={id} dir="ltr" className="block break-words text-xs font-medium text-slate-600">{identifiers}</bdi> : null;
+}
+
 export default function SupplierSearch({ api, path, c, lang, value, onSelect, disabled, required, labelAction }) {
   const id=useId();
   const [search,setSearch]=useState(''),[query,setQuery]=useState(''),[page,setPage]=useState(1);
@@ -26,13 +31,14 @@ export default function SupplierSearch({ api, path, c, lang, value, onSelect, di
               if(event.key==='Escape')setSearch('');
               if(event.key==='Enter'&&!value){
                 event.preventDefault();
-                if(resource.data?.items.length===1)select(resource.data.items[0]);
+                if(showResults && resource.data?.items.length===1 && (resource.data.total??1)===1)select(resource.data.items[0]);
               }
             }}/>
         </div>
         {value&&!disabled&&<button type="button" className={`${buttonClass} shrink-0`}
           aria-label={lang==='ar'?'إزالة المورد':'Clear supplier'} onClick={()=>select(null)}><X aria-hidden="true"/></button>}
       </div>
+      {value&&<SupplierIdentifiers supplier={value}/>}
       {showResults&&<>
         <Feedback c={c} error={resource.error} retry={resource.reload}/>
         {!resource.data&&!resource.error&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
@@ -40,7 +46,10 @@ export default function SupplierSearch({ api, path, c, lang, value, onSelect, di
         {!!resource.data?.items.length&&<ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1">
           {resource.data.items.map(supplier=><li key={supplier.id}>
             <button type="button" className="block w-full rounded-md px-3 py-2 text-start text-sm font-semibold hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
-              onClick={()=>select(supplier)}>{supplier.name}</button>
+              aria-label={supplier.name} aria-describedby={supplier.code||supplier.phone?id+'-'+supplier.id:undefined}
+              onClick={()=>select(supplier)}><bdi className="break-words">{supplier.name}</bdi>
+              <SupplierIdentifiers id={id+'-'+supplier.id} supplier={supplier}/>
+            </button>
           </li>)}
         </ul>}
         {resource.data?.total>resource.data?.pageSize&&<Pager data={resource.data} {...{setPage,c}}/>}

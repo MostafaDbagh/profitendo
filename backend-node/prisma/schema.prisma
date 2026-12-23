@@ -1097,6 +1097,10 @@ model ReportDelivery {
  toDay String @map("to_day")
  reportTypes String[] @map("report_types")
  language String
+ timezone String?
+ cashTimezone String? @map("cash_timezone")
+ periodStart DateTime? @map("period_start") @db.Timestamptz(3)
+ periodEnd DateTime? @map("period_end") @db.Timestamptz(3)
  snapshot String @default("")
  attempts Int @default(0)
  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(3)

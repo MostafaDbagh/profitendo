@@ -116,7 +116,13 @@ export class CatalogueService {
       if(input.active===false&&current.active&&!access.permissions['catalogue.delete'])throw new ApiError(403,'FORBIDDEN','Deactivation permission required');
       if(current.revision!==input.revision)throw conflict();
       // The catalogue price is shared even when a user edits just one location.
-      const changingCost=input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice);
+      // The inventory pencil sends only purchasePrice and revision. A discounted
+      // receipt can leave the carrying cost below the unchanged catalogue price.
+      // Saving the full product form with an unchanged quote must preserve that pool.
+      const costOnly = input.purchasePrice !== undefined &&
+        Object.keys(input).every(key => key === 'revision' || key === 'purchasePrice');
+      const changingCost = input.purchasePrice !== undefined &&
+        (!current.purchasePrice.equals(input.purchasePrice) || (costOnly && !access.business.fifoStartedAt));
       if(changingCost){
         if(!access.permissions['locations.all']||!access.permissions['inventory.revalue'])
           throw new ApiError(403,'FORBIDDEN','All-location revaluation permission required');

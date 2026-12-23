@@ -1,3 +1,4 @@
+import {deliveryPeriod,latestCompleteDay} from './period.js';
 import type {PrismaClient} from '../generated/prisma/client.js';
 import {billingState} from '../billing/entitlements.js';
 import {reportRecipient,partnerRecipients} from './delivery-access.js';
@@ -10,7 +11,13 @@ export async function queueDailyReports(db:PrismaClient, now = new Date()) {
     FROM report_preferences pref JOIN businesses b ON b.id=pref.business_id
     JOIN memberships member ON member.business_id=pref.business_id AND member.user_id=pref.user_id
     JOIN auth_users u ON u.id=pref.user_id
-    CROSS JOIN LATERAL (SELECT (timezone(coalesce(b.reporting_timezone,b.timezone), ${now}::timestamptz)::date - 1) AS day) previous
+    CROSS JOIN LATERAL (SELECT
+      timezone(coalesce(b.reporting_timezone,b.timezone), ${now}::timestamptz)::date AS reporting_day,
+      timezone(b.timezone, ${now}::timestamptz)::date AS ledger_day) clocks
+    CROSS JOIN LATERAL (SELECT (CASE
+      WHEN pref.report_types=ARRAY['CASH']::text[] THEN ledger_day
+      WHEN 'CASH'=ANY(pref.report_types) THEN LEAST(reporting_day,ledger_day)
+      ELSE reporting_day END - 1) AS day) previous
     WHERE pref.enabled AND b.suspended_at IS NULL AND NOT b.subscription_blocked
       AND member.role='OWNER' AND member.disabled_at IS NULL AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL
       AND (EXISTS (SELECT 1 FROM manual_subscription_payments m JOIN billing_plans p ON p.id=m.plan_id
@@ -30,9 +37,10 @@ export async function queueDailyReports(db:PrismaClient, now = new Date()) {
       const state = await billingState(tx,businessId,now);
       if (!pref?.enabled || !state.active || state.subscription?.plan.tier!=='PRO') return 0;
       const member = await reportRecipient(tx,businessId,userId,pref.reportTypes,null);
-      if (!member || member.role!=='OWNER') return 0;
+      if (!member || member.role!=='OWNER' || day!==latestCompleteDay(member.business,pref.reportTypes,now)) return 0;
+      const period = await deliveryPeriod(tx,member.business,pref.reportTypes,day,day);
       const {count} = await tx.reportDelivery.createMany({skipDuplicates:true,data:[{
-        businessId,userId,requestKey:`daily:${day}`,requestHash:hash({day}),automatic:true,fromDay:day,toDay:day,
+        ...period,businessId,userId,requestKey:`daily:${day}`,requestHash:hash({day}),automatic:true,fromDay:day,toDay:day,
         reportTypes:pref.reportTypes,language:pref.language,extraEmails:pref.extraEmails,
         partnerRecipients:partnerRecipients(pref.partnerRecipients),createdAt:now,
       }]});

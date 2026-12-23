@@ -1,6 +1,6 @@
 export const operationsCopy={
  en:{
- missingCreditSupplier:'Credit invoice without a supplier · Review required',
+ missingCreditSupplier:'Invoice without a supplier · Review required',
  CREDIT_SUPPLIER_REQUIRED:'Select a supplier to record the outstanding balance for this credit purchase.',
  'inventory.revalue':'Change unit costs and post inventory adjustments across all locations',
  clearPurchaseDates:'Clear dates',
@@ -43,7 +43,7 @@ export const operationsCopy={
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
  ar:{
- missingCreditSupplier:'فاتورة آجلة بلا مورد · تحتاج إلى مراجعة',
+ missingCreditSupplier:'فاتورة بلا مورد · تحتاج إلى مراجعة',
  CREDIT_SUPPLIER_REQUIRED:'اختر موردًا لتسجيل المبلغ المستحق له في فاتورة الشراء الآجلة.',
  'inventory.revalue':'تعديل تكلفة الوحدة وترحيل فروقات المخزون في جميع المواقع',
  clearPurchaseDates:'مسح التواريخ',

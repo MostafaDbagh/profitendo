@@ -1,4 +1,4 @@
-import {reportTimezone} from '../businesses/date-range.js';
+import {deliveryPeriod,deliveryZone} from './period.js';
 import {emailConfigured} from '../auth/mail-settings.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -19,8 +19,11 @@ export async function queueClosingReports(tx:Tx,close:CashClose){
  const state=await billingState(tx,close.businessId);
  if(state.status!=='TRIAL'||state.subscription?.plan.tier!=='PRO')return;
  const data=[];
- for(const p of preferences){if(!await reportRecipient(tx,close.businessId,p.userId,p.reportTypes,close.locationId))continue;
-  data.push({businessId:close.businessId,userId:p.userId,requestKey:`close:${close.id}`,requestHash:hash({closeId:close.id}),automatic:true,closeId:close.id,locationId:close.locationId,fromDay:close.day,toDay:close.day,reportTypes:p.reportTypes,language:p.language,extraEmails:p.extraEmails,partnerRecipients:partnerRecipients(p.partnerRecipients),createdAt:close.createdAt});
+ for(const p of preferences){
+  const recipient=await reportRecipient(tx,close.businessId,p.userId,p.reportTypes,close.locationId);
+  if(!recipient)continue;
+  const period=await deliveryPeriod(tx,recipient.business,p.reportTypes,close.day,close.day,true);
+  data.push({...period,businessId:close.businessId,userId:p.userId,requestKey:`close:${close.id}`,requestHash:hash({closeId:close.id}),automatic:true,closeId:close.id,locationId:close.locationId,fromDay:close.day,toDay:close.day,reportTypes:p.reportTypes,language:p.language,extraEmails:p.extraEmails,partnerRecipients:partnerRecipients(p.partnerRecipients),createdAt:close.createdAt});
  }
  if(data.length)await tx.reportDelivery.createMany({data,skipDuplicates:true});
 }
@@ -59,8 +62,9 @@ export class ReportDeliveryService{
   const requestHash=hash(input),prior=await tx.reportDelivery.findUnique({where:{businessId_userId_requestKey:{businessId:bid,userId:ctx.user.id,requestKey:input.clientKey}}});if(prior){if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return {id:prior.id};}
   const pref=await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:bid,userId:ctx.user.id}}});if(!pref)fail('REPORT_SETTINGS_REQUIRED',422);
   if(!await reportRecipient(tx,bid,ctx.user.id,pref.reportTypes,input.locationId??null))fail('FORBIDDEN',403);
-  const days=(Date.parse(input.to)-Date.parse(input.from))/86400000+1;if(days<1||days>366||input.to>businessDay(new Date(),reportTimezone(a.business)))fail('REPORT_RANGE',422);await entitled(tx,bid);await requirePlanFeature(tx,bid,'pro');
-  const row=await tx.reportDelivery.create({data:{id:randomUUID(),businessId:bid,userId:ctx.user.id,requestKey:input.clientKey,requestHash,locationId:input.locationId??null,fromDay:input.from,toDay:input.to,reportTypes:pref.reportTypes,language:pref.language,extraEmails:a.membership.role==='OWNER'?pref.extraEmails:[],partnerRecipients:a.membership.role==='OWNER'?partnerRecipients(pref.partnerRecipients):[]}});
+  const days=(Date.parse(input.to)-Date.parse(input.from))/86400000+1;if(days<1||days>366||input.to>businessDay(new Date(),deliveryZone(a.business,pref.reportTypes)))fail('REPORT_RANGE',422);await entitled(tx,bid);await requirePlanFeature(tx,bid,'pro');
+  const period=await deliveryPeriod(tx,a.business,pref.reportTypes,input.from,input.to);
+  const row=await tx.reportDelivery.create({data:{...period,id:randomUUID(),businessId:bid,userId:ctx.user.id,requestKey:input.clientKey,requestHash,locationId:input.locationId??null,fromDay:input.from,toDay:input.to,reportTypes:pref.reportTypes,language:pref.language,extraEmails:a.membership.role==='OWNER'?pref.extraEmails:[],partnerRecipients:a.membership.role==='OWNER'?partnerRecipients(pref.partnerRecipients):[]}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'reports.manual_requested',targetId:row.id}});return {id:row.id};
  });}catch(error){if(retry&&(error as {code?:string}).code==='P2002')return this.send(ctx,bid,input,false);throw error;}}
  async list(ctx:AuthContext,bid:string){return this.auth.transaction(async tx=>{

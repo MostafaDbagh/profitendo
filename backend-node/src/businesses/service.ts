@@ -1,3 +1,4 @@
+import { reportTimezone } from './date-range.js';
 import { countryCurrencies } from './countries.js';
 import { customRole, customRoleCatalog, roleGrants } from './custom-roles.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -87,6 +88,12 @@ export class BusinessService {
       if(patch.timezone && patch.timezone!==business.timezone){
         await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
         if(await timezoneLocked(tx,business))throw new ApiError(409,'TIMEZONE_LOCKED','Timezone is fixed after payment activity');
+      }
+      // Live reports use the business clock for every historical range. A
+      // different effective clock could move transactions across a locked cutoff.
+      if (business.booksClosedThrough && patch.reportingTimezone !== undefined &&
+          (patch.reportingTimezone ?? business.timezone) !== reportTimezone(business)) {
+        throw new ApiError(409, 'REPORT_TIMEZONE_LOCKED', 'Closed periods retain their reporting timezone');
       }
       for(const zone of [patch.timezone,patch.reportingTimezone]){
         if(!zone)continue;

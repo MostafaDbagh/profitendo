@@ -41,6 +41,7 @@ export const filters = z
     locationId: z.uuid().optional(),
     page: z.coerce.number().int().min(1).max(1000000).default(1),
     pending: z.literal('1').optional(),
+    closing: z.literal('1').optional(),
   })
   .strict();
 type Query = z.infer<typeof filters>;

@@ -89,3 +89,16 @@ test.each([false,true])('selecting a city updates the correct clock on save (loc
  expect(body[timezoneLocked?'timezone':'reportingTimezone']).toBeUndefined();
  expect(reload).toHaveBeenCalled();
 });
+
+test.each(['en','ar'])('keeps closed reports on their saved clock while other settings stay editable (%s)', async lang=>{
+ const context={role:'OWNER',business:{...business,timezone:'UTC',timezoneLocked:true,reportingTimezone:'Asia/Dubai',
+    booksClosedThrough:'2026-11-30'}, permissions:{'business.edit':true}};
+ await render(lang,{context});
+ expect(host.querySelector('#business-timezone').disabled).toBe(true);
+ expect(host.querySelector('fieldset').disabled).toBe(false);
+ expect(host.textContent).toContain(lang==='ar'?'فترات محاسبية مقفلة':'accounting periods are closed');
+ await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const {body}=api.mock.calls[0][1];
+ expect(body).not.toHaveProperty('timezone');
+ expect(body).not.toHaveProperty('reportingTimezone');
+});

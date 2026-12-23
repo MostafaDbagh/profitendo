@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Tx } from '../auth/service.js';
 import { post } from '../books/post.js';
-import { supplierBalance } from '../finance/service.js';
+import { checkSupplierBalance, supplierBalance } from '../finance/service.js';
 import { currencyDigits, exactMoney, checked } from '../sales/money.js';
 import { fail } from '../workflows/shared.js';
 import { positive, receiptDetailsSchema } from './contracts.js';
@@ -43,9 +43,10 @@ export async function postDiscount(
   id: string,
   user: { id: string; name: string },
   input: z.infer<typeof lateDiscountSchema>,
-  link: { supplierId: string; supplierName: string } | null,
+  link: { supplierId: string; supplierName: string; supplierCode: string } | null,
 ) {
-  const { doc, gross, paid, refunded } = await supplierBalance(tx, businessId, id);
+  const balance = await supplierBalance(tx, businessId, id);
+  const { doc, gross, paid, refunded } = balance;
   if (doc.revision !== input.revision) fail('REVISION_CONFLICT');
   const { currency, locationId } = doc;
   const business = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
@@ -59,11 +60,12 @@ export async function postDiscount(
     })
   )
     fail('DISCOUNT_RETURN_EXISTS');
+  if (!link) checkSupplierBalance(balance, -reduction);
   const changed = await tx.purchaseDocument.updateMany({
     where: { id, businessId, status: 'COMPLETED', revision: input.revision },
     data: {
       revision: { increment: 1 },
-      ...link,
+      ...(link && {supplierId:link.supplierId, supplierName:link.supplierName}),
       ...(input.details && { ...input.details, documentDate: new Date(input.details.documentDate) }),
     },
   });

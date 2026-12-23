@@ -41,7 +41,7 @@ async function resolveSupplierLink(
   if (doc.supplierId) throw new ApiError(409, 'DOCUMENT_STATE', 'Receipt already has a supplier');
   const { businessId } = doc;
   const supplier = await tx.supplier.findFirst({
-    where: { businessId, id: supplierId, active: true }, select: { id: true, name: true },
+    where: { businessId, id: supplierId, active: true }, select: { id: true, name: true, code: true },
   });
   if (!supplier) throw new ApiError(409, 'SUPPLIER_INACTIVE', 'Choose an active supplier');
   if (doc.orderId) {
@@ -51,7 +51,7 @@ async function resolveSupplierLink(
     if (!order || (order.supplierId && order.supplierId !== supplier.id))
       throw new ApiError(409, 'ORDER_MISMATCH', 'Supplier must match the purchase order');
   }
-  return { supplierId: supplier.id, supplierName: supplier.name };
+  return { supplierId: supplier.id, supplierName: supplier.name, supplierCode: supplier.code };
 }
 
 export class PurchaseAmendments {
@@ -76,9 +76,7 @@ export class PurchaseAmendments {
       if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
       checkDates(access.business,completedAt,doc.documentDate.toISOString().slice(0,10),input.details?.documentDate);
       if (doc.revision !== input.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Reload before saving');
-      const link = input.details || input.supplierId
-        ? await resolveSupplierLink(tx, doc, input.supplierId, access.permissions['suppliers.view'])
-        : null;
+      const link = await resolveSupplierLink(tx, doc, input.supplierId, access.permissions['suppliers.view']);
       return postDiscount(tx,businessId,id,access.user,input,link);
     });
   }
@@ -97,8 +95,8 @@ export class PurchaseAmendments {
         if(!after.eventId)return row;
         if(!access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Cost permission required');
         const summary=(value:Record<string,unknown>)=>{
-          const {invoiceTotal,documentDate,supplierReference,notes,supplierId,supplierName}=value;
-          return {invoiceTotal,documentDate,supplierReference,notes,supplierId,supplierName};
+          const {invoiceTotal,documentDate,supplierReference,notes,supplierId,supplierName,supplierCode}=value;
+          return {invoiceTotal,documentDate,supplierReference,notes,supplierId,supplierName,supplierCode};
         };
         const {currency,discount,eventId,entry,outstanding,refundDue}=after;
         return {...row,previous:summary(row.previous as Record<string,unknown>),
@@ -130,7 +128,7 @@ export class PurchaseAmendments {
       // Supplier dates do not move the receipt, its settlement or the journal posting.
       const changed = await tx.purchaseDocument.updateMany({
         where: { businessId, id, kind: 'RECEIPT', status: 'COMPLETED', revision: input.revision },
-        data: { ...corrected, documentDate: new Date(documentDate), revision: { increment: 1 } },
+        data: { supplierReference, notes, ...(link && {supplierId:link.supplierId, supplierName:link.supplierName}), documentDate: new Date(documentDate), revision: { increment: 1 } },
       });
       if (!changed.count) throw conflict();
       const revision = input.revision + 1;

@@ -11,6 +11,7 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
   const where = { businessId, id: entry.sourceId };
   const lines = { select: { sku: true, name: true, quantity: true, unit: true } };
   switch (entry.source) {
+    case 'SALE_PAYMENT':
     case 'SALE': {
       const sale = await tx.sale.findFirstOrThrow({
         where,

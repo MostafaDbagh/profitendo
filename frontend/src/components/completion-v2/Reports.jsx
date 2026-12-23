@@ -98,6 +98,8 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const profitNote=report=>c(report.unvaluedTransferLosses?'profitMissingLossCosts':'profitEstimateHint');
 
   function renderCell(name,row) {
+    if (view==='balances' && name==='supplier' && !row.supplier && (Number(row.outstanding)>0 || Number(row.refundDue)>0))
+      return <span className="text-amber-800">{lang==='ar'?'رصيد بلا مورد · اربط المورد في المشتريات':'Unassigned balance · Link a supplier in Purchases'}</span>;
     if (name==='sku') return <CopyableCode>{row[name]}</CopyableCode>;
     if (name==='barcodes') return row[name] ? row[name].split(' | ').map(code =>
       <span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>) : '—';

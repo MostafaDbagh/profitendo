@@ -1,3 +1,4 @@
+import { firstOpenDrawer } from './cash-close.js';
 import { journalSource } from './source.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -167,6 +168,7 @@ export function booksRouter(auth: AuthService) {
           needsOpening: b.booksNeedsOpening,
           canOpen: !initialized,
           closedThrough: b.booksClosedThrough,
+          ...(q.closing && { pendingCashClose: await firstOpenDrawer(tx, b, today) }),
         };
       }),
     );
@@ -243,6 +245,9 @@ export function booksRouter(auth: AuthService) {
                     AND j.source='CASH_VARIANCE' AND j.source_id=c.id
                 ) LIMIT 1`;
             if (pending.length) fail('CASH_VARIANCE_PENDING');
+            // Recheck under the same serializable transaction as the lock.
+            const until = new Date(Date.parse(input.day) + 86400000).toISOString().slice(0, 10);
+            if (await firstOpenDrawer(tx, b, until)) fail('CASH_CLOSE_REQUIRED');
             await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: input.day } });
           } else if (input.action === 'reopen') {
             if (input.day !== b.booksClosedThrough) fail('REVISION_CONFLICT');

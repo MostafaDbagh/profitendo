@@ -3,6 +3,7 @@ import { invoiceDiscount } from '../operations/invoice-discount.js';
 import { discountLines } from '../operations/receipt-discount.js';
 import {post,postPayment} from '../books/post.js';
 import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
+import {checkSupplierBalance,supplierBalance} from '../finance/service.js';
 import {lockCash} from '../finance/cash.js';
 import {reverseReturnedVisit} from '../loyalty/service.js';
 import {originalLayers,sliceCosts,sliceCostAmount,type CostSlice} from '../operations/fifo.js';
@@ -164,6 +165,9 @@ export class WorkflowService{
      stock+=l.delta.isNegative()?-value:value;
     }
     await tx.adjustmentLine.update({where:{id:l.id},data:{amount,tax,costAmount}});total+=scaled(amount);
+   }
+   if(d.kind==='SUPPLIER_RETURN' && d.sourceId && total>0n){
+    checkSupplierBalance(await supplierBalance(tx,bid,d.sourceId),-total);
    }
    let completedAt=new Date();
    if(d.kind==='CUSTOMER_RETURN'&&d.sourceId&&total>0n){
