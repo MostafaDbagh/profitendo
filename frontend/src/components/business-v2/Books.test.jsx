@@ -197,3 +197,10 @@ test.each([
   expect(options[0].textContent).not.toContain('👑');
   expect(options.filter(option => option.textContent.includes('👑'))).toHaveLength(count);
 });
+
+test.each(['ar','en'])('shows the business-local start of the ledger above all-time amounts in %s',async lang=>{
+  const api=jest.fn().mockResolvedValue({items:accounts,activity:{ledger:true,counts:{},balances:[],records:[]}});
+  const business={...context.business,timezone:'Asia/Dubai',booksStartedAt:'2026-12-13T21:00:00Z'};
+  await act(async()=>root.render(<LanguageProvider><ChartAccounts context={{business}} {...{lang,api}} c={k=>k}/></LanguageProvider>));
+  expect(host.querySelector('[role=note]').textContent).toContain('14/12/2026');
+});

@@ -1,6 +1,11 @@
 import {z} from 'zod';
 import type {Tx} from '../auth/service.js';
 
+// Cash closing and journal days keep their original clock after the first posting.
+export function reportTimezone(business:{timezone:string;reportingTimezone?:string|null}){
+ return business.reportingTimezone ?? business.timezone;
+}
+
 const day=z.iso.date().refine(value=>value>='0001-01-01');
 export const dateRangeFields={from:day.optional(),to:day.optional()};
 type DateRange={from?:string;to?:string};

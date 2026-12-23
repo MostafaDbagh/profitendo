@@ -25,13 +25,13 @@ for(const lang of ['en','ar'])test(`business settings come first and accounting 
  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api).toHaveBeenCalledTimes(1);expect(api.mock.calls[0][1].body).toMatchObject({revision:2,baseCurrency:'AED',salesTaxRate:'5'});
  expect(api.mock.calls[0][1].body).not.toHaveProperty('timezone');
- expect(host.querySelector('#business-timezone')).toBeNull();
+ expect(host.querySelector('#business-timezone')).not.toBeNull();
 });
-test('new businesses get their accounting timezone on setup without a city picker',async()=>{
+test('new businesses see their suggested local timezone during setup',async()=>{
  const context={business:{...business,timezone:'UTC',countryCode:'SY',baseCurrency:'SYP'},permissions:{'business.edit':true}};
  const complete=jest.fn();
  await render('ar',{context,initialSetup:true,onSetupComplete:complete});
- expect(host.querySelector('#business-timezone')).toBeNull();
+ expect(host.querySelector('#business-timezone')).not.toBeNull();
  expect(host.querySelector('[data-testid="fifo-settings"]')).toBeNull();
  await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.mock.calls[0][1].body.timezone).toBe('Asia/Damascus');
@@ -74,4 +74,18 @@ test('settings preserve prices by locking currency after financial activity',asy
  await render('en',{context:{business:{...business,currencyLockedAt:'2026-12-15'},permissions:{'business.edit':true}}});
  expect(host.querySelector('#business-currency').disabled).toBe(true);
  expect(host.textContent).toContain('CURRENCY_LOCKED');
+});
+
+test.each([false,true])('selecting a city updates the correct clock on save (locked %s)',async timezoneLocked=>{
+ const reload=jest.fn();
+ await render('en',{reload,context:{business:{...business,timezoneLocked,timezone:'UTC'},permissions:{'business.edit':true}}});
+ act(()=>host.querySelector('#business-timezone').click());
+ const city=[...document.querySelectorAll('li button')].find(el=>el.textContent==='Dubai');
+ act(()=>city.click());
+ expect(api).not.toHaveBeenCalled();
+ await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ const body=api.mock.calls[0][1].body;
+ expect(body[timezoneLocked?'reportingTimezone':'timezone']).toBe('Asia/Dubai');
+ expect(body[timezoneLocked?'timezone':'reportingTimezone']).toBeUndefined();
+ expect(reload).toHaveBeenCalled();
 });

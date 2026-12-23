@@ -181,7 +181,7 @@ export class InventoryService{
    const access=await requireLocation(this.auth,tx,ctx,businessId,locationId,'inventory.view',false);
    const filter=search?await stockSearch(tx,businessId,search):{};
    const where={businessId,locationId,...filter};
-   const editableCost=access.permissions['locations.all']&&access.permissions['catalogue.cost']&&access.permissions['catalogue.edit']&&!access.business.fifoStartedAt;
+   const editableCost=access.permissions['inventory.revalue']&&access.permissions['locations.all']&&access.permissions['catalogue.cost']&&access.permissions['catalogue.edit']&&!access.business.fifoStartedAt;
    const balances=movements?[]:await tx.stockBalance.findMany({where,include:{product:{select:{name:true,sku:true,barcodes:{select:{value:true}},unit:true,minimumStock:true,revision:editableCost}}},skip:(page-1)*25,take:25,orderBy:[{product:{name:'asc'}},{productId:'asc'},{locationId:'asc'}]});
    const currency=access.business.baseCurrency;
    const values=access.permissions['catalogue.cost']?await stockValues(tx,businessId,locationId,currency,!!access.business.fifoStartedAt,balances.map(r=>r.id)):null;

@@ -1,3 +1,5 @@
+import useBusinessDay from './useBusinessDay';
+import ProfitBreakdown, {profitRows} from './ProfitBreakdown';
 import CashVarianceNote from './CashVarianceNote';
 import PlanCatalogue from '../billing-v2/PlanCatalogue';
 import {PageLayout} from '../page-layout/PageLayout';
@@ -35,8 +37,8 @@ function Summary({context, api, c, lang, pinLocked}) {
   const ar = lang === 'ar';
   const [period,setPeriod]=useState('today');
   const [customRange,setCustomRange]=useState(null);
-  const { timezone } = context.business;
-  const today = new Intl.DateTimeFormat('en-CA', {timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const timezone=context.business.reportingTimezone||context.business.timezone;
+  const today=useBusinessDay(timezone);
   const range = period === 'custom' ? customRange : {from:period==='today'?today:today.slice(0,8)+'01',to:today};
   const valid = range.from && range.to && range.from <= range.to;
   const path = `/businesses/${context.business.id}/workflows/reports?view=summary&from=${range.from}&to=${range.to}`;
@@ -47,7 +49,10 @@ function Summary({context, api, c, lang, pinLocked}) {
   }
   const format = data && currencyFormatter(lang,{style:'currency',currency:data.currency});
   const percent = currencyFormatter(lang,{style:'percent',maximumFractionDigits:2});
-  const values = data && {...data,profitMargin:profitMargin(data)};
+  // Classify the displayed amount at the currency's precision, including -0.0001 USD.
+  const roundedZero=data?.estimatedProfit!=null && Math.abs(Number(data.estimatedProfit)) < 0.5 / (10 ** format.fractionDigits);
+  const values = data && {...data,...(roundedZero&&{estimatedProfit:'0'})};
+  if(values) values.profitMargin=profitMargin(values);
 
   function formatMetric(key) {
     const value = values[key];
@@ -105,7 +110,11 @@ function Summary({context, api, c, lang, pinLocked}) {
         </dd>
       </div>)}
     </dl>}
-    {data && !data.mixedCurrencies && !pinLocked && <Disclosure mountOnOpen title={ar?'تفاصيل أكثر ورسوم بيانية':'More details and charts'}><DashboardCharts data={data} lang={lang}/></Disclosure>}
+    {data && !data.mixedCurrencies && !pinLocked && profitRows.every(key=>data[key]!==undefined) &&
+      <ProfitBreakdown data={values} {...{lang,c}} format={format.format}/>}
+    {!pinLocked&&data?.estimatedProfit!==undefined&&context.subscriptionAccess?.features?.pro===false&&
+      <p className="text-sm text-slate-600">{c('profitDetailsPlan')}</p>}
+    {data && !data.mixedCurrencies && !pinLocked && <Disclosure mountOnOpen title={ar?'تفاصيل أكثر ورسوم بيانية':'More details and charts'}><DashboardCharts data={values} lang={lang}/></Disclosure>}
   </section>;
 }
 export default function Dashboard({context,api,c,lang,onSection,visibleTabs,pinLocked}){

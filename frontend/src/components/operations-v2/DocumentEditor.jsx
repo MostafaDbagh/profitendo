@@ -32,7 +32,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
  const originalDiscount=Number(doc?.discount)?formatQuantity(doc.discount):'';
  const [discountInput,setDiscountInput]=useState({value:originalDiscount,byPercent:false});
  const [paymentTerms,setPaymentTerms]=useState(doc?.paymentTerms||'CREDIT');
- const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA')),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
+ const [date,setDate]=useState(doc?.documentDate||new Date().toLocaleDateString('en-CA',{timeZone:context.business.reportingTimezone||context.business.timezone||'UTC'})),[reference,setReference]=useState(doc?.supplierReference||''),[notes,setNotes]=useState(doc?.notes||'');
  const [lines,setLines]=useState(()=>source?.lines.map(l=>({...l,productId:l.productId,quantity:formatQuantity(doc?l.baseQuantity:fixed(scaled(l.baseQuantity)-scaled(l.receivedQuantity))),unitCost:formatUnitCost(l.originalUnitCost??l.unitCost)})).filter(l=>scaled(l.quantity)>0n)||[]);
  const canDiscount=kind==='RECEIPT'&&cost;
  const {discount,percent,preview}=linkedDiscount(lines,canDiscount?discountInput.value:'',currency,discountInput.byPercent);
@@ -44,7 +44,9 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   'aria-describedby':discountError?'discount-error':undefined};
  useEffect(()=>{onBusyChange?.(busy||scanning||importing);return ()=>onBusyChange?.(false);},[busy,scanning,importing,onBusyChange]);
  const plannedReceipt=Boolean(seed?.plannedItems?.length||doc?.lines.some(line=>line.plannedItemId));
- const canChooseSupplier=!doc&&!seed?.supplierId;
+ const canChooseSupplier=!source?.supplierId&&(!doc||kind==='RECEIPT');
+ const supplierRequired=kind==='ORDER'||paymentTerms==='CREDIT';
+ const missingSupplier=supplierRequired&&!supplier?.id;
  const [focusProduct,setFocusProduct]=useState('');
  const scannedProduct=useRef(null),scanLock=useRef(false),scanQueue=useRef([]),trigger=useRef(null),quantityRefs=useRef({});
  useEffect(()=>{if(focusProduct&&quantityRefs.current[focusProduct]){quantityRefs.current[focusProduct].focus();quantityRefs.current[focusProduct].select();setFocusProduct('');}},[focusProduct,lines]);
@@ -101,14 +103,15 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    ...previous,
   ]);
  }
- async function save(e){e.preventDefault();if(busy||scanning||importing||preview?.error)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
+ async function save(e){e.preventDefault();if(busy||scanning||importing||preview?.error)return;if(missingSupplier)return;if(!lines.length){setError('noLines');return;}setBusy(true);setError('');
   try{const common={...(canDiscount&&(discount||originalDiscount)?{discount:discount||'0'}:{}),...(kind==='RECEIPT'?{paymentTerms}:{}),documentDate:date,supplierReference:reference,notes,lines:lines.map(l=>({productId:l.productId,unit:l.unit,quantity:l.quantity,...(l.plannedItemId?{plannedItemId:l.plannedItemId}:{}),...(cost?{unitCost:l.unitCost}:{} )}))};
-   const result=await api(doc?`${root}/operations/purchases/${doc.id}`:`${root}/operations/purchases`,{method:doc?'PATCH':'POST',body:doc?{...common,revision:doc.revision}:{...common,clientKey,kind,locationId:location?.id,supplierId:supplier?.id,...(seed?{orderId:seed.id}:{})}});
+   const result=await api(doc?`${root}/operations/purchases/${doc.id}`:`${root}/operations/purchases`,{method:doc?'PATCH':'POST',body:doc?{...common,revision:doc.revision,...(canChooseSupplier&&supplier?.id?{supplierId:supplier.id}:{})}:{...common,clientKey,kind,locationId:location?.id,supplierId:supplier?.id,...(seed?{orderId:seed.id}:{})}});
    draft.clear();done(result);
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
  async function postImportedStock(items,importKey){
   if(!location?.id)throw Error('IMPORT_LOCATION');
+  if(missingSupplier)throw Error('CREDIT_SUPPLIER_REQUIRED');
   const path=`${root}/operations/purchases`;
   const receipt=await api(path,{method:'POST',body:{
    clientKey:importKey,paymentTerms,kind:'RECEIPT',locationId:location.id,supplierId:supplier?.id,
@@ -165,6 +168,8 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
     {c(term==='CASH'?'purchaseCash':'purchaseCredit')}
    </label>)}
   </div>
+  {group==='importTerms'&&supplierRequired&&<SupplierSearch {...{api,c,lang,disabled}} required path={root+'/operations/suppliers'} value={supplier} onSelect={setSupplier}/>}
+  {missingSupplier&&<p role="status" className="text-xs leading-5 text-amber-800">{c('CREDIT_SUPPLIER_REQUIRED')}</p>}
   {paymentTerms==='CASH'&&<p className="text-xs leading-5 text-slate-500">{c('purchaseCashHint')}</p>}
  </fieldset>;
  return <PageLayout className="mx-auto w-full max-w-screen-2xl">
@@ -172,13 +177,13 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   {!embedded&&<PageHeader title={c(kind==='ORDER'?'newOrder':'newReceipt')}/>}
   {navigationAction}
  </header>}
- {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} paymentField={paymentField('importTerms',busy)} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&!preview&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
+ {kind==='RECEIPT'&&!seed&&!plannedReceipt&&<ReceiptCsv {...{api,root,lang,cost,lines,context,c}} paymentField={paymentField('importTerms',busy)} missingSupplier={missingSupplier} renderToolbar={addingPurchase?renderPurchaseToolbar:undefined} disabled={busy||scanning} postStock={!doc&&!preview&&context.permissions['receiving.confirm']?postImportedStock:undefined} onBusy={setImporting} onImport={importLines}/>}
  <div dir={lang==='ar'?'rtl':'ltr'} className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,12fr)_minmax(0,7fr)]">
  <div className={`${panelClass} grid min-w-0 gap-4 sm:grid-cols-2 lg:order-last lg:grid-cols-1`}>
  <LocationChips {...{context,api,c,lang}} defaultSingle value={location} onChange={setLocation} disabled={busy||importing} documentLocation={source?.locationId?{id:source.locationId,name:source.locationName}:null} required/>
  <div className="min-w-0 space-y-2">
   <SupplierSearch {...{api,c,lang}} path={`${root}/operations/suppliers`} value={supplier} onSelect={setSupplier}
-   disabled={busy||importing||!canChooseSupplier} required={kind==='ORDER'}
+   disabled={busy||importing||!canChooseSupplier} required={supplierRequired}
    labelAction={canChooseSupplier&&context.permissions['suppliers.create']&&<button type="button" disabled={busy||scanning||importing}
    className="rounded text-sm font-semibold text-emerald-700 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
    onClick={e=>{trigger.current=e.currentTarget;setAddingSupplier(true);}}>{c('addSupplier')}</button>}/>
@@ -258,7 +263,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
   </p>}
  </div>}
  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
-  <button type="submit" className={primaryClass} disabled={preview?.error||busy||scanning||importing||!location||(kind==='ORDER'&&!supplier)||!lines.length}>
+  <button type="submit" className={primaryClass} disabled={preview?.error||busy||scanning||importing||!location||missingSupplier||!lines.length}>
    {c(busy?'saving':kind==='RECEIPT'?'reviewReceipt':'saveDraft')}
   </button>
   {lines.length>0&&<Totals {...{lines,c,cost,currency}} net={preview?.net}/>}

@@ -439,7 +439,7 @@ for (const [tier, shops, seats, monthly, yearly] of [
    expect(result.status,result.text).toBe(200);
    expect(csv.status,csv.text).toBe(200);
    expect('estimatedProfit' in result.body).toBe(tier!=='STARTER');
-   for(const field of ['estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue',...(view==='profit'?['expenses']:[])]){
+   for(const field of ['estimatedCost','stockProfitImpact','damageCost','transferLossCost','supplierReturnAdjustment','countAdjustmentValue',...(view==='profit'?['expenses']:[])]){
     expect(field in result.body).toBe(tier==='PRO');
     expect(csv.body.csv.includes(field)).toBe(tier==='PRO');
    }

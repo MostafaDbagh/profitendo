@@ -22,6 +22,11 @@ type PlanPatch=Extract<DocumentPatch,{plannedItems:unknown}>;
 type BusinessAccess=Awaited<ReturnType<typeof requireBusiness>>;
 const conflict=()=>new ApiError(409,'REVISION_CONFLICT','Reload before saving');
 const stateError=()=>new ApiError(409,'DOCUMENT_STATE','This action is not available for the current document status');
+// A receipt with omitted legacy terms is unpaid too. Only CASH settles on posting.
+function requireReceiptSupplier(kind:string, terms:string|null|undefined, supplierId:string|null|undefined) {
+ if(kind==='RECEIPT' && terms!=='CASH' && !supplierId)
+  throw new ApiError(422,'CREDIT_SUPPLIER_REQUIRED','Choose a supplier for credit purchases');
+}
 // Keep the exact extensions for export. Amounts payable are rounded once
 // per line, with the same precision as receipt posting and settlement.
 function invoiceTotal(doc:Doc){
@@ -221,6 +226,7 @@ export class PurchasingService{
     return present(tx,previous,access.permissions['catalogue.cost']);
    }
    await entitled(tx,businessId);
+   requireReceiptSupplier(input.kind,input.paymentTerms,input.supplierId);
    const supplier=input.supplierId?await tx.supplier.findFirst({where:{id:input.supplierId,businessId,active:true}}):null;
    if(input.supplierId&&!supplier)throw new ApiError(409,'SUPPLIER_INACTIVE','Choose an active supplier');
    const lines=await this.lines(tx,businessId,input.lines,access.permissions['catalogue.cost']);
@@ -253,8 +259,14 @@ export class PurchasingService{
    if(doc.revision!==input.revision)throw conflict();
    if(doc.status!=='DRAFT')throw stateError();
    await entitled(tx,businessId);
+   // A supplierless draft may acquire a supplier, never replace an existing one.
+   if(input.supplierId&&(doc.kind!=='RECEIPT'||doc.supplierId))throw stateError();
+   const supplierId=doc.supplierId??input.supplierId;
+   requireReceiptSupplier(doc.kind,input.paymentTerms??doc.paymentTerms,supplierId);
+   const supplier=input.supplierId?await tx.supplier.findFirst({where:{businessId,id:input.supplierId,active:true}}):null;
+   if(input.supplierId&&!supplier)throw new ApiError(409,'SUPPLIER_INACTIVE','Choose an active supplier');
    const lines=await this.lines(tx,businessId,input.lines,access.permissions['catalogue.cost'],doc);
-   const order=await this.order(tx,businessId,doc.orderId,doc.supplierId,doc.locationId,lines,access);
+   const order=await this.order(tx,businessId,doc.orderId,supplierId,doc.locationId,lines,access);
    // Newly added receipt lines inherit the approved order price, just as on
    // creation. Preserve existing receipt snapshots and explicit authorized edits.
    if(order?.locationId)for(const line of lines){
@@ -264,7 +276,7 @@ export class PurchasingService{
    if((input.paymentTerms||input.discount!==undefined)&&doc.kind!=='RECEIPT')throw stateError();
    const discount=input.discount??fixed(receiptDiscount(doc.lines,doc.currency));
    const priced=input.discount===undefined&&!scaled(discount)?lines:discountLines(lines,discount,doc.currency,access.permissions['catalogue.cost']);
-   const changed=await tx.purchaseDocument.updateMany({where:{id,businessId,revision:input.revision,status:'DRAFT'},data:{paymentTerms:input.paymentTerms,documentDate:new Date(input.documentDate),notes:input.notes,supplierReference:input.supplierReference,revision:{increment:1}}});
+   const changed=await tx.purchaseDocument.updateMany({where:{id,businessId,revision:input.revision,status:'DRAFT'},data:{...(supplier&&{supplierId:supplier.id,supplierName:supplier.name}),paymentTerms:input.paymentTerms,documentDate:new Date(input.documentDate),notes:input.notes,supplierReference:input.supplierReference,revision:{increment:1}}});
    if(!changed.count)throw conflict();
    await tx.purchaseLine.deleteMany({where:{businessId,documentId:id}});
    await tx.purchaseLine.createMany({data:priced.map(l=>({...l,documentId:id}))});
@@ -301,6 +313,7 @@ export class PurchasingService{
    }else{
     if(locationAccess?.location.archivedAt)throw new ApiError(409,'LOCATION_ARCHIVED','Location archived');
     await entitled(tx,businessId);
+    requireReceiptSupplier(doc.kind,doc.paymentTerms,supplierId);
     if(supplierId&&!(await tx.supplier.findFirst({where:{id:supplierId,businessId,active:true}})))throw new ApiError(409,'SUPPLIER_INACTIVE','Supplier inactive');
     const units=await tx.product.findMany({where:{businessId,id:{in:doc.lines.map(l=>l.productId)},active:true},select:{id:true,unit:true}});
     if(units.length!==doc.lines.length)throw new ApiError(409,'PRODUCT_INACTIVE','Product inactive');

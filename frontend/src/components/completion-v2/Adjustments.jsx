@@ -114,7 +114,7 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
  if(dates.from)query.set('from',dates.from);
  if(dates.to)query.set('to',dates.to);
  const {data,error:loadError,reload}=useResource(api,invalidRange?null:`/businesses/${context.business.id}/workflows/adjustments?${query}`);
- const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:context.business.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'});
+ const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:context.business.reportingTimezone||context.business.timezone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'});
  function changeDate(field,value){
   setDates(current=>({...current,[field]:value}));
   setPage(1);

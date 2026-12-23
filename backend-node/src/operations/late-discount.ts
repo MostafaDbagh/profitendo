@@ -14,6 +14,7 @@ export const lateDiscountSchema = z
     revision: z.number().int().nonnegative(),
     amount: positive,
     details: receiptDetailsSchema.optional(),
+    supplierId: z.uuid().optional(),
     reason: z.string().trim().min(1).max(500),
     confirm: z.literal(true),
   })
@@ -42,6 +43,7 @@ export async function postDiscount(
   id: string,
   user: { id: string; name: string },
   input: z.infer<typeof lateDiscountSchema>,
+  link: { supplierId: string; supplierName: string } | null,
 ) {
   const { doc, gross, paid, refunded } = await supplierBalance(tx, businessId, id);
   if (doc.revision !== input.revision) fail('REVISION_CONFLICT');
@@ -61,6 +63,7 @@ export async function postDiscount(
     where: { id, businessId, status: 'COMPLETED', revision: input.revision },
     data: {
       revision: { increment: 1 },
+      ...link,
       ...(input.details && { ...input.details, documentDate: new Date(input.details.documentDate) }),
     },
   });
@@ -101,6 +104,7 @@ export async function postDiscount(
       reason: input.reason,
       previous: {
         invoiceTotal: fixed(gross),
+        ...(link && { supplierId: doc.supplierId, supplierName: doc.supplierName }),
         ...(input.details && {
           documentDate: doc.documentDate.toISOString().slice(0, 10),
           supplierReference: doc.supplierReference,
@@ -110,6 +114,7 @@ export async function postDiscount(
       corrected: {
         ...result,
         ...input.details,
+        ...link,
         eventId,
         entry: entry!.number,
         currency,
@@ -124,7 +129,7 @@ export async function postDiscount(
       userId: user.id,
       action: 'purchase.discounted',
       targetId: id,
-      changes: { revision, eventId },
+      changes: { revision, eventId, ...(link && { supplierId: link.supplierId }) },
     },
   });
   return result;

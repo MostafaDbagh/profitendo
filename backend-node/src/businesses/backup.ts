@@ -71,7 +71,7 @@ export async function exportBusinessBackup(auth: AuthService, ctx: AuthContext, 
     const { id, name, countryCode, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate } = business;
     return {
       schemaVersion: 1, exportedAt: new Date().toISOString(),
-      business: { booksStartedAt:business.booksStartedAt,booksClosedThrough:business.booksClosedThrough,booksNeedsOpening:business.booksNeedsOpening,allowCashierPriceChanges:business.allowCashierPriceChanges,loyaltyProgram:business.loyaltyProgram,id, name, countryCode, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: salesTaxRate.toString() },
+      business: { reportingTimezone:business.reportingTimezone,booksStartedAt:business.booksStartedAt,booksClosedThrough:business.booksClosedThrough,booksNeedsOpening:business.booksNeedsOpening,allowCashierPriceChanges:business.allowCashierPriceChanges,loyaltyProgram:business.loyaltyProgram,id, name, countryCode, baseCurrency, timezone, dateFormat, numberFormat, salesTaxRate: salesTaxRate.toString() },
       tables,
     };
   });

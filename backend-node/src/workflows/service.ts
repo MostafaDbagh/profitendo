@@ -2,7 +2,7 @@ import { purchaseReference, receiptAliases } from '../operations/purchase-refere
 import { invoiceDiscount } from '../operations/invoice-discount.js';
 import { discountLines } from '../operations/receipt-discount.js';
 import {post,postPayment} from '../books/post.js';
-import {businessDateRange} from '../businesses/date-range.js';
+import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
 import {lockCash} from '../finance/cash.js';
 import {reverseReturnedVisit} from '../loyalty/service.js';
 import {originalLayers,sliceCosts,sliceCostAmount,type CostSlice} from '../operations/fifo.js';
@@ -78,7 +78,7 @@ export class WorkflowService{
  async list(ctx:AuthContext,bid:string,query:{kind:string;page:number;locationId?:string;status?:string;supplierId?:string;from?:string;to?:string}){
   const {kind,page,locationId,status,supplierId}=query;
   return this.auth.transaction(async tx=>{const {where,access}=await locationScope(this.auth,tx,ctx,bid,permission(kind,'view'));if(kind==='SUPPLIER_RETURN'&&!access.permissions['purchasing.view'])fail('FORBIDDEN',403);if(locationId)await requireLocation(this.auth,tx,ctx,bid,locationId,permission(kind,'view'),false);let sourceIds:string[]|undefined;if(supplierId){if(kind!=='SUPPLIER_RETURN')fail('VALIDATION_ERROR',422);if(!await tx.supplier.findFirst({where:{id:supplierId,businessId:bid}}))fail('NOT_FOUND',404);sourceIds=(await tx.purchaseDocument.findMany({where:{businessId:bid,supplierId,kind:'RECEIPT'},select:{id:true}})).map(r=>r.id);}
- const createdAt=await businessDateRange(tx,access.business.timezone,query);
+ const createdAt=await businessDateRange(tx,reportTimezone(access.business),query);
  const filter={...where,kind,...(createdAt&&{createdAt}),...(sourceIds?{sourceId:{in:sourceIds}}:{}),...(locationId?{locationId}:{}),...(status?{status}:{})};
  const rows=await tx.adjustment.findMany({where:filter,skip:(page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}]});
  const aliases=await receiptAliases(tx,bid,rows.map(r=>r.sourceReference));

@@ -7,10 +7,20 @@ import { ApiError } from '../errors.js';
 import { ownerPinStatus, requireBusiness } from './access.js';
 import { effectivePermissions, PERMISSIONS, permissionKeys, roleCatalog, type Permission } from './permissions.js';
 export type Page = { page: number; pageSize: number };
-export type BusinessPatch = { actionLabels?: Partial<Record<'ar' | 'en', Record<string, string>>>; revision: number; allowCashierPriceChanges?: boolean; countryCode?: string | null; salesTaxRate?: string; name?: string; baseCurrency?: string; timezone?: string; dateFormat?: string; numberFormat?: string };
+export type BusinessPatch = { actionLabels?: Partial<Record<'ar' | 'en', Record<string, string>>>; revision: number; allowCashierPriceChanges?: boolean; countryCode?: string | null; salesTaxRate?: string; name?: string; baseCurrency?: string; timezone?: string; reportingTimezone?: string|null; dateFormat?: string; numberFormat?: string };
 export type MemberPatch = { revision: number; customRoleId?: string | null; role?: 'OPERATIONS_MANAGER' | 'WAREHOUSE_STAFF' | 'SHOP_MANAGER' | 'CASHIER' | 'VIEWER'; permissionOverrides?: Partial<Record<Permission, boolean>>; active?: boolean };
 const conflict = () => new ApiError(409, 'REVISION_CONFLICT', 'This record changed. Reload it before saving.');
 const missing = () => new ApiError(404, 'NOT_FOUND', 'Record not found');
+async function timezoneLocked(tx:Tx,business:{id:string;booksClosedThrough:string|null}){
+  if(business.booksClosedThrough)return true;
+  const id=business.id;
+  const [row]=await tx.$queryRaw<{locked:boolean}[]>`
+    SELECT EXISTS (SELECT FROM journal_entries WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT FROM sale_payments WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT FROM money_entries WHERE business_id=${id}::uuid)
+        OR EXISTS (SELECT FROM cash_closes WHERE business_id=${id}::uuid) AS locked`;
+  return row!.locked;
+}
 // Older accounts may have opening balances or drawer activity without a lock timestamp.
 async function currencyLocked(tx: Tx, business: {id:string;currencyLockedAt:Date|null;booksClosedThrough:string|null;fifoStartedAt:Date|null}) {
   if (business.currencyLockedAt || business.booksClosedThrough || business.fifoStartedAt) return true;
@@ -58,7 +68,7 @@ export class BusinessService {
       const subscriptionAccess = { active: state.active, status: state.status, endsAt: state.subscription?.trialEndsAt ?? null, paid: !!state.paidUntil,
         features:planFeatures(plan?.tier,state.active),
         ...(access.membership.role==='OWNER'&&plan ? {plan:{name:plan.name,nameAr:plan.nameAr,tier:plan.tier,maxShops:plan.maxShops,maxMembers:plan.maxMembers,interval:plan.interval}}:{}) };
-      return { subscriptionAccess, ownerPin: ownerPinStatus(access), business: { ...access.business, ...(access.permissions['business.edit'] && {currencyLocked:await currencyLocked(tx,access.business)}) }, ownerAsCashier: access.membership.role === 'OWNER' && access.membership.ownerAsCashier, hiddenTabs: access.membership.hiddenTabs, tabOrder: access.membership.tabOrder, membershipId: access.membership.id, role: access.membership.role, permissions: access.permissions };
+      return { subscriptionAccess, ownerPin: ownerPinStatus(access), business: { ...access.business, ...(access.permissions['business.edit'] && {currencyLocked:await currencyLocked(tx,access.business),timezoneLocked:await timezoneLocked(tx,access.business)}) }, ownerAsCashier: access.membership.role === 'OWNER' && access.membership.ownerAsCashier, hiddenTabs: access.membership.hiddenTabs, tabOrder: access.membership.tabOrder, membershipId: access.membership.id, role: access.membership.role, permissions: access.permissions };
     });
   }
   async preferences(ctx: AuthContext, businessId: string, hiddenTabs: string[], tabOrder?: string[], ownerAsCashier?: boolean) {
@@ -76,7 +86,12 @@ export class BusinessService {
       if (business.revision !== patch.revision) throw conflict();
       if(patch.timezone && patch.timezone!==business.timezone){
         await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
-        if(business.booksClosedThrough||await tx.journalEntry.findFirst({where:{businessId},select:{number:true}})||await tx.salePayment.count({where:{businessId}})||await tx.moneyEntry.count({where:{businessId}})||await tx.cashClose.count({where:{businessId}}))throw new ApiError(409,'TIMEZONE_LOCKED','Timezone is fixed after payment activity');
+        if(await timezoneLocked(tx,business))throw new ApiError(409,'TIMEZONE_LOCKED','Timezone is fixed after payment activity');
+      }
+      for(const zone of [patch.timezone,patch.reportingTimezone]){
+        if(!zone)continue;
+        const [valid]=await tx.$queryRaw<{ok:boolean}[]>`SELECT EXISTS(SELECT FROM pg_timezone_names WHERE name=${zone}) AS ok`;
+        if(!valid?.ok)throw new ApiError(422,'VALIDATION_ERROR','Invalid time zone');
       }
       const { revision, ...data } = patch;
       const countryCode = patch.countryCode === undefined ? business.countryCode : patch.countryCode;
@@ -94,7 +109,8 @@ export class BusinessService {
       if (!updated.count) throw conflict();
       const changes = Object.fromEntries(Object.entries(data).map(([key, after]) => [key, { before: business[key as keyof typeof data], after }]));
       await tx.authAudit.create({ data: { userId: ctx.user.id, businessId, action: 'business.updated', targetId: businessId, changes } });
-      return tx.business.findUniqueOrThrow({ where: { id: businessId } });
+      const saved=await tx.business.findUniqueOrThrow({where:{id:businessId}});
+      return {...saved,timezoneLocked:await timezoneLocked(tx,saved)};
     });
   }
   async members(ctx: AuthContext, businessId: string, paging: Page) {

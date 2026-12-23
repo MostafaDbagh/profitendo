@@ -1,5 +1,5 @@
 import { invoiceDiscount } from '../operations/invoice-discount.js';
-import {businessDateRange} from '../businesses/date-range.js';
+import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
 import { purchaseReference } from '../operations/purchase-reference.js';
 import {withVarianceEntries} from './variance.js';
 import {postPayment} from '../books/post.js';
@@ -44,7 +44,7 @@ export class FinanceService{
  async list(ctx:AuthContext,bid:string,query:{page:number;locationId?:string;kind?:'EXPENSE'|'CASH_OUT';expenseCategory?:string;from?:string;to?:string}){return this.auth.transaction(async tx=>{
   const {page,locationId,kind}=query;
   const {where,access}=await locationScope(this.auth,tx,ctx,bid,'payments.view');if(locationId)await requireLocation(this.auth,tx,ctx,bid,locationId,'payments.view',false);
-  const createdAt=await businessDateRange(tx,access.business.timezone,query);
+  const createdAt=await businessDateRange(tx,reportTimezone(access.business),query);
   const category=query.expenseCategory==='other'
     ? {OR:[{expenseCategory:null},{expenseCategory:'other'}]}
     : query.expenseCategory ? {expenseCategory:query.expenseCategory} : {};

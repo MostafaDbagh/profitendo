@@ -18,7 +18,7 @@ export default function PlannedOrderEditor({context,api,c,lang,document,initialS
   const root=`/businesses/${context.business.id}`,path=`${root}/operations`;
   const [form,setForm]=useState(()=>({
     clientKey:crypto.randomUUID(),
-    documentDate:document?.documentDate??new Intl.DateTimeFormat('en-CA',{timeZone:context.business.timezone}).format(new Date()),
+    documentDate:document?.documentDate??new Intl.DateTimeFormat('en-CA',{timeZone:context.business.reportingTimezone||context.business.timezone}).format(new Date()),
     supplier:document ? (document.supplierId?{id:document.supplierId,name:document.supplierName}:null) : initialSupplier??null,
     notes:document?.notes??'',
     items:document?.plannedItems.map(item=>({key:item.id,name:item.name,quantity:formatQuantity(item.quantity)}))??[newItem()],

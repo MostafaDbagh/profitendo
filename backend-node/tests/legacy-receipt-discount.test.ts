@@ -16,6 +16,7 @@ import {
   sell,
   setupRetail,
   shop,
+  staff,
   supplierId,
   userId,
 } from './retail-fixture.js';
@@ -34,7 +35,7 @@ async function legacyReceipt(productId: string, offset: number, history: 'posted
   const draft = await ok(purchases, {
     clientKey: randomUUID(),
     kind: 'RECEIPT',
-    ...(history === 'preBooks' ? {} : { supplierId }),
+    supplierId,
     locationId: shop,
     documentDate: day(offset),
     paymentTerms: 'CREDIT',
@@ -46,6 +47,7 @@ async function legacyReceipt(productId: string, offset: number, history: 'posted
     await tx.purchaseDocument.update({
       where: { id: draft.id },
       data: {
+        ...(history==='preBooks'?{supplierId:null,supplierName:''}:{}),
         status: 'COMPLETED',
         revision: 1,
         completedAt: postedAt,
@@ -220,6 +222,82 @@ it('discounts a receipt from before the opening balances without a supplier or o
   const stock = await ok('/operations/inventory?view=balances&locationId=' + shop);
   expect(Number(stock.stockValuation.total)).toBe(1000);
   expect(await db.journalEntry.count({ where: { businessId, source: 'RECEIPT' } })).toBe(0);
+});
+
+it('links a missing supplier once and puts the existing unpaid balance on the supplier statement', async () => {
+  const id = await legacyReceipt(await product('100'), -2);
+  await db.purchaseDocument.update({ where: { id }, data: { supplierId: null, supplierName: '', supplierReference: 'Vendor' } });
+  const url = purchases + '/' + id;
+  const statement = purchases + '?kind=ALL&includeValues=true&supplierId=' + supplierId;
+  expect((await ok(statement)).total).toBe(0);
+  await ok('/workflows/payments', {
+    clientKey: randomUUID(), sourceId: id, locationId: shop, kind: 'SUPPLIER_PAYMENT', amount: '250',
+    method: 'CARD', reason: 'Partial payment', reference: 'P-1', confirm: true,
+  });
+  const postings = () => Promise.all([
+    db.journalEntry.findMany({ where: { businessId }, orderBy: { number: 'asc' } }),
+    db.stockMovement.findMany({ where: { businessId } }),
+    db.moneyEntry.findMany({ where: { businessId } }),
+  ]);
+  const original = await postings();
+  const input = { revision: 1, documentDate: day(-2), supplierReference: 'Vendor', notes: '',
+    reason: 'Forgot to select supplier', confirm: true, supplierId };
+  const results = await Promise.all([api(url + '/amendments', input), api(url + '/amendments', input)]);
+  expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+  expect(await ok(url)).toMatchObject({ supplierId, supplierName: 'Vendor', supplierReference: 'Vendor', revision: 2 });
+  expect(await ok(statement)).toMatchObject({ total: 1, items: [{id, supplierName: 'Vendor'}],
+    invoiceTotals: [{ currency: 'SYP', value: '1000.0000' }] });
+  expect((await report('balances')).items).toMatchObject([{ supplier: 'Vendor', paid: '250.0000', outstanding: '750.0000' }]);
+  expect((await report('purchases')).items).toMatchObject([{ supplier: 'Vendor' }]);
+  const other = await ok('/operations/suppliers', { name: 'Other vendor' });
+  for (const [path, body] of [['/amendments', input], ['/discounts', discount]] as const) {
+    expect((await api(url + path, { ...body, revision: 2, supplierId: other.id })).status).toBe(409);
+  }
+  expect((await ok(url + '/amendments')).items).toMatchObject([{
+    reason: input.reason, previous: {supplierId:null, supplierName:''}, corrected: {supplierId, supplierName:'Vendor'},
+  }]);
+  expect(await postings()).toEqual(original);
+  await reconcile();
+});
+
+it('rejects a reference alone, foreign or inactive suppliers, forged names and non-owner links', async () => {
+  const id = await legacyReceipt(await product('100'), -22, 'preBooks');
+  const url = purchases + '/' + id;
+  const input = { revision: 1, documentDate: day(-22), supplierReference: 'Vendor', notes: '', reason: 'Missing supplier', confirm: true };
+  const { session } = await staff('OPERATIONS_MANAGER', { 'locations.all':true, 'receiving.confirm':true });
+  expect((await api(url+'/amendments', { ...input, supplierId }, 'post', session)).status).toBe(403);
+  expect((await api(url+'/amendments', input)).body.error.code).toBe('CREDIT_SUPPLIER_REQUIRED');
+  expect((await api(url+'/amendments', { ...input, supplierId, supplierName:'Forged' })).status).toBe(422);
+  const other = await db.business.create({ data: { name: 'Another tenant' } });
+  try {
+    const foreign = await db.supplier.create({data:{businessId:other.id, code:'VEN', name:'Vendor'}});
+    await db.supplier.update({where:{id:supplierId},data:{active:false}});
+    for (const badId of [supplierId, foreign.id]) {
+      expect((await api(url+'/amendments', {...input, supplierId:badId})).body.error.code).toBe('SUPPLIER_INACTIVE');
+      expect((await api(url+'/discounts', {...discount, supplierId:badId})).body.error.code).toBe('SUPPLIER_INACTIVE');
+    }
+  } finally {
+    await db.supplier.deleteMany({where:{businessId:other.id}});
+    await db.business.delete({where:{id:other.id}});
+  }
+  expect(await ok(url)).toMatchObject({ revision:1, supplierId:null });
+  expect((await ok(url+'/amendments')).items).toEqual([]);
+});
+
+it('links a pre-ledger receipt and applies a discount in one revision without replaying the receipt', async () => {
+  const id = await legacyReceipt(await product('100'), -22, 'preBooks');
+  await openingBalances('1000');
+  const url = purchases + '/' + id;
+  const details = {documentDate:day(-22),supplierReference:'INV-23',notes:''};
+  expect((await api(url+'/discounts', {...discount, supplierId, details, amount:'1200'})).status).toBe(422);
+  expect(await ok(url)).toMatchObject({revision:1,supplierId:null});
+  await ok(url+'/discounts', {...discount, supplierId, details});
+  expect(await ok(url)).toMatchObject({...details, revision:2, supplierId, supplierName:'Vendor', invoiceTotal:'900.0000'});
+  expect((await ok(url+'/amendments')).items).toMatchObject([{
+    previous:{supplierId:null,supplierName:''}, corrected:{supplierId,supplierName:'Vendor',discount:'100.0000'},
+  }]);
+  expect(balance(await books(), 'supplier')).toBe('-900.0000');
+  expect(await db.journalEntry.count({where:{businessId,source:'RECEIPT'}})).toBe(0);
 });
 
 it('applies a 100 SYP rebate to a 1000 SYP receipt with unpriced historic movements and sale line', async () => {

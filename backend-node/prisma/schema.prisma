@@ -75,6 +75,7 @@ model Business {
   allowCashierPriceChanges Boolean @default(false) @map("allow_cashier_price_changes")
   baseCurrency String @default("USD") @map("base_currency")
   timezone     String @default("UTC")
+  reportingTimezone String? @map("reporting_timezone")
   dateFormat   String @default("dmy") @map("date_format")
   loyaltyProgram Json? @map("loyalty_program")
   actionLabels Json @default("{}") @map("action_labels")

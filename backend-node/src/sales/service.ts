@@ -1,5 +1,6 @@
+import {invoicePeriod} from './invoice-time.js';
 import {post,settlementAccount} from '../books/post.js';
-import {businessDateRange} from '../businesses/date-range.js';
+import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
 import { exclusiveTax } from './tax.js';
 import {recordVisit,programOf} from '../loyalty/service.js';
 import { businessDay,lockCash } from '../finance/cash.js';
@@ -44,7 +45,7 @@ function invoiceStatusFilter(status:string):Prisma.SaleWhereInput{
 function present(doc:Sale,access:Access){
  const {requestHash,clientKey,checkoutKey,checkoutHash,returnState,...data}=doc;
  const edit=doc.status==='DRAFT'&&mayManageSale(doc.actorId,access);
- return {...data,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
+ return {...data,timezone:reportTimezone(access.business),invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
 }
 async function customerFields(tx:Tx,businessId:string,input:Pick<SalePatch,'customerId'|'customerName'|'customerPhone'>) {
  if(!input.customerId)return {customerName:input.customerName,...(input.customerPhone!==undefined?{customerPhone:input.customerPhone}:{}),...(input.customerId===null?{customerId:null}:{})};
@@ -123,15 +124,8 @@ export class SalesService{
    if(q.locationId)await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.view',false);
    const where:Prisma.SaleWhereInput={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
    if(q.invoiceStatus)where.AND=invoiceStatusFilter(q.invoiceStatus);
-   const range=await businessDateRange(tx,access.business.timezone,q);
-   if(range){
-    // Match the date shown on the invoice. Payment and journal dates stay tied to checkout.
-    where.OR=[
-     {invoiceDate:range},
-     {invoiceDate:null,completedAt:range},
-     {invoiceDate:null,completedAt:null,createdAt:range},
-    ];
-   }
+   const range=await businessDateRange(tx,reportTimezone(access.business),q);
+   if(range)Object.assign(where,invoicePeriod(range));
    const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true,invoiceDate:true}});
    const items=rows.map(({actorId,returnState,...row})=>({...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
    const totals=await tx.sale.groupBy({
@@ -166,7 +160,7 @@ export class SalesService{
    if(prior){if(prior.actorId!==ctx.user.id&&!access.permissions['sales.manage'])fail('FORBIDDEN',403);if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return present(prior,access);}
    if(access.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
    const {lines,...pricing}=await this.price(tx,bid,input.lines,access,input.locationId),id=randomUUID();
-   await tx.sale.create({data:{id,businessId:bid,locationId:input.locationId,clientKey:input.clientKey,requestHash,reference:`SALE-${id.slice(0,8).toUpperCase()}`,businessName:access.business.name,locationName:access.location.name,locationCode:access.location.code,timezone:access.business.timezone,...await customerFields(tx,bid,input),notes:input.notes,actorId:ctx.user.id,actorName:access.user.name,actorRole:access.membership.role,pricedBy:ctx.user.id,pricedName:ctx.user.name,...pricing}});
+   await tx.sale.create({data:{id,businessId:bid,locationId:input.locationId,clientKey:input.clientKey,requestHash,reference:`SALE-${id.slice(0,8).toUpperCase()}`,businessName:access.business.name,locationName:access.location.name,locationCode:access.location.code,timezone:reportTimezone(access.business),...await customerFields(tx,bid,input),notes:input.notes,actorId:ctx.user.id,actorName:access.user.name,actorRole:access.membership.role,pricedBy:ctx.user.id,pricedName:ctx.user.name,...pricing}});
    await tx.saleLine.createMany({data:lines.map(l=>({...l,saleId:id}))});
    await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.created',targetId:id,changes:{}}});
    return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
@@ -183,8 +177,19 @@ export class SalesService{
   await tx.sale.update({where:{id},data:{...pricing,...await customerFields(tx,bid,{...input,customerId:input.customerId===undefined?doc.customerId:input.customerId}),notes:input.notes,pricedBy:ctx.user.id,pricedName:ctx.user.name,revision:{increment:1}}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.repriced',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  });}
- async updateInvoiceDate(ctx:AuthContext,bid:string,id:string,revision:number,invoiceDate:Date){return this.auth.transaction(async tx=>{
+ async updateInvoiceDate(ctx:AuthContext,bid:string,id:string,revision:number,input:string){return this.auth.transaction(async tx=>{
   const {doc,access}=await this.document(tx,ctx,bid,id,true);this.edit(doc,access,revision);
+  const zone=reportTimezone(access.business);
+  // datetime-local is wall time in the business zone, even on a travelling cashier's device.
+  let invoiceDate:Date;
+  if(input.length===16){
+   const [local]=await tx.$queryRaw<{instant:Date;valid:boolean}[]>`
+    SELECT instant, instant AT TIME ZONE ${zone} = ${input}::timestamp AS valid
+    FROM (SELECT ${input}::timestamp AT TIME ZONE ${zone} AS instant) t`;
+   if(!local?.valid)fail('VALIDATION_ERROR',422);
+   invoiceDate=local.instant;
+  }else invoiceDate=new Date(input);
+  if(access.business.booksClosedThrough && businessDay(invoiceDate,zone)<=access.business.booksClosedThrough)fail('PERIOD_CLOSED');
   const updated=await tx.sale.update({where:{id},data:{invoiceDate,revision:{increment:1}},include});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.invoice_date_changed',targetId:id,changes:{invoiceDate:invoiceDate.toISOString()}}});
   return present(updated,access);
@@ -217,6 +222,8 @@ export class SalesService{
   const metadata=details?{...await customerFields(tx,bid,{...details,customerId}),notes:details.notes}:{};
   const received=exactMoney(input.payment.received,doc.currencyDigits),total=scaled(doc.total.toFixed(4));
   if(received<total||(input.payment.method!=='CASH'&&(received!==total||!input.payment.reference)))fail('PAYMENT_INVALID',422);
+  if(doc.invoiceDate && access.business.booksClosedThrough &&
+     businessDay(doc.invoiceDate,reportTimezone(access.business))<=access.business.booksClosedThrough)fail('PERIOD_CLOSED');
   const postedAt=input.payment.method==='CASH'?(await lockCash(tx,bid,doc.locationId,access.business.timezone)).at:new Date();
   for(const line of doc.lines){
    if(!line.product.active)fail('PRODUCT_INACTIVE');

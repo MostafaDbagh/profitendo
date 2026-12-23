@@ -28,6 +28,8 @@ nonzero stock/reservations or open purchase/receiving documents.
 
 New permissions:
 - inventory.view: owner, operations manager, warehouse staff, shop manager, viewer.
+- `inventory.revalue` defaults to the owner. Staff need an explicit grant,
+  catalogue editing and cost permissions, and access to all locations.
 - suppliers.view: owner, operations manager, warehouse staff, shop manager.
 - suppliers.manage: owner and operations manager.
 - purchasing.view: owner, operations manager, warehouse staff, shop manager.
@@ -57,7 +59,10 @@ stock value. Subsequent receipts there add their invoice costs to that balance.
 Sales and transfers round cumulative withdrawals against the quantity and value
 after the last stock addition. The last withdrawal takes the exact remainder.
 Depletion or explicit catalogue revaluation ends this local valuation. Changing
-the shared purchase cost requires catalogue edit, cost and all-location access. A receipt never edits the catalogue price
+the shared purchase cost requires `inventory.revalue`, catalogue edit, cost and
+all-location access. The owner PIN applies when enabled. In catalogue costing,
+any valuation change posts balanced inventory and variance lines for each
+affected location. FIFO keeps its existing layers. A receipt never edits the catalogue price
 or another location’s stock. Unaffected balances retain catalogue valuation.
 
 For a completed invoice, the owner can record an additional supplier discount
@@ -69,6 +74,14 @@ date. It changes net profit while preserving unit costs, stock valuation,
 cost of sales, gross profit and payment history. Future returns prorate the
 remaining credit without changing stock costs. Receipts with pending or
 completed supplier returns cannot receive another discount.
+
+A new unpaid receipt must reference an active supplier in the same business.
+Only explicit `CASH` permits a supplierless receipt. The server enforces this
+on creation, draft edits, submission, approval and direct receipt. Reopen a
+pending receipt to fill a missing supplier on the draft. An existing supplier
+cannot be swapped through that endpoint. Historical completed credit receipts
+without a supplier are marked for review until an owner links the supplier.
+The existing invoice, payments and returns retain their recorded amounts.
 
 Payment terms describe the original receipt. Blank historical terms remain
 unknown. Unit edits correct labels without converting quantities. Existing
@@ -211,7 +224,14 @@ coverage is in `sales.test.ts`, `completion.test.ts`, and `tax.test.ts`.
    Reject closed original, posting and target periods. Each accepted revision
    adds an owner-only before/after record in the same transaction. The authorized
    business data reset also clears this history.
-2. Financial and stock corrections need a separate posting workflow. Before enabling
+2. An owner can link an unassigned completed receipt once. Select or create an
+   active supplier in the same business. The supplier invoice reference is free
+   text and never identifies a supplier. Send the selected UUID as the optional
+   top-level supplierId on the amendment or discount request. The server checks
+   the linked order, resolves the name and records the link in the revision.
+   Credit receipt detail corrections require this link. The change appears in
+   supplier history and outstanding balances without reposting the receipt.
+3. Financial and stock corrections need a separate posting workflow. Before enabling
    them, reconcile affected payments, returns, transfers, order progress, FIFO or
    pooled costs and sales against the proposed correction. Never reopen a completed
    receipt as a draft or replay its original stock posting.

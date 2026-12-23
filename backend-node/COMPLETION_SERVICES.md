@@ -88,8 +88,24 @@ Audited payment reversals are now implemented; see the update below.
 Reports include scoped stock, low-stock filtering, completed sales, receiving,
 returns, payment entries, supplier outstanding/refund balances and customer refund
 balances. The overview shows sales after discounts, return credits, net sales,
-expenses and cost-gated estimated profit. Reports use business-local date
-boundaries, including DST; exported timestamps retain explicit UTC ISO timestamps.
+expenses and cost-gated estimated profit. Sales reports, summary, profit and
+product margins use the invoice timestamp, falling back to completion and then
+creation. Revenue and sale-line costs use the same period. The sales CSV shows
+the local invoice day. The rows API returns the ISO timestamp and time basis.
+Cash collection and journal postings retain the actual checkout date.
+Backdating into a closed period is rejected both when editing and at checkout.
+
+The owner selects a time zone in business settings. After posting activity the
+cash and ledger clock remains fixed. The optional reporting time zone then
+controls operational date filters, invoice times and day boundaries, including
+daylight saving changes. A null override uses the original business time zone.
+Apply migration `202612230001_reporting_timezone` and regenerate Prisma before
+running this version. Existing business settings and transactions are preserved.
+
+Pro cost analysis reconciles net sales excluding tax, cost of goods sold, gross
+profit, expenses and the signed net effect of stock and supplier adjustments.
+The adjustment total includes damage, transfer loss, counts, valuation changes,
+supplier returns and invoice discounts. Do not add its components twice.
 Current stock and outstanding balances are explicitly all-time/current and ignore
 the activity date range.
 

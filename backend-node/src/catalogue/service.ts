@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ReceiptMatchIndex, importCandidates } from './receipt-matches.js';
 import { validateReferences } from './references.js';
 import type { AuthService, AuthContext, Tx } from '../auth/service.js';
-import { requireBusiness } from '../businesses/access.js';
+import { requireBusiness, requireOwnerPin } from '../businesses/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import type { ImportMatchKey, ProductInput, ProductPatch } from './contracts.js';
@@ -116,8 +116,13 @@ export class CatalogueService {
       if(input.active===false&&current.active&&!access.permissions['catalogue.delete'])throw new ApiError(403,'FORBIDDEN','Deactivation permission required');
       if(current.revision!==input.revision)throw conflict();
       // The catalogue price is shared even when a user edits just one location.
-      if(input.purchasePrice!==undefined&&!access.permissions['locations.all']&&!current.purchasePrice.equals(input.purchasePrice))
-        throw new ApiError(403,'FORBIDDEN','All-location access is required to change the shared purchase cost');
+      const changingCost=input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice);
+      if(changingCost){
+        if(!access.permissions['locations.all']||!access.permissions['inventory.revalue'])
+          throw new ApiError(403,'FORBIDDEN','All-location revaluation permission required');
+        requireOwnerPin(access);
+        if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
+      }
       if(input.active && !current.active){
         if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','An active subscription is required to reactivate products');
         // A legacy duplicate must not reappear alongside a current product,
@@ -132,8 +137,7 @@ export class CatalogueService {
       // Unit corrections only relabel the catalogue item. Keep quantities, pack factors and document snapshots intact.
       const {revision,barcodes,...data}=input;
       const changed=await tx.product.updateMany({where:{id,businessId,revision,deletedAt:null},data:{...data,revision:{increment:1}}});if(!changed.count)throw conflict();
-      if(input.purchasePrice!==undefined && !current.purchasePrice.equals(input.purchasePrice) && !access.business.fifoStartedAt){
-        if(!(await billingState(tx,businessId)).active)throw new ApiError(402,'SUBSCRIPTION_REQUIRED','Active subscription required');
+      if(changingCost && input.purchasePrice!==undefined && !access.business.fifoStartedAt){
         await revalueProduct(tx,{businessId,actorId:ctx.user.id,productId:id,sku:current.sku,currency:access.business.baseCurrency,
           oldPrice:current.purchasePrice.toFixed(4),newPrice:input.purchasePrice});
       }

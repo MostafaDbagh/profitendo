@@ -1,17 +1,13 @@
 // Build frontend with REACT_APP_AUTH_API_URL=http://localhost:3000 before running.
 import { it, expect } from 'vitest';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
-import { once } from 'node:events';
-import express from 'express';
-import { pino } from 'pino';
-import { createApp } from '../src/app.js';
+import { readFile } from 'node:fs/promises';
+import { origin, startPurchaseBrowser } from './purchase-browser-fixture.js';
 import { openSection } from './workflow-browser-helpers.js';
-import { setupRetail, auth, password, owner, staff, ok, product, day, shop, supplierId, db, businessId, reconcile } from '../tests/retail-fixture.js';
+import { setupRetail, auth, password, owner, staff, ok, product, day, shop, supplierId, db, businessId, report, reconcile } from '../tests/retail-fixture.js';
 
 setupRetail();
-const origin = 'http://localhost:3000';
 const button = (page: Page, name: string) => page.getByRole('button', {name, exact:true});
 it('persists owner corrections through the production UI and hides actions from managers', async () => {
   const path = '/operations/purchases';
@@ -20,14 +16,8 @@ it('persists owner corrections through the production UI and hides actions from 
     lines:[{productId:await product('10'), quantity:'4', unitCost:'10'}]});
   await ok(path+'/'+draft.id+'/status',{action:'receive',revision:0,confirm:true});
   const {session} = await staff('OPERATIONS_MANAGER', {'locations.all':true,'purchasing.view':true});
-  const web = express();
-  web.use(express.static(resolve('../frontend/build'),{index:false}));
-  web.get('/business-v2', (_,res)=>res.sendFile(resolve('../frontend/build/app.html')));
-  web.use(createApp({CORS_ORIGINS:[origin]},pino({level:'silent'}),async()=>{},auth));
-  const server = web.listen(3000,'127.0.0.1');
-  await once(server,'listening');
+  const { browser, server } = await startPurchaseBrowser(auth);
   const errors:string[]=[];
-  const browser = await chromium.launch({channel:'chrome',headless:true});
   let active: Page | undefined;
   try {
     for (const [lang,width,isOwner] of [['en',1280,true],['ar',390,true],['en',1280,false]] as const) {
@@ -69,7 +59,7 @@ it('persists owner corrections through the production UI and hides actions from 
       await button(page,ar?'مسح التواريخ':'Clear dates').click();
       expect(await from.inputValue()).toBe('');
       expect(await to.inputValue()).toBe('');
-      const edit=button(page,ar?'تعديل الفاتورة':'Edit invoice');
+      const edit=button(page,ar?'تصحيح الفاتورة':'Correct invoice');
       const history=button(page,ar?'سجل التعديلات':'Change history');
       if(!isOwner) {
         expect(await edit.count()+await history.count()).toBe(0);
@@ -144,3 +134,125 @@ it('persists owner corrections through the production UI and hides actions from 
     server.close();
   }
 },60000);
+
+it.each([
+  {lang:'ar', width:390, create:false, name:'شركة الورد'},
+  {lang:'en', width:1280, create:true, name:'Rose Company'},
+])('links a missing credit supplier through the UI and checks their statement after reload ($lang)', async ({lang,width,create,name})=>{
+  const ar = lang==='ar';
+  const path = '/operations/purchases';
+  if (!create) await db.supplier.update({where:{id:supplierId},data:{name}});
+  const draft = await ok(path, {clientKey:randomUUID(), locationId:shop, supplierId, kind:'RECEIPT',
+    documentDate:day(-1), supplierReference:name, paymentTerms:'CREDIT',
+    lines:[{productId:await product('8.75'), quantity:'2', unitCost:'8.75'}]});
+  const url = path+'/'+draft.id;
+  await ok(url+'/status',{action:'receive',revision:0,confirm:true});
+  // Reproduce a legacy invoice. The reference contains a name but the supplier link is missing.
+  await db.purchaseDocument.update({where:{id:draft.id},data:{supplierId:null,supplierName:''}});
+  await ok('/workflows/payments',{kind:'SUPPLIER_PAYMENT',sourceId:draft.id,locationId:shop,method:'CARD',
+    clientKey:randomUUID(),amount:'5',reference:'P-1',reason:'Partial settlement',confirm:true});
+  const financialState = () => Promise.all([
+    db.journalEntry.findMany({where:{businessId},orderBy:{number:'asc'}}),
+    db.stockMovement.findMany({where:{businessId}}),
+    db.stockBalance.findMany({where:{businessId}}),
+    db.moneyEntry.findMany({where:{businessId}}),
+  ]);
+  const before = await financialState();
+  expect((await report('balances')).items).toMatchObject([{supplier:'',outstanding:'12.5000'}]);
+
+  const {browser,server} = await startPurchaseBrowser(auth);
+  const page = await browser.newPage({viewport:{width,height:840}});
+  const errors:string[]=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(6000);
+  const shot = async (stage:string) => {
+    if(process.env.PURCHASE_SCREENSHOTS) await page.screenshot({
+      path:process.env.PURCHASE_SCREENSHOTS+'-supplier-'+lang+'-'+stage+'.png',animations:'disabled',
+    });
+  };
+  try {
+    await page.context().addCookies([{name:'pl_session',value:owner.token,url:origin,httpOnly:true}]);
+    await page.addInitScript(l=>localStorage.setItem('profitlens_lang',l),lang);
+    await page.route('**/*', r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await page.goto(origin+'/business-v2');
+    await openSection(page,ar?'المشتريات':'Purchases');
+    await button(page,ar?'فتح فاتورة':'Open invoice').click();
+    const edit = button(page,ar?'تصحيح الفاتورة':'Correct invoice');
+    await edit.waitFor();
+    await shot('before');
+    await edit.click();
+    const dialog=page.getByRole('dialog');
+    const search=dialog.getByPlaceholder(ar?'ابحث باسم المورد':'Search by supplier name');
+    expect(await search.inputValue()).toBe('');
+    expect(await dialog.locator('#amend-supplierReference').inputValue()).toBe(name);
+    const reason=ar?'نسيت اختيار المورد':'Missing supplier';
+    await dialog.locator('textarea').last().fill(reason);
+    const review=button(page,ar?'مراجعة التعديلات':'Review changes');
+    expect(await review.isDisabled()).toBe(true);
+    if(create){
+      await button(page,'Add supplier').click();
+      await page.locator('#supplier-name').fill(name);
+      await page.locator('#supplier-name').press('Enter');
+      await page.locator('#supplier-name').waitFor({state:'hidden'});
+    } else {
+      await search.fill(name);
+      const option=dialog.getByRole('button',{name,exact:true});
+      await option.waitFor();
+      expect(await review.isDisabled()).toBe(true);
+      await option.click();
+    }
+    expect(await search.inputValue()).toBe(name);
+    await review.click();
+    await dialog.getByText(name,{exact:true}).waitFor();
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await shot('review');
+    const saved=page.waitForResponse(r=>r.url().endsWith('/amendments')&&r.request().method()==='POST');
+    await button(page,ar?'تأكيد التعديلات':'Confirm changes').click();
+    expect((await saved).status()).toBe(201);
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('dl dd').first().getByText(name,{exact:true}).waitFor();
+    await shot('saved');
+
+    await page.reload();
+    await openSection(page,ar?'الموردون':'Suppliers');
+    const row=page.getByRole('row').filter({hasText:name});
+    await row.getByRole('button',{name:ar?'سجل المشتريات':'Purchase history',exact:true}).click();
+    const invoice=page.getByRole('row').filter({hasText:name});
+    await invoice.getByText(/17\.50/).waitFor();
+    expect(await invoice.count()).toBe(1);
+    await shot('statement');
+    await invoice.getByRole('button',{name:ar?'فتح فاتورة':'Open invoice',exact:true}).click();
+    await button(page,ar?'سجل التعديلات':'Change history').click();
+    await dialog.getByText(name,{exact:true}).waitFor();
+    await dialog.getByText(reason,{exact:true}).waitFor();
+    expect(await dialog.locator('article').count()).toBe(1);
+    await page.goto(origin+'/business-v2?tab=reports');
+    await page.locator('#additional-reports').selectOption('balances');
+    const balanceRow = page.getByRole('row').filter({hasText:draft.reference}).filter({hasText:name});
+    await balanceRow.getByText(/12\.50/).waitFor();
+    await balanceRow.scrollIntoViewIfNeeded();
+    await shot('balance');
+    const download = page.waitForEvent('download');
+    await button(page,ar?'تصدير CSV':'Export CSV').click();
+    const csv = await readFile(await (await download).path(),'utf8');
+    const rows = csv.split(/\r?\n/).filter(line=>line.includes(draft.reference));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain(name);
+    expect(rows[0]).toContain('12.5000');
+    const vendor=await db.supplier.findFirstOrThrow({where:{businessId,name}});
+    expect(await ok(url)).toMatchObject({supplierId:vendor.id,supplierName:name,supplierReference:name,revision:2});
+    expect((await report('balances')).items).toMatchObject([{
+      supplier:name,total:'17.5000',paid:'5.0000',outstanding:'12.5000',
+    }]);
+    expect(await financialState()).toEqual(before);
+    await reconcile();
+    expect(errors).toEqual([]);
+  } catch(error) {
+    await shot('failure');
+    console.error((await page.locator('body').innerText()).slice(-700));
+    throw error;
+  } finally {
+    await browser.close();
+    server.close();
+  }
+},45000);

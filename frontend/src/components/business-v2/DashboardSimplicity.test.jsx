@@ -58,6 +58,16 @@ test.each([
   const margin=[...host.querySelectorAll('dt')].find(node=>node.textContent==='Profit margin');
   expect(margin.nextElementSibling.textContent).toBe(expected);
 });
+test('Today follows midnight in the business time zone while the dashboard stays open',async()=>{
+ jest.useFakeTimers();
+ try {
+  jest.setSystemTime(new Date('2026-12-21T19:59:59Z'));
+  await render('ar',false,{},'Asia/Dubai');
+  expect(api.mock.calls.at(-1)[0]).toContain('from=2026-12-21&to=2026-12-21');
+  await act(async()=>jest.advanceTimersByTime(1001));
+  expect(api.mock.calls.at(-1)[0]).toContain('from=2026-12-22&to=2026-12-22');
+ } finally {jest.useRealTimers();}
+});
 test('the margin is hidden when the summary omits profit',async()=>{
   api.mockResolvedValue({currency:'USD',sales:'100',netSales:'80'});
   await render('en',false,{'catalogue.cost':false});
@@ -66,7 +76,9 @@ test('the margin is hidden when the summary omits profit',async()=>{
 
 test.each([
   ['ar', '-1', 'خسارة'],
-  ['en', '-0.0001', 'Loss'],
+  ['en', '-0.0001', '$0.00'],
+  ['en','-0.005','Loss'],
+  ['en','0.0000','$0.00'],
   ['en', '-0.00', '$0.00'],
   ['en', '12.50', '$12.50'],
   ['en', null, 'profitUnavailable'],
@@ -101,4 +113,20 @@ test('charts load on first expansion and keep their state across toggles', async
     details.dispatchEvent(new Event('toggle'));
   });
   expect(chart()).toBe(loaded);
+});
+
+test('reconciles cost and signed stock changes in the visible summary and hides them when locked',async()=>{
+  api.mockResolvedValue({currency:'USD',netSalesExTax:'200',estimatedCost:'62.16',grossProfit:'137.84',
+    expenses:'6.47',stockProfitImpact:'-1.16',estimatedProfit:'130.21'});
+  await render();
+  const amounts=[...host.querySelectorAll('dl')[1].querySelectorAll('dd')].map(el=>el.textContent);
+  expect(amounts).toEqual(['$200.00','-$62.16','$137.84','-$6.47','-$1.16','$130.21']);
+  await render('en',true);
+  expect(host.textContent).not.toContain('62.16');
+  expect(host.textContent).not.toContain('1.16');
+});
+test('an empty day is neutral even in Arabic',async()=>{
+  api.mockResolvedValue({currency:'USD',netSales:'0',sales:'0',expenses:'0',estimatedProfit:'0.0000'});
+  await render('ar');
+  expect(host.textContent).not.toContain('خسارة');
 });

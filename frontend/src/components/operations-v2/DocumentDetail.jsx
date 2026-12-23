@@ -27,6 +27,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  const summary=context.permissions['catalogue.cost']?purchaseDiscountSummary(doc):null;
  const discounted=summary?.lineDiscounted;
  const cash=doc?.paymentTerms==='CASH';
+ const needsSupplier=doc?.kind==='RECEIPT'&&!cash&&!doc.supplierId&&['DRAFT','PENDING'].includes(doc.status);
  const terms=doc?.paymentTerms&&c(cash?'purchaseCash':'purchaseCredit');
  const fields = doc ? [
    ['selectedSupplier', doc.supplierName],
@@ -34,7 +35,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
    ...(planned ? [] : [['selectedLocation', doc.locationName], ['supplierReference', doc.supplierReference]]),
    [planned ? 'orderDate' : 'documentDate', doc.documentDate], ['createdBy', doc.actorName],
    ...(doc.completedAt ? [['completedBy', doc.completedName], ['completedAt',
-     displayTimestamp(doc.completedAt, lang === 'ar' ? 'ar-AE' : 'en-GB', {timeZone: context.business.timezone})]] : []),
+     displayTimestamp(doc.completedAt, lang === 'ar' ? 'ar-AE' : 'en-GB', {timeZone: context.business.reportingTimezone||context.business.timezone})]] : []),
  ] : [];
  const active=doc&&['DRAFT','PENDING','OPEN','PARTIAL'].includes(doc.status);
  return <section className="space-y-5"><button type="button" className={`${buttonClass} !bg-emerald-50 !text-emerald-700 !border-emerald-200 hover:!bg-emerald-100`} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button><Feedback {...{error,c}} notice={message} retry={reload}/>{!action&&failure&&<Feedback error={failure} c={c} retry={()=>{setFailure('');reload();}}/>}{!doc&&!error&&<LoadingState>{c('loading')}</LoadingState>}
@@ -45,7 +46,9 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  {context.role==='OWNER'&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED'&&
   <ReceiptAmendment {...{doc,context,api,path,c,lang,reload}} initial={initialMode}
     saved={()=>{setInitialMode('');setMessage('amendSaved');reload();}}/>}
- {manage&&doc.status==='DRAFT'&&<><button className={buttonClass} disabled={busy} onClick={()=>edit(doc)}>{c('editDocument')}</button><button className={primaryClass} disabled={busy} onClick={e=>doc.kind==='ORDER'?ask(e,'submit'):canConfirm?ask(e,'receive'):change('submit')}>{c(busy?'saving':doc.kind==='ORDER'?'releaseOrder':canConfirm?'receiveNow':'sendForApproval')}</button></>}{doc.kind==='RECEIPT'&&doc.status==='PENDING'&&<>{canConfirm&&<button className={primaryClass} disabled={busy} onClick={e=>ask(e,'confirm')}>{c('receiveNow')}</button>}{manage&&<button className={buttonClass} disabled={busy} onClick={e=>ask(e,'reopen')}>{c('reopenDraft')}</button>}</>}{doc.kind==='ORDER'&&['OPEN','PARTIAL'].includes(doc.status)&&context.permissions['receiving.create']&&<button className={primaryClass} onClick={()=>receive(doc)}>{c('receiveRemaining')}</button>}{manage&&active&&context.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete']&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>ask(e,'cancel')}>{c('cancelDocument')}</button>}</>}/>
+ {manage&&doc.status==='DRAFT'&&<><button className={buttonClass} disabled={busy} onClick={()=>edit(doc)}>{c('editDocument')}</button><button className={primaryClass} disabled={busy||needsSupplier} onClick={e=>doc.kind==='ORDER'?ask(e,'submit'):canConfirm?ask(e,'receive'):change('submit')}>{c(busy?'saving':doc.kind==='ORDER'?'releaseOrder':canConfirm?'receiveNow':'sendForApproval')}</button></>}{doc.kind==='RECEIPT'&&doc.status==='PENDING'&&<>{canConfirm&&<button className={primaryClass} disabled={busy||needsSupplier} onClick={e=>ask(e,'confirm')}>{c('receiveNow')}</button>}{manage&&<button className={buttonClass} disabled={busy} onClick={e=>ask(e,'reopen')}>{c('reopenDraft')}</button>}</>}{doc.kind==='ORDER'&&['OPEN','PARTIAL'].includes(doc.status)&&context.permissions['receiving.create']&&<button className={primaryClass} onClick={()=>receive(doc)}>{c('receiveRemaining')}</button>}{manage&&active&&context.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete']&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>ask(e,'cancel')}>{c('cancelDocument')}</button>}</>}/>
+ {doc.status==='COMPLETED'&&doc.paymentTerms==='CREDIT'&&!doc.supplierId&&<p role="note" className="text-sm text-amber-800">{c('missingCreditSupplier')}</p>}
+ {needsSupplier&&<p role="status" className="text-sm text-amber-800">{c('CREDIT_SUPPLIER_REQUIRED')}</p>}
  {doc.kind==='RECEIPT'&&doc.status!=='CANCELLED'&&<p role="status" className="text-sm text-slate-600">{c(doc.status==='DRAFT'?'receiptReviewHint':doc.status==='PENDING'?'receiptPendingHint':'receiptCompletedHint')}</p>}
  <dl className={`${panelClass} grid gap-4 sm:grid-cols-2`}>{fields.map(([key,value])=><div key={key} className="min-w-0">
    <dt className="text-xs text-slate-500">{c(key)}</dt>

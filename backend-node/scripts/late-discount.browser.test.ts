@@ -1,12 +1,8 @@
 // Build frontend with REACT_APP_AUTH_API_URL=http://localhost:3000 before running.
 import { it, expect } from 'vitest';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
-import { once } from 'node:events';
-import express from 'express';
-import { pino } from 'pino';
-import { createApp } from '../src/app.js';
+import { origin, startPurchaseBrowser } from './purchase-browser-fixture.js';
 import { openSection } from './workflow-browser-helpers.js';
 import {
   setupRetail,
@@ -24,7 +20,6 @@ import {
 } from '../tests/retail-fixture.js';
 
 setupRetail();
-const origin = 'http://localhost:3000';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 it.each([
   {
@@ -85,14 +80,8 @@ it.each([
       process.env.PURCHASE_SCREENSHOTS &&
       process.env.PURCHASE_SCREENSHOTS + (currency === 'SYP' ? '-syp' : '');
     const { session } = await staff('OPERATIONS_MANAGER', { 'locations.all': true, 'purchasing.view': true });
-    const web = express();
-    web.use(express.static(resolve('../frontend/build'), { index: false }));
-    web.get('/business-v2', (_, res) => res.sendFile(resolve('../frontend/build/app.html')));
-    web.use(createApp({ CORS_ORIGINS: [origin] }, pino({ level: 'silent' }), async () => {}, auth));
-    const server = web.listen(3000, '127.0.0.1');
-    await once(server, 'listening');
+    const { browser, server } = await startPurchaseBrowser(auth);
     const errors: string[] = [];
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
     let active: Page | undefined;
     try {
       for (const [lang, width, isOwner] of [
@@ -129,7 +118,7 @@ it.each([
             animations: 'disabled',
           });
         expect(await button(page, ar ? 'خصم بعد اعتماد الفاتورة' : 'Discount after receipt').count()).toBe(0);
-        const edit = button(page, ar ? 'تعديل الفاتورة' : 'Edit invoice');
+        const edit = button(page, ar ? 'تصحيح الفاتورة' : 'Correct invoice');
         if (!isOwner) expect(await edit.count()).toBe(0);
         else {
           await edit.click();

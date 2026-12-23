@@ -1,3 +1,4 @@
+import TimezoneField from './TimezoneField';
 import Program from '../loyalty/Program';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import Disclosure, {OptionalFields} from './Disclosure';
@@ -29,6 +30,11 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
     revision:revision === current.revision + 1 ? revision : current.revision,
   }));
   const editable = permissions['business.edit'];
+  const timezoneLocked=Boolean(business.timezoneLocked);
+  const zoneKey=timezoneLocked?'reportingTimezone':'timezone';
+  const suggestedZone=initialSetup && business.timezone==='UTC'
+    ? regionalTimezones[form.countryCode] || Intl.DateTimeFormat().resolvedOptions().timeZone : null;
+  const selectedZone=form.selectedZone || suggestedZone || form.reportingTimezone || form.timezone || 'UTC';
   const syria = form.countryCode === 'SY';
   const countryNames = new Intl.DisplayNames([lang === 'ar' ? 'ar' : 'en'], {type:'region'});
   const changeCountry = event => {
@@ -43,13 +49,14 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
     try {
       const { revision, name, baseCurrency, dateFormat, numberFormat, salesTaxRate, countryCode } = form;
       const body = { revision, name, baseCurrency, dateFormat, numberFormat, salesTaxRate: syria ? '0' : salesTaxRate, countryCode: countryCode ?? null, allowCashierPriceChanges: form.allowCashierPriceChanges, ...(form.actionLabels && {actionLabels:form.actionLabels}) };
-      if (initialSetup && business.timezone === 'UTC') {
-        body.timezone = regionalTimezones[countryCode] || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      if(selectedZone!==(business.reportingTimezone||business.timezone)){
+        body[zoneKey]=timezoneLocked && selectedZone===business.timezone ? null : selectedZone;
+        if(!timezoneLocked && business.reportingTimezone)body.reportingTimezone=null;
       }
       const updated = await api(`/businesses/${business.id}`, { method: 'PATCH', body });
       setForm(updated); onName(updated.name); draft.clear();setNotice('saved');
       if (initialSetup) onSetupComplete();
-      else if (form.actionLabels !== business.actionLabels || updated.allowCashierPriceChanges !== business.allowCashierPriceChanges) reload();
+      else if (zoneKey in body || form.actionLabels !== business.actionLabels || updated.allowCashierPriceChanges !== business.allowCashierPriceChanges) reload();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   return <PageLayout as="div"><form className={`${panelClass} space-y-5 max-w-3xl`} onSubmit={save}>
@@ -63,6 +70,15 @@ export default function Settings({ context, api, c, reload, onName, lang, initia
       <div className="sm:col-span-2"><Select id="business-country" label={c('country')} value={form.countryCode ?? ''} onChange={changeCountry}><option value="">{c('chooseCountry')}</option>{countries.filter(code=>!locked || business.baseCurrency==='USD' || countryCurrencies[code]===business.baseCurrency).map(code=><option key={code} value={code}>{countryNames.of(code)}</option>)}</Select></div>
       <div><Select id="business-currency" disabled={locked} label={c('currency')} value={form.baseCurrency} onChange={set('baseCurrency')}>{(form.countryCode ? [...new Set([countryCurrencies[form.countryCode],'USD'])] : currencies).map(v => <option key={v}>{v}</option>)}</Select><p className="text-xs text-slate-500 mt-1.5">{c(locked ? 'CURRENCY_LOCKED' : 'currencyHint')}</p></div>
       {syria ? <div className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800" role="status">{c('syriaTaxDisabled')}</div> : <div><Field id="business-tax" label={c('salesTaxRate')} type="number" dir="ltr" min="0" max="100" step="0.0001" value={form.salesTaxRate ?? '0'} onChange={set('salesTaxRate')} required aria-describedby="business-tax-hint" /><p id="business-tax-hint" className="text-xs text-slate-500 mt-1.5">{c('salesTaxHint')}</p></div>}
+      <div className="sm:col-span-2">
+        <TimezoneField value={selectedZone} {...{lang,c}} disabled={!editable||busy}
+          onChange={selectedZone=>{setForm(current=>({...current,selectedZone}));setNotice('');}}/>
+        <p className="mt-1.5 text-xs leading-5 text-slate-600">
+          {lang==='ar'?'تاريخ اليوم للمبيعات ولوحة المتابعة والتقارير':'Today for sales, dashboard and reports'}{' '}
+          <bdi dir="ltr">{new Intl.DateTimeFormat('en-GB',{timeZone:selectedZone}).format(new Date())}</bdi>
+          {timezoneLocked&&<> · {lang==='ar'?'يبقى توقيت دفتر الأستاذ وإقفال الصندوق ثابتًا لحماية السجلات السابقة':'Ledger and cash closing stay on the original clock to preserve past records'} <bdi>{business.timezone}</bdi></>}
+        </p>
+      </div>
       {initialSetup?<div className="sm:col-span-2"><OptionalFields>      <Select id="business-date" label={c('dateFormat')} disabled={lang==='ar'} value={lang==='ar'?'dmy':form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></OptionalFields></div>:<>      <Select id="business-date" label={c('dateFormat')} disabled={lang==='ar'} value={lang==='ar'?'dmy':form.dateFormat} onChange={set('dateFormat')}>{[['dmy','31/12/2026'],['mdy','12/31/2026'],['ymd','2026-12-31']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select>
       <Select id="business-number" label={c('numberFormat')} value={form.numberFormat} onChange={set('numberFormat')}>{[['western','1,234.56'],['european','1.234,56'],['arabic','١٬٢٣٤٫٥٦']].map(([v,text]) => <option key={v} value={v}>{text}</option>)}</Select></>}

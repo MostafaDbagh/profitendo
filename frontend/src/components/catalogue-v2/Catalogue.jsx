@@ -23,7 +23,7 @@ import ProductImport from './ProductImport';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 const priceFormat = new Intl.NumberFormat('en', {useGrouping:false, minimumFractionDigits:2, maximumFractionDigits:4});
 
-export default function Catalogue({context,api,c,lang,reload:refreshContext,initialAction}){
+export default function Catalogue({context,api,c,lang,pinLocked,reload:refreshContext,initialAction}){
   const path=`/businesses/${context.business.id}/products`,cost=context.permissions['catalogue.cost'],manage=context.permissions['catalogue.edit'],create=context.permissions['catalogue.create'];
   const [tab,setTab]=useState('current');
   const [deleting,setDeleting]=useState(null);
@@ -264,7 +264,7 @@ export default function Catalogue({context,api,c,lang,reload:refreshContext,init
     {references&&<References canDelete={context.permissions['catalogue.delete']} {...{path,api,c,lang}} returnFocus={trigger.current} close={()=>setReferences(false)}/>}
     {assets&&<ProductAssets title={displayLabel('assets')} product={assets} {...{path,api,c,lang}} returnFocus={trigger.current} close={()=>{setAssets(null);reload();}}/>}
     {importing&&<ProductImport businessId={context.business.id} {...{api,c,lang}} returnFocus={trigger.current} close={()=>{setImporting(false);reload();}} done={()=>{setImporting(false);refreshContext();}}/>}
-    {edit&&<ProductForm canEditCost={!edit.product||Boolean(context.permissions['locations.all'])} canDelete={context.permissions['catalogue.delete']} product={edit.product} initialName={edit.name} {...{cost,path,api,c,lang}} returnFocus={trigger.current} close={()=>setEdit(null)} done={finishProduct}/>}
+    {edit&&<ProductForm canEditCost={!edit.product||Boolean(!pinLocked&&context.permissions['locations.all']&&context.permissions['inventory.revalue'])} canDelete={context.permissions['catalogue.delete']} product={edit.product} initialName={edit.name} {...{cost,path,api,c,lang}} returnFocus={trigger.current} close={()=>setEdit(null)} done={finishProduct}/>}
     </TabsContent>
   </PageLayout></Tabs>;
 }

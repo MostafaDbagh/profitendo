@@ -1,3 +1,4 @@
+import {reportTimezone} from '../businesses/date-range.js';
 import {effectivePermissions} from '../businesses/permissions.js';
 import {randomUUID} from 'node:crypto';
 import type {PrismaClient} from '../generated/prisma/client.js';
@@ -25,10 +26,11 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
    const subscription=await billingState(tx,row.businessId);
    if(!recipient||row.automatic&&!pref?.enabled||!planFeatures(subscription.subscription?.plan.tier,subscription.active).pro){await tx.reportDelivery.update({where:{id:row.id},data:{cancelledAt:new Date()}});cancelled++;return false;}
    const b=recipient.business,lang=row.language==='ar'?'ar':'en',c=copy[lang];
-   const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${row.fromDay}::date)::timestamp AT TIME ZONE ${b.timezone} AS start,(${row.toDay}::date+1)::timestamp AT TIME ZONE ${b.timezone} AS end`;
+   const timezone=row.closeId?b.timezone:reportTimezone(b);
+   const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${row.fromDay}::date)::timestamp AT TIME ZONE ${timezone} AS start,(${row.toDay}::date+1)::timestamp AT TIME ZONE ${timezone} AS end`;
    // Inclusive cutoff to include the immutable close itself; no later activity.
    const cutoff=new Date(row.createdAt.getTime()+1),range={gte:bounds[0]!.start,lt:new Date(Math.min(bounds[0]!.end.getTime(),cutoff.getTime()))};
-   const totals=await summaryTotals(tx,row.businessId,range,row.locationId?{locationId:row.locationId}:{},currencyDigits(b.baseCurrency));
+   const totals=await summaryTotals(tx,row.businessId,range,row.locationId?{locationId:row.locationId}:{},currencyDigits(b.baseCurrency),undefined,cutoff);
    const metrics:Record<string,unknown>={...totals};
    const reportCurrencies=new Set<string>();
    if(row.reportTypes.some(type=>['SALES','RETURNS','GROSS_PROFIT','NET_PROFIT'].includes(type)))
@@ -54,13 +56,13 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
    const location=row.locationId?await tx.location.findFirstOrThrow({where:{id:row.locationId,businessId:row.businessId}}):null;
    const sections=row.reportTypes.map(type=>({type,title:labels[type],metrics:groups[type]!.map(key=>({key,label:labels[key],value:['saleCount','closeCount'].includes(key)?String(metrics[key]):mixed||metrics[key]===null?c.unavailable:money.format(Number(metrics[key]))}))}));
    const profit=row.reportTypes.some(t=>['GROSS_PROFIT','NET_PROFIT'].includes(t));
-   const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone:b.timezone,asOf:row.createdAt.toISOString(),language:lang,currency,sections,note:mixed?(lang==='ar'?'تتضمن الفترة أكثر من عملة، لذلك لم تُجمع المبالغ.':'The period contains multiple currencies, so amounts are unavailable.'):profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
+   const snapshot={title:c.title,business:b.name,location:location?.name??c.all,from:row.fromDay,to:row.toDay,timezone,asOf:row.createdAt.toISOString(),language:lang,currency,sections,note:mixed?(lang==='ar'?'تتضمن الفترة أكثر من عملة، لذلك لم تُجمع المبالغ.':'The period contains multiple currencies, so amounts are unavailable.'):profit?(totals.unvaluedTransferLosses&&row.reportTypes.includes('NET_PROFIT')?`${c.note} ${c.missing}`:c.note):''};
    const showDay=(day:string)=>lang==='ar'?day.split('-').reverse().join('/'):day;
    const asOf=lang==='ar'
-    ?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:b.timezone}).format(row.createdAt)
-      +'، '+new Intl.DateTimeFormat('ar',{timeStyle:'short',numberingSystem:'latn',timeZone:b.timezone}).format(row.createdAt)
-    :new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:b.timezone}).format(row.createdAt);
-   const text=[`${c.title} — ${b.name}`,snapshot.location,`${c.range}: ${showDay(row.fromDay)} → ${showDay(row.toDay)}`,`${c.timezone}: ${b.timezone}`,`${c.asOf}: ${asOf}`,...sections.flatMap(s=>['',s.title,...s.metrics.map(m=>`${m.label}: ${m.value}`)]),'',snapshot.note,'',c.app,`${settings.appOrigin}/business-v2?tab=reports`].join('\n');
+    ?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:timezone}).format(row.createdAt)
+      +'، '+new Intl.DateTimeFormat('ar',{timeStyle:'short',numberingSystem:'latn',timeZone:timezone}).format(row.createdAt)
+    :new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:timezone}).format(row.createdAt);
+   const text=[`${c.title} — ${b.name}`,snapshot.location,`${c.range}: ${showDay(row.fromDay)} → ${showDay(row.toDay)}`,`${c.timezone}: ${timezone}`,`${c.asOf}: ${asOf}`,...sections.flatMap(s=>['',s.title,...s.metrics.map(m=>`${m.label}: ${m.value}`)]),'',snapshot.note,'',c.app,`${settings.appOrigin}/business-v2?tab=reports`].join('\n');
    const addresses=new Map<string,string|true|null>([[recipient.user.email.toLowerCase(),null]]);
    if(recipient.role==='OWNER'){
     for(const email of row.extraEmails){

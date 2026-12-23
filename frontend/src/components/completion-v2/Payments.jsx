@@ -229,7 +229,7 @@ export default function Payments({context,api,c,lang,mode,initialAction}){const 
   setDates(current=>({...current,[field]:value}));
   setPage(1);
  }
- const entryDate = dateFormatter(lang, {timeZone:context.business.timezone,year:'numeric',month:'2-digit',day:'2-digit'});
+ const entryDate = dateFormatter(lang, {timeZone:context.business.reportingTimezone||context.business.timezone,year:'numeric',month:'2-digit',day:'2-digit'});
  const locations=useResource(api,view==='cash'?`/businesses/${context.business.id}/locations?state=active`:null);
  const selectedLocation=location??(locations.data?.total===1?locations.data.items[0]:null);
  if(editing)return <PaymentForm {...shared} initialKind={editing==='refund'?'CUSTOMER_REFUND':undefined} withdrawalLocation={editing==='withdrawal'?selectedLocation:undefined} close={()=>setEditing(false)} done={()=>{setEditing(false);setCashVersion(version=>version+1);reload();}}/>;

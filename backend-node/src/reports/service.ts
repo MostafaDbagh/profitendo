@@ -1,5 +1,7 @@
+import {invoicePeriod} from '../sales/invoice-time.js';
+import {reportTimezone} from '../businesses/date-range.js';
 import { invoiceDiscounts } from '../operations/invoice-discount.js';
-import { saleTotals, receiptTotals, reportLocations, lowStockPage, layerTotals, type Margin } from './aggregates.js';
+import { salesPage, saleTotals, receiptTotals, reportLocations, lowStockPage, layerTotals, type Margin } from './aggregates.js';
 import { purchaseReference, receiptAliases } from '../operations/purchase-reference.js';
 import { ownerPinStatus, requireOwnerPin } from '../businesses/access.js';
 import {catalogueValue} from '../operations/valuation.js';
@@ -37,9 +39,10 @@ export class ReportService{
   const {growth:profitAllowed,pro:costAnalysis}=planFeatures(state?.subscription?.plan.tier,state?.active??false);
   const calendarDays=(new Date(q.to).getTime()-new Date(q.from).getTime())/86400000+1;
   if(calendarDays<1||calendarDays>366)fail('REPORT_RANGE',422);
-  const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${q.from}::date)::timestamp AT TIME ZONE ${access.business.timezone} AS start,(${q.to}::date+1)::timestamp AT TIME ZONE ${access.business.timezone} AS end`;
+  const timezone=q.view==='cash'?access.business.timezone:reportTimezone(access.business);
+  const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${q.from}::date)::timestamp AT TIME ZONE ${timezone} AS start,(${q.to}::date+1)::timestamp AT TIME ZONE ${timezone} AS end`;
   const range={gte:bounds[0]!.start,lt:bounds[0]!.end};
-  const base={currency,currencyDigits:digits,from:q.from,to:q.to,timeBasis:access.business.timezone};
+  const base={currency,currencyDigits:digits,from:q.from,to:q.to,timeBasis:timezone};
   const limit=10000;
   if (q.view === 'profit') {
    if (!cost || !access.permissions['payments.view']) fail('FORBIDDEN',403);
@@ -47,8 +50,9 @@ export class ReportService{
    const totals = await summaryTotals(tx,bid,range,scoped,digits);
    const { saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
      damageCost, transferLossCost, supplierReturnAdjustment, inventoryAdjustment, purchaseDiscounts, countAdjustmentValue, unvaluedTransferLosses } = totals;
-   const metrics = {saleSubtotal, salesDiscounts, negotiatedDiscounts:totals.negotiatedDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, grossProfit, estimatedProfit,
-     ...(costAnalysis && {expenses, cashVarianceExpense:totals.cashVarianceExpense, estimatedCost, damageCost, transferLossCost, supplierReturnAdjustment, inventoryAdjustment, ...(purchase && purchaseDiscounts!=='0.0000' && {purchaseDiscounts}), countAdjustmentValue})};
+   const metrics = {saleSubtotal, salesDiscounts, negotiatedDiscounts:totals.negotiatedDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax,
+     grossProfit, estimatedProfit,
+     ...(costAnalysis && {estimatedCost, expenses, stockProfitImpact:totals.stockProfitImpact, cashVarianceExpense:totals.cashVarianceExpense, damageCost, transferLossCost, supplierReturnAdjustment, inventoryAdjustment, ...(purchase && purchaseDiscounts!=='0.0000' && {purchaseDiscounts}), countAdjustmentValue})};
    const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
     ...(totals.hasTransferLosses?[currency]:[])]);
    if(currencies.size>1)fail('REPORT_MIXED_CURRENCY',422);
@@ -62,7 +66,7 @@ export class ReportService{
   }
   if(q.view==='summary'){
    const totals=await summaryTotals(tx,bid,range,{...(q.locationId?{locationId:q.locationId}:{}),...(where.location?{location:where.location}:{})},digits);
-   const {expenses,cashVarianceExpense,estimatedProfit,grossProfit,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,purchaseDiscounts,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
+   const {expenses,cashVarianceExpense,estimatedProfit,grossProfit,stockProfitImpact,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,purchaseDiscounts,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
    const received=purchase?await receiptTotals(tx,bid,range,scoped):null;
    const canSeeExpenses=financeVisible&&access.permissions['payments.view'];
    const canSeeProfit=canSeeExpenses&&cost&&profitAllowed;
@@ -75,7 +79,7 @@ export class ReportService{
    const reportCurrency=[...currencies][0]??currency;
    const metadata={...base,currency:reportCurrency,currencyDigits:currencyDigits(reportCurrency)};
    const metrics={...publicTotals,...(received?{purchases:fixed(received.amount)}:{}),
-    ...(canSeeExpenses?{expenses,cashVarianceExpense}:{}),...(canSeeProfit?{estimatedProfit,grossProfit}:{}),...(canSeeProfit&&costAnalysis?{transferLossCost,estimatedCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,...(purchase && purchaseDiscounts!=='0.0000' && {purchaseDiscounts}),countAdjustmentValue}:{})};
+    ...(canSeeExpenses?{expenses,cashVarianceExpense}:{}),...(canSeeProfit?{grossProfit,estimatedProfit}:{}),...(canSeeProfit&&costAnalysis?{estimatedCost,stockProfitImpact,transferLossCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,...(purchase && purchaseDiscounts!=='0.0000' && {purchaseDiscounts}),countAdjustmentValue}:{})};
    if(q.export){
     const result=await exportReport(tx,bid,ctx.user.id,q,metadata,['metric','amount','currency'],metricRows(metrics,reportCurrency));
     return {...result,...(canSeeProfit?{unvaluedTransferLosses}:{})};
@@ -113,17 +117,15 @@ export class ReportService{
      : r.carryingValue!==null?scaled(r.carryingValue.toFixed(4)):catalogueValue(scaled(r.onHand.toFixed(4)),scaled(r.product.purchasePrice.toFixed(4)),digits))}:{}),
    }));
   }else if(q.view==='sales'){
-   const where={...scoped,status:'COMPLETED' as const,completedAt:range};
+   const where={...scoped,status:'COMPLETED' as const,...invoicePeriod(range)};
    if(!q.export)pagedTotal=await tx.sale.count({where});
    else if(await tx.sale.count({where,take:limit+1})>limit)fail('REPORT_TOO_LARGE',422);
-   rows=(await tx.sale.findMany({where,orderBy:[{completedAt:'desc'},{id:'asc'}],...paging,
-     select:{reference:true,locationName:true,completedAt:true,customerName:true,subtotal:true,
-      discount:true,tax:true,total:true,currency:true,currencyDigits:true},
-   })).map(r=>({
-    reference:r.reference,location:r.locationName,date:r.completedAt?.toISOString(),customer:r.customerName,
-    subtotal:r.subtotal.toFixed(r.currencyDigits),discount:r.discount.toFixed(r.currencyDigits),
-    tax:r.tax.toFixed(r.currencyDigits),total:r.total.toFixed(r.currencyDigits),currency:r.currency
-   }));
+   const invoices=await salesPage(tx,bid,range,scoped,paging);
+   // Spreadsheets otherwise see the UTC day when local midnight falls on the preceding UTC date.
+   if(q.export&&q.format!=='rows'){
+    const day=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'});
+    rows=invoices.map(row=>({...row,date:day.format(new Date(row.date))}));
+   }else rows=invoices;
   }else if(q.view==='returns'){
    const where={...scoped,status:'COMPLETED',completedAt:range,kind:{in:purchase?['CUSTOMER_RETURN','SUPPLIER_RETURN']:['CUSTOMER_RETURN']}};
    if(!q.export)pagedTotal=await tx.adjustment.count({where});
@@ -228,10 +230,10 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
 }
 
 // Product rankings consume exactly the same scoped sale and return lines as the statement.
-export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number,recordMargin?:Margin){
+export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number,recordMargin?:Margin,asOf?:Date){
    const scoped={...scope,businessId:bid},limit=10000;
    const locations=await reportLocations(tx,bid,scope);
-   const sales=await saleTotals(tx,bid,range,locations,recordMargin);
+   const sales=await saleTotals(tx,bid,{...range,asOf},locations,recordMargin);
    const {sold,collectedTax,saleCost,saleSubtotal,salesDiscounts,negotiated}=sales;
    const returns=await tx.adjustment.findMany({
      where:{...scoped,status:'COMPLETED',completedAt:range,kind:{in:['CUSTOMER_RETURN','SUPPLIER_RETURN','DAMAGE','COUNT']}},
@@ -297,10 +299,14 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
  const netSalesExTax=sold-customerReturns-collectedTax+returnedTax;
  const adjustedCost=saleCost-recoveredCost+adjustments.discountCost;
  const grossProfit=netSalesExTax-adjustedCost;
+ // Include each change once. Discounts allocated to COGS are already in adjustedCost.
+ const stockProfitImpact=countAdjustmentValue+supplierReturnAdjustment+adjustments.inventoryAdjustment
+   +adjustments.purchaseDiscounts-damageCost-transferLossCost;
  return {saleCount:sales.count,saleSubtotal:fixed(saleSubtotal),salesDiscounts:fixed(salesDiscounts),negotiatedDiscounts:fixed(negotiated),salesTax:fixed(collectedTax),
   sales:fixed(sold),customerReturns:fixed(customerReturns),netSales:fixed(sold-customerReturns),netTax:fixed(collectedTax-returnedTax),netSalesExTax:fixed(netSalesExTax),
   expenses:fixed(expenses),cashVarianceExpense:fixed(adjustments.cashVarianceExpense),zeroStockProducts:low,grossProfit:fixed(grossProfit),
-  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-damageCost-transferLossCost-expenses+countAdjustmentValue+supplierReturnAdjustment+adjustments.inventoryAdjustment+adjustments.purchaseDiscounts),
+  stockProfitImpact:unvaluedTransferLosses?null:fixed(stockProfitImpact),
+  estimatedProfit:unvaluedTransferLosses?null:fixed(grossProfit-expenses+stockProfitImpact),
   transferLossCost:fixed(transferLossCost),unvaluedTransferLosses,estimatedCost:fixed(adjustedCost),damageCost:fixed(damageCost),
   supplierReturnAdjustment:fixed(supplierReturnAdjustment),inventoryAdjustment:fixed(adjustments.inventoryAdjustment),purchaseDiscounts:fixed(adjustments.purchaseDiscounts),countAdjustmentValue:fixed(countAdjustmentValue),
   salesCurrencies:new Set([...sales.currencies,...returns.filter(row=>row.kind==='CUSTOMER_RETURN').map(row=>row.currency)]),

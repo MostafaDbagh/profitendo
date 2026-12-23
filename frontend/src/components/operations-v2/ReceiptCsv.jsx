@@ -56,7 +56,7 @@ const groupTones={
  duplicates:'bg-amber-50 text-amber-800',
  issues:'bg-red-50 text-red-800'
 };
-export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c,paymentField,renderToolbar}){
+export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,disabled,onBusy,context,c,paymentField,missingSupplier,renderToolbar}){
  const ar=lang==='ar',file=useRef(null),trigger=useRef(null),lock=useRef(false);
  const pendingAdds=useRef(new Set()),addQueue=useRef(Promise.resolve());
  const [adding,setAdding]=useState(new Set());
@@ -425,7 +425,7 @@ export default function ReceiptCsv({api,root,lang,cost,lines,onImport,postStock,
    {postStock&&!busy&&canConfirm(rows)&&paymentField}
    <div className="flex items-center gap-2">
     {!rows.length&&<button type="button" className={primaryClass} disabled={busy||disabled} onClick={review} aria-busy={Boolean(preview)}>{preview && <Loader2 aria-hidden="true" className="motion-safe:animate-spin" />}{preview ? (ar?'جارٍ مطابقة الأصناف…':'Matching items…') : (ar?'معاينة الأصناف':'Preview items')}</button>}
-    {!preview&&canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0} onClick={confirmImport}>{postStock?(ar?'تأكيد الاستيراد وإضافة المخزون':'Confirm import and receive stock'):(ar?'تأكيد الاستيراد':'Confirm import')}</button>}
+    {!preview&&canConfirm(rows)&&<button type="button" className={primaryClass} disabled={busy||disabled||adding.size>0||(postStock&&missingSupplier)} onClick={confirmImport}>{postStock?(ar?'تأكيد الاستيراد وإضافة المخزون':'Confirm import and receive stock'):(ar?'تأكيد الاستيراد':'Confirm import')}</button>}
     {!preview&&(groups.issues.length>0||groups.duplicates.length>0)&&<button type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={check}>{ar?'إعادة التحقق':'Recheck rows'}</button>}
     <button data-action="cancel" type="button" className={buttonClass} disabled={busy||disabled||adding.size>0} onClick={reset}>{ar?'إلغاء الاستيراد':'Cancel import'}</button>
    </div>

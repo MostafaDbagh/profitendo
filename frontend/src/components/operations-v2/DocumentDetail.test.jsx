@@ -17,7 +17,7 @@ const permissions={'receiving.create':true,'receiving.confirm':true,'catalogue.c
 beforeEach(()=>{
  downloadCsv.mockClear();
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
- doc={id:'receipt',kind:'RECEIPT',status:'DRAFT',revision:0,reference:'REC-1',supplierName:'Supplier',locationName:'Shop',documentDate:'2026-11-23',actorName:'Mostafa',currency:'USD',totalValue:'6',lines:[{id:'line',name:'Milk',sku:'MILK',unit:'PIECE',quantity:'2',baseQuantity:'2',unitCost:'3',lineTotal:'6',barcodes:[]}]};
+ doc={id:'receipt',kind:'RECEIPT',status:'DRAFT',revision:0,reference:'REC-1',supplierId:'s',supplierName:'Supplier',locationName:'Shop',documentDate:'2026-11-23',actorName:'Mostafa',currency:'USD',totalValue:'6',lines:[{id:'line',name:'Milk',sku:'MILK',unit:'PIECE',quantity:'2',baseQuantity:'2',unitCost:'3',lineTotal:'6',barcodes:[]}]};
  api=jest.fn(async(path,options={})=>{if(options.method){doc={...doc,revision:1,status:options.body.action==='submit'?'PENDING':'COMPLETED'};}return doc;});
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();});
@@ -328,4 +328,59 @@ test('combined amendment history includes both the reference and the supplier cr
  await act(async()=>button(operationsCopy.en.amendHistory).click());
  for(const part of ['OLD','NEW','900 SYP','100 SYP','Due from supplier'])expect(host.querySelector('article').textContent).toContain(part);
  expect(writes()).toHaveLength(0);
+});
+
+test.each(['DRAFT','PENDING'])('blocks an old credit receipt without a supplier before posting %s',async status=>{
+ Object.assign(doc,{status,paymentTerms:'CREDIT',supplierId:null,supplierName:''});
+ await render();
+ expect(button(operationsCopy.en.receiveNow).disabled).toBe(true);
+ expect(host.textContent).toContain(operationsCopy.en.CREDIT_SUPPLIER_REQUIRED);
+ expect(writes()).toEqual([]);
+});
+
+test.each(['ar','en'])('selects the actual supplier on a completed credit invoice before saving (%s)',async lang=>{
+ const c=operationsCopy[lang];
+ const supplier={id:'vendor-1',name:lang==='ar'?'شركة الورد':'Rose Company'};
+ doc={...doc,status:'COMPLETED',revision:2,paymentTerms:'CREDIT',supplierId:null,supplierName:'',
+   supplierReference:supplier.name,invoiceTotal:'17.5000'};
+ api.mockImplementation(async(path,options={})=>{
+   if(path.includes('/operations/suppliers?'))return {items:[supplier],total:1,pageSize:25};
+   if(options.method){
+     doc={...doc,revision:3,supplierId:supplier.id,supplierName:supplier.name};
+     return {revision:3};
+   }
+   return doc;
+ });
+ await render({'suppliers.view':true,'suppliers.create':true},lang,'dmy','OWNER');
+ expect(host.textContent).toContain(c.missingCreditSupplier);
+ act(()=>button(c.amendInvoice).click());
+ const dialog=()=>host.querySelector('[role=dialog]');
+ const fill=(selector,value)=>act(()=>{
+   const el=dialog().querySelector(selector);
+   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ expect(dialog().textContent).toContain(c.amendSupplierHint);
+ expect(button(c.addSupplier)).toBeDefined();
+ fill('textarea:not(#amend-notes)','Missed supplier');
+ expect(button(c.reviewAmendment).disabled).toBe(true);
+ const search='input[placeholder="'+c.supplierSearchPlaceholder+'"]';
+ expect(dialog().querySelector(search).required).toBe(true);
+ expect(dialog().querySelector(search).value).toBe('');
+ fill(search,supplier.name);
+ await act(async()=>new Promise(resolve=>setTimeout(resolve,280)));
+ expect(button(c.reviewAmendment).disabled).toBe(true);
+ act(()=>button(supplier.name).click());
+ act(()=>button(c.reviewAmendment).click());
+ expect(dialog().textContent).toContain(c.supplierName);
+ expect(dialog().textContent).toContain(supplier.name);
+ expect(writes()).toEqual([]);
+ await act(async()=>button(c.saveAmendment).click());
+ expect(writes()).toEqual([['/businesses/business/operations/purchases/receipt/amendments',
+   {method:'POST',body:{revision:2,supplierId:supplier.id,documentDate:doc.documentDate,
+     supplierReference:supplier.name,notes:'',reason:'Missed supplier',confirm:true}}]]);
+ expect(host.textContent).not.toContain(c.missingCreditSupplier);
+ expect(host.querySelector('dl dd').textContent).toBe(supplier.name);
+ act(()=>button(c.amendInvoice).click());
+ expect(dialog().querySelector(search)).toBeNull();
 });

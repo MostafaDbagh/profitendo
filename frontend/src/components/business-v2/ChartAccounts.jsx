@@ -1,3 +1,4 @@
+import {displayDate} from '../../lib/displayDate';
 import {mutedButtonClass} from '../page-layout/tokens';
 import Books from './Books';
 import AccountActivity, {emptyActivityLabel} from './AccountActivity';
@@ -185,6 +186,12 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
     {!dialog && <Feedback error={error||loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
     {data && !sections.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
+    {activity?.ledger && context.business.booksStartedAt && <div role="note" className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950">
+      <p className="font-semibold">{lang==='ar'?'يبدأ دفتر الأستاذ في':'The general ledger starts on'}{' '}
+        <bdi dir="ltr">{displayDate(context.business.booksStartedAt,lang==='ar'?'ar':'en-GB',{timeZone:context.business.timezone})}</bdi>
+      </p>
+      <p>{lang==='ar'?'تعرض الدفاتر المساعدة جميع الحركات، بما فيها ما سبق هذا التاريخ. يعرض دفتر الأستاذ القيود منذ تاريخ البدء وأي أرصدة افتتاحية مُرحّلة. قد تختلف الأرقام بينهما.':'Subledgers include activity before this date. Ledger balances include entries from this date and any posted opening balances. The two figures can differ.'}</p>
+    </div>}
     {data&&<div className="flex flex-wrap items-center justify-between gap-2">
     {!activity&&<p role="status" className="text-sm text-amber-800">{lang==='ar'?'بيانات الحركات غير متاحة حالياً.':'Activity is unavailable.'}</p>}
     {activity&&<p className="text-sm text-slate-600">

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import {saleTotals} from '../src/reports/aggregates.js';
 import { passwordHash } from '../src/auth/crypto.js';
 import { catalogueValue, catalogueChange } from '../src/operations/valuation.js';
 import {
@@ -678,6 +679,22 @@ describe('retail audit', () => {
     const on = (date: string) => ok('/sales?from=' + date + '&to=' + date + '&status=COMPLETED');
     expect.soft(await on(day(-1))).toMatchObject({ items: [{ id: sale.id }], salesTotals: [{ value: '10' }] });
     expect.soft(await on(day())).toMatchObject({ items: [], salesTotals: [{ value: '0' }] });
+    const period = (date:string, view:string) => ok('/workflows/reports?from='+date+'&to='+date+'&view='+view);
+    // An earlier queued report must not pick up a sale completed after its cutoff.
+    const asOf=new Date(sale.completedAt);
+    const snapshot=await db.$transaction(tx=>saleTotals(tx,businessId,{
+      gte:new Date(day(-1)),lt:new Date(day()),asOf,
+    },[shop]));
+    expect(snapshot).toMatchObject({count:0,saleCost:0n,sold:0n});
+    const item = {reference:sale.reference,date:invoiceDate};
+    expect(await period(day(-1),'sales')).toMatchObject({total:1,items:[item]});
+    expect(await period(day(-1),'sales&export=true&format=rows')).toMatchObject({items:[item]});
+    expect((await period(day(-1),'sales&export=true')).csv).toContain(day(-1));
+    expect(await period(day(),'sales')).toMatchObject({total:0,items:[]});
+    for(const view of ['profit','summary']){
+      expect(await period(day(-1),view)).toMatchObject({sales:'10.0000',estimatedCost:'2.0000',grossProfit:'8.0000'});
+      expect(await period(day(),view)).toMatchObject({sales:'0.0000',estimatedCost:'0.0000',grossProfit:'0.0000'});
+    }
   });
 
   it('rejects an oversized sum of valid lines before posting stock or supplier debt', async () => {
@@ -748,4 +765,66 @@ describe('retail audit', () => {
     expect.soft(drawer.status, drawer.body.error?.code).toBe(200);
     expect.soft(close.status, close.body.error?.code).toBeLessThan(300);
   });
+});
+
+it('keeps closed cash days on their original clock while sales and reports share the selected day', async () => {
+  const productId=await product('2');
+  await receive(productId,'2','2');
+  const {business}=await ok('');
+  expect(business.timezoneLocked).toBe(true);
+  const zone='Asia/Dubai';
+  const saved=await ok('',{revision:business.revision,reportingTimezone:zone},'patch');
+  expect(saved).toMatchObject({timezone:'UTC',reportingTimezone:zone,timezoneLocked:true});
+  const draft=await ok('/sales',{locationId:shop,clientKey:randomUUID(),lines:[{productId,quantity:'1'}]});
+  const path='/sales/'+draft.id;
+  const edit=await ok(path+'/invoice-date',{revision:draft.revision,invoiceDate:day(-1)+'T00:10'},'patch');
+  expect(edit.invoiceDate).toBe(day(-2)+'T20:10:00.000Z');
+  await ok(path+'/checkout',{revision:edit.revision,confirm:true,clientKey:randomUUID(),expectedTotal:'10',payment:{method:'CASH',received:'10'}});
+  const range='from='+day(-1)+'&to='+day(-1);
+  expect(await ok('/sales?'+range)).toMatchObject({total:1});
+  expect(await ok('/workflows/reports?view=sales&'+range)).toMatchObject({timeBasis:zone,items:[{date:edit.invoiceDate}]});
+  const csv=await ok('/workflows/reports?view=sales&export=true&'+range);
+  expect(csv.csv).toContain(day(-1));
+  expect(csv.csv).not.toContain(day(-2));
+  expect(await ok('/workflows/reports?view=summary&'+range)).toMatchObject({timeBasis:zone,saleCount:1,grossProfit:'8.0000'});
+  expect(await ok('/workflows/reports?view=cash&'+range)).toMatchObject({timeBasis:'UTC'});
+});
+
+it('requires an explicit all-location revaluation grant and posts the signed adjustment', async () => {
+  const productId=await product('2');
+  await receive(productId,'2','2');
+  const manager=await staff('OPERATIONS_MANAGER');
+  const patch=()=>api('/products/'+productId,{revision:0,purchasePrice:'1.42'},'patch',manager.session);
+  expect((await patch()).status).toBe(403);
+  await manager.restrict({'inventory.revalue':true,'locations.all':false});
+  expect((await patch()).status).toBe(403);
+  const where={businessId,source:'CATALOGUE_COST'};
+  expect(await db.journalEntry.count({where})).toBe(0);
+  await manager.restrict({'inventory.revalue':true});
+  const response=await patch();
+  expect(response.status,response.text).toBe(200);
+  const entry=await db.journalEntry.findFirstOrThrow({where,include:{lines:true}});
+  expect(Object.fromEntries(entry.lines.map(l=>[l.purpose,l.amount.toFixed(2)]))).toEqual({inventory:'-1.16',variance:'1.16'});
+  for(const view of ['summary','profit']){
+    expect(await report(view)).toMatchObject({stockProfitImpact:'-1.1600',estimatedProfit:'-1.1600',estimatedCost:'0.0000'});
+  }
+  const restricted=await staff('CASHIER',{'reports.view':true});
+  const publicSummary=await ok('/workflows/reports?view=summary&from='+day()+'&to='+day(),undefined,'get',restricted.session);
+  for(const key of ['stockProfitImpact','estimatedProfit','estimatedCost'])expect(publicSummary).not.toHaveProperty(key);
+});
+
+it('rejects a date inside a closed period even if the day closes after the draft was dated',async()=>{
+  const productId=await product('2');
+  await receive(productId,'1','2');
+  const sale=await ok('/sales',{locationId:shop,clientKey:randomUUID(),lines:[{productId,quantity:'1'}]});
+  const path='/sales/'+sale.id;
+  const invoiceDate=day(-1)+'T12:00';
+  const edited=await ok(path+'/invoice-date',{revision:0,invoiceDate},'patch');
+  await db.business.update({where:{id:businessId},data:{booksClosedThrough:day(-1)}});
+  const revision=edited.revision;
+  const patch=await api(path+'/invoice-date',{revision,invoiceDate},'patch');
+  expect(patch.body.error.code).toBe('PERIOD_CLOSED');
+  const checkout=await api(path+'/checkout',{revision,confirm:true,clientKey:randomUUID(),expectedTotal:'10',payment:{method:'CASH',received:'10'}});
+  expect(checkout.body.error.code).toBe('PERIOD_CLOSED');
+  expect(await db.salePayment.count({where:{businessId}})).toBe(0);
 });

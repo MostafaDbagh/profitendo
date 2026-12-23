@@ -15,6 +15,7 @@ const doc={id:'receipt',revision:0,locationId:'shop',locationName:'Shop',supplie
 beforeEach(()=>{Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 'test-uuid'}});host=document.createElement('div');document.body.append(host);root=createRoot(host);api=jest.fn(async()=>doc);done=jest.fn();});
 afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function render(lang='en',permissions={},editorProps={}){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><DocumentEditor context={{business:{id:'business',baseCurrency:'USD'},permissions:{'catalogue.cost':true,'receiving.confirm':true,...permissions}}} api={api} c={key=>operationsCopy[lang][key]||key} lang={lang} kind="RECEIPT" document={doc} close={()=>{}} done={done} {...editorProps}/></LanguageProvider>));}
+jest.mock('./SupplierSearch',()=>({onSelect})=><button type="button" onClick={()=>onSelect({id:'supplier'})}>Supplier</button>);
 let mockPostStock;
 jest.mock('./ReceiptCsv',()=>props=>{mockPostStock=props.postStock;return null;});
 jest.mock('../business-v2/LocationChips',()=>function Location({onChange}){
@@ -23,6 +24,9 @@ jest.mock('../business-v2/LocationChips',()=>function Location({onChange}){
 beforeEach(async()=>{
  await render('ar',{}, {document:null});
  await act(async()=>[...host.querySelectorAll('button')].find(el=>el.textContent==='Shop').click());
+ await expect(mockPostStock([product],'same-key')).rejects.toThrow('CREDIT_SUPPLIER_REQUIRED');
+ expect(api).not.toHaveBeenCalled();
+ await act(async()=>[...host.querySelectorAll('button')].find(el=>el.textContent==='Supplier').click());
 });
 
 test.each([['CASH',1],['CREDIT',1],['CASH',0]])('blocks credit import replay with terms %s and revision %i',async(paymentTerms,revision)=>{

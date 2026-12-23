@@ -1,3 +1,4 @@
+import {reportTimezone} from '../businesses/date-range.js';
 import type {AuthService, AuthContext} from '../auth/service.js';
 import {requireOwnerPin} from '../businesses/access.js';
 import {billingState, planFeatures} from '../billing/entitlements.js';
@@ -17,10 +18,10 @@ export async function planInsights(auth:AuthService, ctx:AuthContext, businessId
     const features = planFeatures(tier,state.active);
     if (!features.growth) fail('PLAN_FEATURE_REQUIRED',403);
     const days=(Date.parse(to)-Date.parse(from))/86400000+1;
-    if (days<1 || days>31 || to>businessDay(new Date(),access.business.timezone)) fail('REPORT_RANGE',422);
+    if (days<1 || days>31 || to>businessDay(new Date(),reportTimezone(access.business))) fail('REPORT_RANGE',422);
     const [range] = await tx.$queryRaw<{gte:Date;lt:Date}[]>`
-      SELECT (${from}::date)::timestamp AT TIME ZONE ${access.business.timezone} AS gte,
-        (${to}::date+1)::timestamp AT TIME ZONE ${access.business.timezone} AS lt`;
+      SELECT (${from}::date)::timestamp AT TIME ZONE ${reportTimezone(access.business)} AS gte,
+        (${to}::date+1)::timestamp AT TIME ZONE ${reportTimezone(access.business)} AS lt`;
     if (!range) fail('REPORT_RANGE',422);
     const locations = await tx.location.findMany({
       where:{businessId,kind:'SHOP',...(where.location??{})},orderBy:[{name:'asc'},{id:'asc'}],select:{id:true,name:true},take:51,

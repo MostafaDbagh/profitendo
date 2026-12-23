@@ -23,6 +23,7 @@ const inventoryDocument=z.object({
  .refine(lines=>new Set(lines.map(l=>l.productId)).size===lines.length),
 }).strict().refine(v=>v.kind!=='ORDER'||(v.discount===undefined&&!v.paymentTerms&&!v.orderId&&Boolean(v.supplierId)));
 const inventoryPatch=z.object({
+ supplierId:z.uuid().optional(),
  revision:z.number().int().nonnegative(),documentDate:z.iso.date(),paymentTerms,discount:decimal.optional(),supplierReference:z.string().trim().max(120).default(''),
  notes:z.string().trim().max(2000).default(''),lines:z.array(line).min(1)
  .refine(lines=>new Set(lines.map(l=>l.productId)).size===lines.length),

@@ -95,7 +95,7 @@ it('numbers planned and stocked orders together, independently of receipts and o
  expect(otherPlan.body.id).not.toBe(planned.body.id);
  const site=await db.location.create({data:{businessId:other,code:'MAIN',name:'Other warehouse',kind:'WAREHOUSE'}});
  const item=await db.product.create({data:{businessId:other,sku:'MILK',name:'Milk',unit:'PIECE',purchasePrice:'1',sellingPrice:'2'}});
- const otherReceipt=await write('/purchases',input({locationId:site.id,supplierId:null,lines:[{productId:item.id,quantity:'1'}]}),foreign,'post',other);
+ const otherReceipt=await write('/purchases',input({locationId:site.id,supplierId:null,paymentTerms:'CASH',lines:[{productId:item.id,quantity:'1'}]}),foreign,'post',other);
  expect(otherReceipt.status,otherReceipt.text).toBe(201);
  expect(otherReceipt.body.reference).toBe('RCV-0001');
  expect(otherReceipt.body.id).not.toBe(receipt.id);
@@ -381,15 +381,36 @@ it('updates linked order quantities on direct receiving and rejects concurrent o
  expect((await receiveDirect(rest)).status).toBe(200);
  expect((await get(`/purchases/${order.id}`)).body.status).toBe('RECEIVED');
 });
-it('receives goods without a supplier, preserving review and stock posting',async()=>{
- const doc=await draft({supplierId:null});
+it('rejects supplierless credit on creation, editing, submission and posting including old drafts',async()=>{
+ for(const paymentTerms of ['CREDIT',undefined]){
+  const result=await write('/purchases',input({supplierId:null,paymentTerms}));
+  expect(result.status).toBe(422);
+  expect(result.body.error.code).toBe('CREDIT_SUPPLIER_REQUIRED');
+ }
+ const doc=await draft({supplierId:null,paymentTerms:'CASH'});
+ const path='/purchases/'+doc.id;
+ const patch={revision:0,documentDate:doc.documentDate,lines:input().lines,paymentTerms:'CREDIT'};
+ expect((await write(path,patch,owner,'patch')).body.error.code).toBe('CREDIT_SUPPLIER_REQUIRED');
+ await db.purchaseDocument.update({where:{id:doc.id},data:{paymentTerms:'CREDIT'}});
+ for(const action of ['submit','receive','confirm']){
+  const result=await write(path+'/status',{revision:0,confirm:true,action});
+  expect(result.body.error.code).toBe('CREDIT_SUPPLIER_REQUIRED');
+ }
+ expect(await db.stockMovement.count({where:{businessId:business,sourceId:doc.id}})).toBe(0);
+ expect((await write(path,{...patch,supplierId:randomUUID()},owner,'patch')).body.error.code).toBe('SUPPLIER_INACTIVE');
+ const corrected=await write(path,{...patch,supplierId:supplier},owner,'patch');
+ expect(corrected.body).toMatchObject({supplierId:supplier,paymentTerms:'CREDIT'});
+ expect((await receiveDirect(corrected.body)).status).toBe(200);
+});
+it('receives cash goods without a supplier, preserving review and stock posting',async()=>{
+ const doc=await draft({supplierId:null,paymentTerms:'CASH'});
  expect(doc.supplierId).toBeNull();expect(doc.supplierName).toBe('');
  const edited=await write(`/purchases/${doc.id}`,{revision:doc.revision,documentDate:'2026-11-11',lines:[{productId:product,quantity:'2',unitCost:'1.2345'}]},owner,'patch');
  expect(edited.status,edited.text).toBe(200);
  const pending=await submit(edited.body),posted=await confirm(pending);
  expect(posted.status,posted.text).toBe(200);expect(posted.body.status).toBe('COMPLETED');
  expect(await db.stockMovement.count({where:{businessId:business,sourceId:doc.id,type:'PURCHASE_RECEIPT'}})).toBe(1);
- const withoutField=await draft({supplierId:undefined});expect(withoutField.supplierId).toBeNull();
+ const withoutField=await draft({supplierId:undefined,paymentTerms:'CASH'});expect(withoutField.supplierId).toBeNull();
  const invalid=await write('/purchases',input({supplierId:randomUUID()}));expect(invalid.status).toBe(409);
 });
 it('shows exact document values and totals completed receipts across pages within the permitted supplier and location scope',async()=>{

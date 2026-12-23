@@ -1,3 +1,4 @@
+import {reportTimezone} from '../businesses/date-range.js';
 import {emailConfigured} from '../auth/mail-settings.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -58,7 +59,7 @@ export class ReportDeliveryService{
   const requestHash=hash(input),prior=await tx.reportDelivery.findUnique({where:{businessId_userId_requestKey:{businessId:bid,userId:ctx.user.id,requestKey:input.clientKey}}});if(prior){if(prior.requestHash!==requestHash)fail('IDEMPOTENCY_CONFLICT');return {id:prior.id};}
   const pref=await tx.reportPreference.findUnique({where:{businessId_userId:{businessId:bid,userId:ctx.user.id}}});if(!pref)fail('REPORT_SETTINGS_REQUIRED',422);
   if(!await reportRecipient(tx,bid,ctx.user.id,pref.reportTypes,input.locationId??null))fail('FORBIDDEN',403);
-  const days=(Date.parse(input.to)-Date.parse(input.from))/86400000+1;if(days<1||days>366||input.to>businessDay(new Date(),a.business.timezone))fail('REPORT_RANGE',422);await entitled(tx,bid);await requirePlanFeature(tx,bid,'pro');
+  const days=(Date.parse(input.to)-Date.parse(input.from))/86400000+1;if(days<1||days>366||input.to>businessDay(new Date(),reportTimezone(a.business)))fail('REPORT_RANGE',422);await entitled(tx,bid);await requirePlanFeature(tx,bid,'pro');
   const row=await tx.reportDelivery.create({data:{id:randomUUID(),businessId:bid,userId:ctx.user.id,requestKey:input.clientKey,requestHash,locationId:input.locationId??null,fromDay:input.from,toDay:input.to,reportTypes:pref.reportTypes,language:pref.language,extraEmails:a.membership.role==='OWNER'?pref.extraEmails:[],partnerRecipients:a.membership.role==='OWNER'?partnerRecipients(pref.partnerRecipients):[]}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'reports.manual_requested',targetId:row.id}});return {id:row.id};
  });}catch(error){if(retry&&(error as {code?:string}).code==='P2002')return this.send(ctx,bid,input,false);throw error;}}

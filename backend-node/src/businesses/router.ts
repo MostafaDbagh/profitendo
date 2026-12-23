@@ -23,13 +23,16 @@ const labelKeys = [
   ...['reference','saleDate','saleShop','saleCustomerName','saleStaff','status','saleTotal','actions'].map(key=>'sales_'+key),
 ];
 const localizedActions = z.record(z.string().refine(key=>labelKeys.includes(key)), actionLabel.unwrap()).optional();
+const timezone = z.string().max(80).refine(v => {
+  try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; }
+});
 const businessPatch = z.object({
   actionLabels: z.object({ar: localizedActions, en: localizedActions}).strict().optional(),
   countryCode: z.string().refine(v => v in countryCurrencies).nullable().optional(),
   salesTaxRate: z.string().regex(/^(0|[1-9]\d?)(\.\d{1,4})?$|^100(?:\.0{1,4})?$/).optional(),
   allowCashierPriceChanges: z.boolean().optional(),
   revision: z.number().int().nonnegative(), name: z.string().trim().min(2).max(120).optional(), baseCurrency: currency.optional(),
-  timezone: z.string().max(80).refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }).optional(),
+  timezone: timezone.optional(), reportingTimezone: timezone.nullable().optional(),
   dateFormat: z.enum(['dmy','mdy','ymd']).optional(), numberFormat: z.enum(['western','european','arabic']).optional(),
 }).strict().refine(v => Object.keys(v).length > 1);
 const overrides = z.record(z.string(), z.boolean()).refine(values => Object.keys(values).every(k => permissionKeys.includes(k as typeof permissionKeys[number]) && !PERMISSIONS[k as typeof permissionKeys[number]].ownerOnly));

@@ -1,10 +1,12 @@
 import { displayTimestamp, displayDay } from '../../lib/displayDate';
+import useBusinessDay from '../business-v2/useBusinessDay';
+import ProfitBreakdown, {profitRows} from '../business-v2/ProfitBreakdown';
 import CashVarianceNote from '../business-v2/CashVarianceNote';
 import {PageActions, PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import Disclosure from '../business-v2/Disclosure';
 import { OwnerPinUnlock } from '../business-v2/OwnerPin';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, FileText } from 'lucide-react';
 import { formatMoneyAmount } from '../../lib/currencyFormat';
 import { NUMBER_LOCALES } from '../../lib/locale';
@@ -21,7 +23,7 @@ import { LocationChoice, downloadCsv } from './Shared';
 
 const presets = ['today', 'week', 'recent', 'month', 'previousMonth', 'year', 'custom'];
 const quantities = ['quantity', 'onHand', 'reserved', 'available', 'minimumStock', 'minimum', 'received', 'returned', 'lost', 'inTransit'];
-const totals = ['saleCount','saleSubtotal','salesDiscounts','negotiatedDiscounts','salesTax','sales','customerReturns','netSales','netTax','netSalesExTax','purchases','estimatedCost','grossProfit','expenses','damageCost','transferLossCost','supplierReturnAdjustment','inventoryAdjustment','purchaseDiscounts','countAdjustmentValue','estimatedProfit','zeroStockProducts'];
+const totals = ['saleCount','saleSubtotal','salesDiscounts','negotiatedDiscounts','salesTax','sales','customerReturns','netSales','netTax','netSalesExTax','purchases','estimatedCost','grossProfit','expenses','damageCost','transferLossCost','supplierReturnAdjustment','inventoryAdjustment','purchaseDiscounts','countAdjustmentValue','stockProfitImpact','estimatedProfit','zeroStockProducts'];
 const countMetrics = ['saleCount','zeroStockProducts'];
 const amounts = new Set(['estimatedValue','subtotal','discount','tax','total','credit','amount','paid','refundReceived','outstanding','refundDue','opening','inflow','outflow','expected','counted','variance']);
 
@@ -46,7 +48,7 @@ function reportValue({ name, value, lang, timezone, c, money, currency }) {
 }
 
 export default function Reports({ context, api, c, lang, pinLocked, onPinStatus, initialAction, onSection, visibleTabs=[] }) {
-  const { timezone, numberFormat } = context.business;
+  const { numberFormat } = context.business;
   const money = (value, currency) => formatMoneyAmount(value, currency, NUMBER_LOCALES[numberFormat]);
   const permissions = context.permissions;
   const purchase = permissions['catalogue.cost'] && permissions['purchasing.view'];
@@ -60,14 +62,20 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     ...(payments && permissions['cash.close'] ? ['cash'] : []),
   ];
   const more = ['summary', ...(payments ? ['payments', 'refunds'] : []), ...(purchase && payments ? ['balances'] : [])];
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const [selectedView, setView] = useState(() => ['balances','refunds'].includes(initialAction) ? initialAction : 'sales');
+  const view = primary.includes(selectedView) || more.includes(selectedView) ? selectedView : 'sales';
+  const timezone=view==='cash'?context.business.timezone:context.business.reportingTimezone||context.business.timezone;
+  const today=useBusinessDay(timezone);
   const [preset, setPreset] = useState('recent');
   const [range, setRange] = useState(() => presetRange(today, 'recent'));
   const [draft, setDraft] = useState(range);
-  const [selectedView, setView] = useState(() => ['balances','refunds'].includes(initialAction) ? initialAction : 'sales');
-  const view = primary.includes(selectedView) || more.includes(selectedView) ? selectedView : 'sales';
   const [location, setLocation] = useState(null), [page, setPage] = useState(1), [low, setLow] = useState(false);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(()=>{
+    if(preset==='custom')return;
+    const next=presetRange(today,preset);
+    setRange(next);setDraft(next);setPage(1);
+  },[today,preset]);
   const path = `/businesses/${context.business.id}/workflows/reports?view=${view}&from=${range.from}&to=${range.to}&page=${page}&lowStock=${view === 'stock' && low}${location ? `&locationId=${location.id}` : ''}`;
   const moneyView=['balances','refunds'].includes(view);
   const snapshotView=moneyView||view==='stock';
@@ -76,9 +84,10 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const restricted = pinLocked && ['profit','payments','expenses','cash','balances','refunds'].includes(view);
   const {data, error: loadError, reload} = useResource(api, restricted ? null : path, {refreshKey:pinLocked});
   const safeData = pinLocked && view === 'summary' && data
-    ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','cashVarianceExpense','grossProfit','estimatedProfit','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','inventoryAdjustment','purchaseDiscounts','countAdjustmentValue'].includes(key)))
+    ? Object.fromEntries(Object.entries(data).filter(([key])=>!['expenses','cashVarianceExpense','grossProfit','estimatedProfit','stockProfitImpact','estimatedCost','damageCost','transferLossCost','supplierReturnAdjustment','inventoryAdjustment','purchaseDiscounts','countAdjustmentValue'].includes(key)))
     : data;
   const isTotals = view === 'summary' || view === 'profit';
+  const showProfit=isTotals&&!restricted&&!pinLocked&&profitRows.every(key=>safeData?.[key]!==undefined);
   const mixedCurrencies=data?.mixedCurrencies||loadError==='REPORT_MIXED_CURRENCY';
   const enabled=Boolean(data&&!mixedCurrencies&&!restricted);
   const column = key => moneyView && key==='outstanding' ? c(view==='balances'?'reportSupplierOutstanding':'reportCustomerOutstanding')
@@ -92,7 +101,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     if (name==='sku') return <CopyableCode>{row[name]}</CopyableCode>;
     if (name==='barcodes') return row[name] ? row[name].split(' | ').map(code =>
       <span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>) : '—';
-    return <bdi dir={amounts.has(name)?'ltr':undefined}>{reportValue({name,value:row[name],lang,timezone,c,money,currency:row.currency??data.currency})}</bdi>;
+    return <bdi dir={amounts.has(name)?'ltr':undefined}>{reportValue({name,value:row[name],lang,timezone:data.timeBasis||timezone,c,money,currency:row.currency??data.currency})}</bdi>;
   }
 
   function changeView(next) {
@@ -103,9 +112,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   }
   function changePreset(next) {
     setPreset(next);
-    const dates = next === 'custom' ? range : presetRange(today, next);
-    setDraft(dates);
-    if (next !== 'custom') applyRange(dates);
+    if(next==='custom')setDraft(range);
   }
   function changeDate(field, value) {
     setPreset('custom');
@@ -121,7 +128,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
       const headers = isTotals ? [c('reportMetric'),c('column_amount')] : report.headers.filter(key=>key!=='currency');
       const rows = isTotals
         ? totals.flatMap(key=>key==='expenses' && Number(metrics.get('cashVarianceExpense')?.amount) ? [key,'cashVarianceExpense'] : [key]).filter(key=>metrics.has(key)).map(key=>[c(`metric_${key}`),metricValue(key,metrics.get(key).amount,report.currency)])
-        : report.items.map(row=>headers.map(name=>reportValue({name,value:row[name],lang,timezone,c,money,currency:row.currency??report.currency})));
+        : report.items.map(row=>headers.map(name=>reportValue({name,value:row[name],lang,timezone:report.timeBasis||timezone,c,money,currency:row.currency??report.currency})));
       printReport({lang,title:reportTitle,business:context.business.name,
         details:[`${c('reportPeriod')} ⁦${period}⁩`,location?.name??c('allLocations'),report.timeBasis].filter(Boolean),
         headers:isTotals?headers:headers.map(column),rows,empty:c('noReportRows'),
@@ -138,6 +145,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
         <h3 className="font-semibold text-slate-900">{reportTitle}</h3>
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-slate-600">
           <span>{c('reportPeriod')}</span>
+          {!snapshotView&&<bdi className="text-xs">{data?.timeBasis||timezone}</bdi>}
           <bdi dir={snapshotView?undefined:'ltr'} className="font-semibold tabular-nums text-slate-900">{period}</bdi>
         </p>
       </div>
@@ -178,9 +186,11 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     {mixedCurrencies && <p role="status" className={`${panelClass} text-sm text-slate-700`}>{c('REPORT_MIXED_CURRENCY')}</p>}
     {restricted && <OwnerPinUnlock {...{context,api,c,lang,onPinStatus}} />}
     {!restricted && !data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
-    {data && (isTotals ? <>
+    {data && !restricted && (isTotals ? <>
+      {safeData.estimatedProfit!==undefined&&features?.pro===false&&<p className="text-sm text-slate-600">{c('profitDetailsPlan')}</p>}
+      {showProfit&&<ProfitBreakdown data={safeData} {...{lang,c}} format={value=>money(value,data.currency)}/>}
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {totals.filter(key => safeData[key] !== undefined).map(key => <div key={key} className={panelClass}>
+        {totals.filter(key => safeData[key] !== undefined && !(showProfit&&profitRows.includes(key))).map(key => <div key={key} className={panelClass}>
           <dt className="text-sm text-slate-500">{c(`metric_${key}`)}</dt>
           <dd className="mt-2 break-words text-xl font-bold"><bdi>
             {metricValue(key,safeData[key],data.currency)}

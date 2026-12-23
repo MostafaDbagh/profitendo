@@ -1,10 +1,11 @@
+import {invoicePeriod, invoiceTimeSql} from '../sales/invoice-time.js';
 import { invoiceDiscountSql } from '../operations/invoice-discount.js';
 import type { Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { scaled } from '../operations/decimal.js';
 import { checked, currencyDigits } from '../sales/money.js';
 
-type Range = { gte: Date; lt: Date };
+type Range = { gte: Date; lt: Date; asOf?: Date };
 type Scope = { locationId?: string; location?: Prisma.LocationWhereInput };
 export type Margin = (productId: string, currency: string, profit: bigint) => void;
 
@@ -21,6 +22,32 @@ export async function reportLocations(tx: Tx, businessId: string, scope: Scope) 
 const filterLocations = (locations: string[] | null) =>
   locations === null ? Prisma.empty : Prisma.sql`AND d.location_id = ANY(${locations}::uuid[])`;
 
+// Match the invoice period before pagination. A queued snapshot must also exclude
+// sales completed after its cutoff, including those backdated into the period.
+function saleScope(businessId:string, range:Range, locations:string[]|null) {
+  return Prisma.sql`d.business_id=${businessId}::uuid AND d.status='COMPLETED'
+    AND ${invoiceTimeSql} >= ${range.gte} AND ${invoiceTimeSql} < ${range.lt}
+    ${range.asOf ? Prisma.sql`AND d.completed_at < ${range.asOf}` : Prisma.empty}
+    ${filterLocations(locations)}`;
+}
+
+export async function salesPage(tx:Tx, businessId:string, range:Range, scope:Scope, page:{skip:number;take:number}) {
+  const locations=await reportLocations(tx,businessId,scope);
+  const filter=saleScope(businessId,range,locations);
+  const rows=await tx.$queryRaw<{
+    reference:string;location:string;date:Date;customer:string;subtotal:Prisma.Decimal;
+    discount:Prisma.Decimal;tax:Prisma.Decimal;total:Prisma.Decimal;currency:string;digits:number;
+  }[]>`
+    SELECT d.reference, d.location_name AS location, ${invoiceTimeSql} AS date,
+      d.customer_name AS customer, d.subtotal, d.discount, d.tax, d.total, d.currency, d.currency_digits AS digits
+    FROM sales d WHERE ${filter}
+    ORDER BY ${invoiceTimeSql} DESC, d.id LIMIT ${page.take} OFFSET ${page.skip}`;
+  return rows.map(({digits,date,subtotal,discount,tax,total,reference,location,customer,currency})=>({
+    reference,location,date:date.toISOString(),customer,subtotal:subtotal.toFixed(digits),
+    discount:discount.toFixed(digits),tax:tax.toFixed(digits),total:total.toFixed(digits),currency,
+  }));
+}
+
 // Aggregate headers separately. Joining before summing them multiplies a
 // receipt or sale total by the number of lines in that document.
 export async function saleTotals(
@@ -28,7 +55,8 @@ export async function saleTotals(
 ) {
   const headers = await tx.sale.groupBy({
     by: ['currency'],
-    where: { businessId, status: 'COMPLETED', completedAt: range, ...(locations && { locationId: { in: locations } }) },
+    where: { businessId, status: 'COMPLETED', ...invoicePeriod({gte:range.gte,lt:range.lt}),
+      ...(range.asOf && {completedAt:{lt:range.asOf}}), ...(locations && { locationId: { in: locations } }) },
     _count: true, _sum: { total: true, tax: true, subtotal: true, discount: true },
   });
   let count = 0, sold = 0n, collectedTax = 0n, subtotal = 0n, discounts = 0n;
@@ -61,9 +89,7 @@ export async function saleTotals(
         SELECT product_id, total, tax, gross, cost_amount, base_quantity, unit_cost, catalogue_unit_price, unit_price
         FROM sale_lines WHERE business_id = d.business_id AND sale_id = d.id OFFSET 0
       ) l
-      WHERE d.business_id = ${businessId}::uuid AND d.status = 'COMPLETED'
-        AND d.completed_at >= ${range.gte} AND d.completed_at < ${range.lt}
-        ${filterLocations(locations)}
+      WHERE ${saleScope(businessId,range,locations)}
     )
     SELECT currency, product, sum(cost)::text AS cost, sum(total - tax - cost)::text AS margin,
       coalesce(sum(list_price - agreed_price), 0)::text AS negotiated,

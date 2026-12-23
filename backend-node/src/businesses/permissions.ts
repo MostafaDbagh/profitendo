@@ -34,6 +34,7 @@ export const PERMISSIONS = {
   'transfers.dispatch': { ownerOnly: false },
   'transfers.receive': { ownerOnly: false },
   'transfers.resolve': { ownerOnly: false },
+  'inventory.revalue': { ownerOnly: false },
   'inventory.view': { ownerOnly: false },
   'suppliers.delete': { ownerOnly: false },
   'suppliers.view': { ownerOnly: false },

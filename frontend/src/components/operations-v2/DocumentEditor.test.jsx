@@ -159,7 +159,7 @@ test('adding a missing product preserves the receipt and adds the created produc
  expect(host.textContent).toContain('Tea');
 });
 test('selecting an inline result for a planned item preserves the source item and outstanding quantity', async () => {
- const seed={id:'order',locationId:'shop',locationName:'Shop',lines:[],
+ const seed={id:'order',supplierId:'supplier',supplierName:'Supplier',locationId:'shop',locationName:'Shop',lines:[],
   plannedItems:[{id:'planned',name:'Milk',quantity:'6',receivedQuantity:'2'}]};
  api.mockResolvedValueOnce({items:[product],page:1,pageSize:25,total:1}).mockResolvedValueOnce(doc);
  await render('en',{}, {document:null,seed});
@@ -180,10 +180,16 @@ test('failed draft save preserves entered quantity for retry',async()=>{
  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api.mock.calls[1][1].body.lines[0].quantity).toBe('7');expect(done).toHaveBeenCalledTimes(1);
 });
-test('receipt can be reviewed without a supplier and labels it optional',async()=>{
+test('a receipt requires a selected supplier on credit but allows cash without one',async()=>{
  const supplierless={...doc,supplierId:null,supplierName:''};
  await act(async()=>root.render(<LanguageProvider><DocumentEditor context={{business:{id:'business',baseCurrency:'USD'},permissions:{'catalogue.cost':true}}} api={api} c={key=>operationsCopy.en[key]||key} lang="en" kind="RECEIPT" document={supplierless} close={()=>{}} done={done}/></LanguageProvider>));
- const review=button(operationsCopy.en.reviewReceipt);expect(review.disabled).toBe(false);expect(host.textContent).toContain('Supplier (optional)');
+ const review=button(operationsCopy.en.reviewReceipt);
+ expect(review.disabled).toBe(true);
+ expect(host.textContent).toContain(operationsCopy.en.CREDIT_SUPPLIER_REQUIRED);
+ await act(async()=>review.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ expect(api).not.toHaveBeenCalled();
+ act(()=>host.querySelector('input[value="CASH"]').click());
+ expect(review.disabled).toBe(false);expect(host.textContent).toContain('Supplier (optional)');
  await act(async()=>review.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
  expect(api).toHaveBeenCalledTimes(1);expect(done).toHaveBeenCalled();
 });

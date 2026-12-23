@@ -10,7 +10,7 @@ export async function queueDailyReports(db:PrismaClient, now = new Date()) {
     FROM report_preferences pref JOIN businesses b ON b.id=pref.business_id
     JOIN memberships member ON member.business_id=pref.business_id AND member.user_id=pref.user_id
     JOIN auth_users u ON u.id=pref.user_id
-    CROSS JOIN LATERAL (SELECT (timezone(b.timezone, ${now}::timestamptz)::date - 1) AS day) previous
+    CROSS JOIN LATERAL (SELECT (timezone(coalesce(b.reporting_timezone,b.timezone), ${now}::timestamptz)::date - 1) AS day) previous
     WHERE pref.enabled AND b.suspended_at IS NULL AND NOT b.subscription_blocked
       AND member.role='OWNER' AND member.disabled_at IS NULL AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL
       AND (EXISTS (SELECT 1 FROM manual_subscription_payments m JOIN billing_plans p ON p.id=m.plan_id
