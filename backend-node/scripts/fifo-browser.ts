@@ -132,8 +132,8 @@ try {
     data: {
       businessId: business.id,
       sku: 'MILK-001',
-      name: 'Fresh milk 1 litre',
-      unit: 'LITRE',
+      name: 'Fresh milk 1 litre bottle',
+      unit: 'PIECE',
       purchasePrice: '9.8765',
       sellingPrice: '12',
     },

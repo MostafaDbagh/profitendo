@@ -6,10 +6,12 @@ isolated test PostgreSQL only. No production deployment or legacy data migration
 ## Workflow
 
 1. Choose an assigned, active **shop**. Warehouses cannot be a sale location.
-2. Search products or scan an exact barcode. Each scan adds one base unit;
-   choose an existing pack or enter a decimal quantity in the cart. A product
-   may have separate base-unit and pack lines. Existing pack definitions come
-   from the catalogue API; catalogue pack-management UI is still pending.
+2. Search products or scan an exact barcode. For grams, kilograms, litres and
+   metres, enter a positive amount in the product's unit with up to four decimal
+   places. Scanning again selects the entered amount for editing. The basket
+   previews available stock after the sale, including any counted packs of the
+   same product. Counted items still increment by one on each scan. Only checkout
+   posts inventory changes. The receipt shows the measured unit or pack.
 3. Review a server-priced draft. Prices always come from the product catalogue;
    no client price override is accepted. Line discounts require the discount permission. The reason is optional. Drafts expire after 15 minutes and do not reserve stock.
 4. Record money already received: cash, card through an external terminal, or

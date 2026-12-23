@@ -43,6 +43,19 @@ test('draft notifications are outside the form, last five seconds and do not rep
   show();expect(notice()).toBeNull();
  } finally {jest.useRealTimers();}
 });
+test('inline draft confirmations leave warnings in the notification overlay',()=>{
+ const draft={key:'sale',status:'saved',online:true,restored:false,discard:jest.fn()};
+ const show=(patch={})=>render(<DraftNotifications><section><LocalDraftNotice draft={{...draft,...patch}} lang="en" inlineSaved/></section></DraftNotifications>);
+ show();
+ expect(host.querySelector('section [role=status]').textContent).toContain('Draft saved');
+ act(()=>host.querySelector('section button').click());
+ expect(draft.discard).toHaveBeenCalledTimes(1);
+ for(const patch of [{online:false},{restored:true},{status:'conflict'}]){
+  show(patch);
+  expect(host.querySelector('section').textContent).toBe('');
+  expect(host.querySelector('[data-testid=local-draft-notice]')).not.toBeNull();
+ }
+});
 test.each(['en','ar'])('search, options, and export share one row in logical order (%s)',async lang=>{
  localStorage.setItem('profitlens_lang',lang);
  render(table());

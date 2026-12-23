@@ -253,64 +253,138 @@ button[data-action="cancel"]:focus-visible {
   outline-offset: 2px;
 }
 
-/* Keep basket headings and values aligned to the width of the basket panel. */
-.sale-basket-lines {
+/* The search and basket panels can be narrow even on desktop with the sidebar open. */
+.sale-products, .sale-basket, .sale-basket-lines {
     container-type: inline-size;
+}
+@container (width < 18rem) {
+    .sale-products .sale-add-label { display: none; }
+    .sale-products .sale-add { width: 2.75rem; padding-inline: 0; }
+}
+@container (width < 22rem) {
+    .sale-basket .sale-basket-total {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+    .sale-basket-total > div {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+    }
+}
+.sale-basket-lines {
+    --sale-field-width: 5.25rem;
 }
 .sale-line-grid {
     display: grid;
-    grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1fr);
-    gap: 0.5rem;
+    grid-template-columns: minmax(0, 2fr) minmax(5.5rem, 1fr) repeat(2, var(--sale-field-width)) 2.25rem;
+    grid-template-areas: "name unit price quantity remove";
+    gap: 0.5rem 0.75rem;
 }
-.sale-line-name {
-    grid-column: 1 / -1;
+.sale-basket-lines[data-discount-column="true"] .sale-line-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(5.5rem, 1fr) repeat(3, var(--sale-field-width)) 2.25rem;
+    grid-template-areas: "name unit price discount quantity remove";
 }
-@container (width < 35rem) {
-    .sale-line-grid .sale-line-quantity {
-        grid-column: 1 / -1;
-        justify-self: end;
-    }
-    .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
-        grid-template-columns: [unit] minmax(0, 1fr) [price] minmax(0, 1.2fr) [discount] minmax(0, .8fr);
-    }
+.sale-line-product { display: contents; }
+.sale-line-name { grid-area: name; }
+.sale-line-unit { grid-area: unit; text-align: center; }
+.sale-line-price { grid-area: price; }
+.sale-line-discount { grid-area: discount; }
+.sale-line-quantity { grid-area: quantity; }
+.sale-line-count { grid-column-end: -1; }
+.sale-line-remove { grid-area: remove; }
+.sale-line-label { display: none; }
+.sale-line-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
 }
-@container (min-width: 35rem) {
+.sale-unit-price {
+    display: grid;
+    place-items: center;
+    min-height: 2.75rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: center;
+}
+@container (width < 38rem) {
+    .sale-line-grid { column-gap: 0.5rem; }
+}
+@container (width < 33.5rem) {
     .sale-line-grid {
-        /* Reserve the stepper width in the heading as well as each item. */
-        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr) [quantity] 7.625rem;
+        --sale-field-width: 7.625rem;
+        --quantity-column: minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) var(--quantity-column);
+        grid-template-areas: "product product" "price quantity";
     }
+    .sale-line-grid[data-measured="false"] { --quantity-column: min(7.625rem, 42%); }
     .sale-basket-lines[data-discount-column="true"] .sale-line-grid {
-        grid-template-columns: [name] minmax(0, 2fr) [unit] minmax(0, 1fr) [price] minmax(0, 1.25fr) [discount] 5rem [quantity] 7.625rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) var(--quantity-column);
+        grid-template-areas: "product product product" "price discount quantity";
     }
-    .sale-line-name {
-        grid-column: name;
+    .sale-line-headings { display: none; }
+    .sale-line-product {
+        grid-area: product;
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 0.5rem;
     }
+    .sale-line-grid[data-measured="true"] .sale-line-product { margin-inline-end: 2.75rem; }
+    .sale-line-remove { grid-area: product; justify-self: end; }
+    .sale-line-name { flex: 1; }
+    .sale-line-unit { max-width: 45%; text-align: end; }
+    .sale-line-unit > span {
+        @apply inline-block rounded-md bg-slate-100 px-2 py-1 text-xs;
+    }
+    .sale-line-label {
+        display: block;
+        text-align: center;
+        font-size: 0.75rem;
+        line-height: 1rem;
+        color: #475569;
+    }
+    .sale-line-field { align-self: end; }
+    .sale-line-grid .sale-stepper { max-width: 100%; }
+    .sale-stepper button { min-width: 1.75rem; }
+}
+@container (width < 19rem) {
+    .sale-line-grid { column-gap: 0.375rem; }
+    .sale-line-product { flex-wrap: wrap; }
+    .sale-line-name { flex-basis: 8rem; }
+    .sale-line-unit { max-width: 100%; }
+    .sale-line-remove { align-self: start; }
+    .sale-line-label { font-size: 0.6875rem; }
+    .sale-line-field .sale-unit-price { font-size: 0.8125rem; }
 }
 
 .sale-number-input {
-    @apply h-[32px] w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 text-center text-sm font-semibold tabular-nums text-slate-900;
+    @apply h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-1 text-center text-sm font-semibold tabular-nums text-slate-900;
+    max-width: var(--sale-field-width);
     -webkit-tap-highlight-color: transparent;
 }
 .sale-number-input:is(:hover, :active, :focus) {
     background-color: #fff;
 }
 .sale-number-input:focus {
-    outline: none;
-    box-shadow: none;
+    outline: 2px solid #047756;
+    outline-offset: -2px;
 }
+html[dir="rtl"] input.sale-number-input::placeholder { text-align: center !important; }
 .sale-number-input:read-only {
     @apply text-slate-600 shadow-none;
 }
-.sale-number-input[aria-invalid="true"],
-.sale-number-input:user-invalid {
+.sale-number-input:is([aria-invalid="true"], :user-invalid) {
     @apply border-red-600;
+    outline-color: #dc2626;
 }
-
-.sale-discount-input {
-    @apply border-0 shadow-none;
-}
-.sale-discount-input:user-invalid {
-    @apply text-red-700;
+.sale-basket button:focus-visible, .sale-products button:focus-visible, .sale-line-unit select:focus-visible {
+    outline: 2px solid #047756;
+    outline-offset: 2px;
 }
 
 /* The calendar button remains native. Keyboard editing exposes the device's date segments. */

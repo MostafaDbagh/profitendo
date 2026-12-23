@@ -53,6 +53,12 @@ async function customerFields(tx:Tx,businessId:string,input:Pick<SalePatch,'cust
  return {customerId:customer.id,customerName:customer.name,customerPhone:customer.phone};
 }
 async function entitled(tx:Tx,bid:string){if(!(await billingState(tx,bid)).active)fail('SUBSCRIPTION_REQUIRED',402);}
+async function availableStock(tx:Tx,businessId:string,locationId:string,productIds:string[]){
+ const balances=await tx.stockBalance.findMany({
+  where:{businessId,locationId,productId:{in:productIds}},select:{productId:true,onHand:true,reserved:true},
+ });
+ return new Map(balances.map(row=>[row.productId,scaled(row.onHand.toFixed(4))-scaled(row.reserved.toFixed(4))]));
+}
 export class SalesService{
  constructor(readonly auth:AuthService){}
  private async document(tx:Tx,ctx:AuthContext,bid:string,id:string,lock=false){
@@ -96,8 +102,7 @@ export class SalesService{
   }
   const requested=new Map<string,bigint>();
   for(const line of lines)requested.set(line.productId,(requested.get(line.productId)??0n)+scaled(line.baseQuantity));
-  const balances=await tx.stockBalance.findMany({where:{businessId:bid,locationId,productId:{in:[...requested.keys()]}},select:{productId:true,onHand:true,reserved:true}});
-  const available=new Map(balances.map(row=>[row.productId,scaled(row.onHand.toFixed(4))-scaled(row.reserved.toFixed(4))]));
+  const available=await availableStock(tx,bid,locationId,[...requested.keys()]);
   for(const [productId,quantity] of requested){
    if(quantity>(available.get(productId)??0n))fail('INSUFFICIENT_STOCK');
   }
@@ -142,7 +147,14 @@ export class SalesService{
    return {items,page:q.page,pageSize:25,total:await tx.sale.count({where}),salesTotals};
   });
  }
- async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{const {doc,access}=await this.document(tx,ctx,bid,id);return present(doc,access);});}
+ async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{
+  const {doc,access}=await this.document(tx,ctx,bid,id);
+  const sale=present(doc,access);
+  if(!sale.capabilities.edit)return sale;
+  // Reopened drafts use today's available stock. Drafts never reserve it.
+  const available=await availableStock(tx,bid,doc.locationId,sale.lines.map(l=>l.productId));
+  return {...sale,lines:sale.lines.map(l=>({...l,available:fixed(available.get(l.productId)??0n)}))};
+ });}
  async create(ctx:AuthContext,bid:string,input:SaleInput,retry=true):Promise<ReturnType<typeof present>>{
   try{return await this.auth.transaction(async tx=>{
    const business=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');

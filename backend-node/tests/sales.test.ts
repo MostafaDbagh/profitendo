@@ -154,6 +154,28 @@ it('filters edited drafts and paid invoices across the 25-hour New York business
   });
  }finally{await db.business.update({where:{id:business},data:original});}
 });
+it.each([
+ ['GRAM','250.0000','50','200.0000'],
+ ['KG','2.5000','0.25','2.2500'],
+ ['LITRE','3.0000','1.5','1.5000'],
+ ['METRE','4.7500','0.7501','3.9999'],
+])('deducts only the measured %s quantity at checkout, including retries',async(unit,initial,quantity,left)=>{
+ const productId=await funded(initial);
+ await db.product.update({where:{id:productId},data:{unit}});
+ const sale=await draft({lines:[{productId,quantity}]},cashier);
+ const reopened=await get('/'+sale.id,cashier);
+ expect(reopened.body.lines[0]).toMatchObject({unit,quantity,baseQuantity:quantity,available:initial});
+ expect(await stock(source,productId)).toBe(initial);
+ const payment=checkoutBody(sale);
+ for(let i=0;i<2;i++){
+  const result=await checkout(sale,payment,cashier);
+  expect(result.status,result.text).toBe(200);
+  expect(result.body.lines[0]).toMatchObject({unit,quantity});
+  expect(await stock(source,productId)).toBe(left);
+ }
+ expect((await get('/'+sale.id,cashier)).body.lines[0]).not.toHaveProperty('available');
+ expect(await db.stockMovement.count({where:{businessId:business,productId,type:'SALE'}})).toBe(1);
+});
 it('commits mixed pack/base quantities, cash change and exactly one payment on replay',async()=>{
  const p=await funded('30'),pack=await db.productPack.create({data:{businessId:business,productId:p,name:'Six pack',baseQuantity:'6'}});
  const d=await draft({lines:[{productId:p,packId:pack.id,quantity:'2'},{productId:p,quantity:'1.5'}]});expect(d.total).toBe('162');

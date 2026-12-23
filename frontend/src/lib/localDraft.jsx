@@ -130,15 +130,20 @@ export function DraftNotifications({children, dialog = false}) {
   </DraftNoticeTarget.Provider>;
 }
 
-export function LocalDraftNotice({draft, lang, busy, showDiscard = true}) {
+export function LocalDraftNotice({draft, lang, busy, showDiscard = true, inlineSaved = false}) {
   const target = useContext(DraftNoticeTarget);
   if (!target || (draft.status === 'idle' && !draft.restored && draft.online)) return null;
   // Form edits recreate the draft object. Restart the timer only for a new notice.
   const eventKey = JSON.stringify([draft.key, draft.status, draft.restored, draft.online]);
+  // In the sales basket, keep routine saves clear of the payment controls.
+  // Restoration, connectivity and storage warnings still use the visible overlay.
+  if (inlineSaved && draft.status === 'saved' && !draft.restored && draft.online) {
+    return <DraftToast key={eventKey} {...{draft, lang, busy, showDiscard}} inline/>;
+  }
   return createPortal(<DraftToast {...{draft, lang, busy, showDiscard}} />, target, eventKey);
 }
 
-function DraftToast({draft, lang, busy, showDiscard}) {
+function DraftToast({draft, lang, busy, showDiscard, inline}) {
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setVisible(false), DRAFT_NOTICE_DURATION);
@@ -157,9 +162,10 @@ function DraftToast({draft, lang, busy, showDiscard}) {
   const warning = problem || !draft.online;
   const Icon = warning ? CircleAlert : FileCheck2;
   return <div dir={ar ? 'rtl' : 'ltr'} data-testid="local-draft-notice"
-    className={`pointer-events-auto flex shrink-0 items-start gap-3 rounded-xl border bg-white px-4 py-3 text-start text-sm text-slate-800 shadow-lg ${warning ? 'border-amber-200' : 'border-emerald-200'}`}>
+    className={inline ? 'flex items-start gap-2 text-start text-xs text-slate-600 print:hidden'
+      : `pointer-events-auto flex shrink-0 items-start gap-3 rounded-xl border bg-white px-4 py-3 text-start text-sm text-slate-800 shadow-lg ${warning ? 'border-amber-200' : 'border-emerald-200'}`}>
     <Icon aria-hidden="true" className={`mt-1 h-5 w-5 shrink-0 ${warning ? 'text-amber-700' : 'text-emerald-700'}`}/>
-    <div className="min-w-0 flex-1">
+    <div className={`min-w-0 flex-1 ${inline ? 'flex min-h-8 flex-wrap items-center gap-x-3' : ''}`}>
       <p role={problem ? 'alert' : 'status'} className="leading-relaxed">{text}{!draft.online && <> {ar ? 'أنت غير متصل؛ الإرسال يحتاج إلى الإنترنت.' : 'You are offline; submitting requires internet.'}</>}</p>
       {showDiscard && draft.status !== 'idle' && <button type="button" disabled={busy} className="mt-1 min-h-8 rounded text-xs font-medium text-slate-600 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-600" onClick={draft.discard}>{ar ? 'حذف المسودة' : 'Discard draft'}</button>}
     </div>

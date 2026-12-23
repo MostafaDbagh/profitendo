@@ -37,7 +37,12 @@ async function actor(role:'OWNER'|'CASHIER',businessId:string,locationId?:string
  await page.addInitScript(()=>{if(!localStorage.getItem('profitlens_lang'))localStorage.setItem('profitlens_lang','en');});return {page,user};
 }
 async function open(page:Page,lang='en'){await page.goto(`${settings.appOrigin}/business-v2`);await openSection(page,lang==='ar'?'المبيعات':'Sales');await page.getByRole('table').waitFor();}
-async function scan(page:Page,value='001234567890'){const input=page.locator('#pos-barcode');await input.fill(value);await input.press('Enter');await page.waitForFunction(()=>document.activeElement?.id==='pos-barcode'&&!!document.querySelector('#sale-quantity-0'));}
+async function scan(page:Page,value='001234567890'){
+ const input=page.locator('#pos-barcode');
+ await input.fill(value);
+ await input.press('Enter');
+ await page.waitForFunction(()=>document.activeElement?.id==='sale-quantity-0');
+}
 async function start(page:Page,lang='en'){await open(page,lang);await page.getByRole('button',{name:lang==='ar'?'بيع جديد':'New sale',exact:true}).click();await page.locator('#pos-barcode').waitFor();}
 try{
  const business=await db.business.create({data:{name:'Sales Browser Market'}});bids.push(business.id);
@@ -49,8 +54,13 @@ try{
  await db.productPack.create({data:{businessId:business.id,productId:product.id,name:'Six bottles',baseQuantity:'6'}});
  const owner=await actor('OWNER',business.id),page=owner.page,cashier=(await actor('CASHIER',business.id,shop.id)).page;primaryPage=page;
  await auth.transaction(tx=>postStock(tx,{businessId:business.id,locationId:shop.id,productId:product.id,delta:'100',type:'TEST_OPENING',sourceId:randomUUID(),sourceLineId:randomUUID(),reference:'test opening',actorId:owner.user.id,notes:''}));
- await start(page);await scan(page);await scan(page);
- await page.waitForFunction(()=>Number((document.querySelector('#sale-quantity-0') as HTMLInputElement)?.value)===2);
+ await start(page);await scan(page);
+ assert.equal(await page.locator('#sale-quantity-0').inputValue(),'');
+ assert(await page.getByRole('button',{name:'Continue to payment',exact:true}).isDisabled());
+ await page.locator('#sale-quantity-0').fill('0.25');
+ await scan(page);
+ assert.equal(await page.locator('#sale-quantity-0').inputValue(),'0.25');
+ assert((await page.locator('#sale-measure-info-0').innerText()).includes('99.75'));
  await page.locator('#sale-quantity-0').fill('13');
  await page.locator('button[aria-controls="line-details-0"]').click();
  const line=page.locator('#line-details-0');
@@ -70,7 +80,10 @@ try{
  await start(cashier);await scan(cashier);assert.equal(await cashier.locator('#sale-discount-0').count(),0);assert(!(await cashier.content()).includes('9.8765'));await cashier.locator('#sale-quantity-0').fill('1000');await cashier.getByRole('alert').waitFor();await shot(cashier,'new-en-insufficient-stock');assert.equal(await db.salePayment.count({where:{businessId:business.id}}),1);
  await cashier.locator('#sale-quantity-0').fill('1');await cashier.getByRole('button',{name:'Continue to payment',exact:true}).click();await cashier.locator('#sale-method').selectOption('CARD');await cashier.locator('#sale-payment-reference').fill('Terminal 004521');await shot(cashier,'new-en-card-checkout');await cashier.getByRole('button',{name:'Record payment & complete sale',exact:true}).click();await cashier.getByRole('button',{name:'Print invoice',exact:true}).waitFor();
  for(const lang of ['en','ar'])for(const width of [320,390,768,1024,1440]){await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);await open(page,lang);await shot(page,`new-${lang}-${width}-list`);await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).first().click();await page.getByTestId('sale-receipt').waitFor();await shot(page,`new-${lang}-${width}-receipt`);}
- await start(page,'ar');await scan(page);await page.getByRole('button',{name:'المتابعة للدفع',exact:true}).click();await page.getByRole('button',{name:'إلغاء الطلب',exact:true}).click();await shot(page,'new-ar-cancel-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent==='إلغاء الطلب');
+ await start(page,'ar');await scan(page);
+ await page.locator('#sale-quantity-0').fill('٠٫٥');
+ assert.equal(await page.locator('#sale-quantity-0').inputValue(),'0.5');
+ await page.getByRole('button',{name:'المتابعة للدفع',exact:true}).click();await page.getByRole('button',{name:'إلغاء الطلب',exact:true}).click();await shot(page,'new-ar-cancel-dialog');await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.textContent==='إلغاء الطلب');
  assert.equal(errors.length,0,errors.join('; '));console.log('PASS: repeated scans, base-unit sales, owner discounts, cashier restrictions, draft stock unchanged, cash change, stock failure, external card record, print layout, AR/EN 320/390/768/1024/1440 and focus restore.');
 }catch(error){if(primaryPage){await primaryPage.screenshot({path:`${artifacts}/failure.png`,fullPage:true}).catch(()=>{});console.error((await primaryPage.locator('body').innerText()).slice(-5000));}throw error;}
 finally{

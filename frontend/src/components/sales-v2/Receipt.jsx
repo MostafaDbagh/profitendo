@@ -5,6 +5,7 @@ import TableStatus from '../page-layout/TableStatus';
 import { saleStaff } from './saleStaff';
 import { currencyFormatter } from '../../lib/currencyFormat';
 import { formatQuantity } from '@/lib/quantity';
+import {isMeasuredUnit, measureLabel} from '../catalogue-v2/units';
 export function money(value,doc,lang){return currencyFormatter(lang==='ar'?'ar':'en',{style:'currency',currency:doc.currency,minimumFractionDigits:doc.currencyDigits,maximumFractionDigits:doc.currencyDigits}).format(value);}
 export default function Receipt({doc,c,lang,renderLineDetails,onEditInvoiceDate}) {
  const ar=lang==='ar',amount=v=>money(v,doc,lang);
@@ -37,10 +38,13 @@ export default function Receipt({doc,c,lang,renderLineDetails,onEditInvoiceDate}
    <colgroup><col/><col className="w-16 sm:w-20"/><col className="w-24 sm:w-28"/></colgroup>
    <thead className="bg-slate-50 text-slate-500"><tr><th scope="col" className="p-2 text-start font-medium">{ar?'الصنف':'Item'}</th><th scope="col" className="p-2 text-center font-medium">{c('quantity')}</th><th scope="col" className="p-2 text-end font-medium">{ar?'الإجمالي':'Total'}</th></tr></thead>
    <tbody className="divide-y divide-slate-100">{doc.lines.map((l,index)=><Fragment key={l.id}><tr className="align-top break-inside-avoid">
-    <td className="px-2 py-2"><span className={renderLineDetails?"block break-words font-medium":"block truncate font-medium"} title={l.name}>{l.name}</span>
+    <td className="px-2 py-2"><span className="block break-words font-medium">{l.name}</span>
       {l.priceDiscountPercent!=null&&<span className="text-xs text-slate-600">{ar?'خصم':'Discount'} <bdi dir="ltr">{formatQuantity(l.priceDiscountPercent)}%</bdi></span>}</td>
-    <td className="whitespace-nowrap px-1 py-2 text-center tabular-nums"><bdi>{formatQuantity(l.quantity)}</bdi>{renderLineDetails&&l.packName&&<small className="block whitespace-normal">{l.packName}</small>}</td>
-    <td className="whitespace-nowrap px-2 py-2 text-end font-medium tabular-nums"><bdi>{amount(l.total)}</bdi></td>
+    <td className="px-1 py-2 text-center tabular-nums"><bdi dir="ltr">{formatQuantity(l.quantity)}</bdi>
+      {isMeasuredUnit(l.unit) ? <small className="block">{l.packName||measureLabel(l.unit,lang,c)}</small> :
+        renderLineDetails&&l.packName&&<small className="block">{l.packName}</small>}
+    </td>
+    <td className="break-words px-2 py-2 text-end font-medium tabular-nums"><bdi>{amount(l.total).replace(/\u00a0/g,' ')}</bdi></td>
    </tr>{renderLineDetails&&<tr><td colSpan={3} className="px-2 pb-3">{renderLineDetails(l,index)}</td></tr>}</Fragment>)}</tbody>
   </table>
   <dl className="border-t border-slate-200 pt-3 space-y-2 w-full break-inside-avoid">

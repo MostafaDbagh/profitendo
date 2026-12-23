@@ -1,3 +1,5 @@
+import { normalizeDecimal } from './quantity';
+
 // Keep numeric entry consistent across native number inputs and decimal text fields.
 export function hasNonAsciiDigits(value = '') {
   return /[^\x00-\x7F]/u.test(value) && /\p{Decimal_Number}/u.test(value.replace(/[0-9]/g, ''));
@@ -32,7 +34,9 @@ export function installNumericInputGuard(doc = document) {
     const text = event.type === 'paste' ? event.clipboardData?.getData('text/plain')
       : event.type === 'drop' ? event.dataTransfer?.getData('text/plain')
       : event.type === 'keydown' ? event.key : event.data;
-    if (text && (hasNonAsciiDigits(text) || (unsigned(field) && minus.test(text)))) event.preventDefault();
+    // Only fields that normalize localized decimals on change can accept these digits.
+    const digits = field.hasAttribute('data-localized-decimal') ? normalizeDecimal(text) : text;
+    if (text && (hasNonAsciiDigits(digits) || (unsigned(field) && minus.test(text)))) event.preventDefault();
   };
   const events = ['beforeinput', 'paste', 'drop', 'keydown', 'input', 'focusin'];
   events.forEach(type => doc.addEventListener(type, guard, true));

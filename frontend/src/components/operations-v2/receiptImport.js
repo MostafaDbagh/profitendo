@@ -1,3 +1,6 @@
+import {normalizeDecimal as decimal} from '../../lib/quantity';
+
+export {decimal};
 export const importFields=['sku','barcode','name','unit','quantity','unitCost','sellingPrice','invoice','supplier'];
 export const fieldLabels={ar:['رمز الصنف','الباركود','اسم المنتج','الوحدة الأساسية','الكمية','تكلفة الوحدة','سعر البيع','رقم الفاتورة','المورد'],en:['SKU','Barcode','Product name','Base unit','Quantity','Unit cost','Selling price','Invoice number','Supplier']};
 const normalize=value=>String(value??'').normalize('NFKC').replace(/[\u200e\u200f\u061c\ufeff\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').trim().toLowerCase().replace(/[\s_\-/]+/g,'');
@@ -53,7 +56,6 @@ export function mappedRows(grid,mapping,cost,hasHeaders=true){
   return row;
  });
 }
-export function decimal(value){return String(value??'').trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<='٩'?0x660:0x6f0))).replace(/٫/g,'.');}
 export function rowIssue(row,cost){
  if(!row.sku?.trim()&&!row.barcode?.trim()&&!row.name?.trim())return 'IDENTIFIER';
  if(!/^(0|[1-9]\d{0,13})(\.\d{1,4})?$/.test(decimal(row.quantity))||Number(decimal(row.quantity))<=0)return 'QUANTITY';

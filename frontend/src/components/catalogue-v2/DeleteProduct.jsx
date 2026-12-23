@@ -47,7 +47,7 @@ export default function DeleteProduct({product, path, api, lang, c, returnFocus,
       'تبقى الفواتير السابقة محفوظة. سيظهر المنتج في «المنتجات المحذوفة» ويبقى اسمه محجوزًا.':
       'Past invoices will stay intact. The product will appear in Deleted products and its name will remain reserved.'}</p>
     <Feedback error={error} c={c}/>
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
       <button type="button" className={mutedButtonClass} disabled={busy} onClick={close}>{c('cancel')}</button>
       {stale?<button type="button" className={buttonClass} onClick={()=>{close();reload();}}>{c('reload')}</button>:
         <button type="button" className={`${buttonClass} !bg-red-700 hover:!bg-red-800`}

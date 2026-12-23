@@ -52,6 +52,113 @@ for(const lang of ['en','ar'])test(`scan, stock limit and failed save preserve s
  const writes=api.mock.calls.filter(([,options])=>options?.method);expect(writes).toHaveLength(1);expect(writes[0][1].body.lines[0].quantity).toBe('2');
 });
 
+test.each([
+ ['ar','GRAM','250','٥٠','50','200'],
+ ['en','KG','2.5','.25','0.25','2.25'],
+ ['ar','LITRE','3','١٫٥','1.5','1.5'],
+ ['en','METRE','4.75','0.7501','0.7501','3.9999'],
+])('requires an explicit measured sale and previews the exact balance (%s %s)',async(lang,unit,available,typed,quantity,remaining)=>{
+ await render(lang,k=>businessCopy[lang][k]||k);
+ const scanner=host.querySelector('#pos-barcode');
+ const scan=async()=>{
+  api.mockResolvedValueOnce({items:[{...product,unit,available}]});
+  await act(async()=>{fill(scanner,'001');scanner.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+ };
+ act(()=>host.querySelector('#sale-price-editing').click());
+ await scan();
+ const input=host.querySelector('#sale-quantity-0');
+ expect(document.activeElement).toBe(input);
+ expect(input.value).toBe('');
+ const review=[...input.form.querySelectorAll('button')].find(b=>b.textContent===businessCopy[lang].reviewSale);
+ expect(review.disabled).toBe(true);
+ expect(host.querySelector('#sale-quantity-heading').parentElement).toBe(host.querySelector('#sale-discount-heading')?.parentElement??host.querySelector('#sale-price-heading').parentElement);
+ for(const invalid of ['0','-1','1.00001','501','1.2.3','']){
+  act(()=>fill(input,invalid));
+  expect(review.disabled).toBe(true);
+  await act(async()=>input.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ }
+ expect(api.mock.calls.filter(([,options])=>options?.method)).toHaveLength(0);
+ act(()=>fill(input,typed));
+ expect(input.value).toBe(quantity);
+ expect(review.disabled).toBe(false);
+ expect([...host.querySelectorAll('#sale-measure-info-0 bdi')].map(el=>el.textContent)).toEqual([available,remaining]);
+ await scan();
+ expect(input.value).toBe(quantity);
+ expect(input.selectionEnd-input.selectionStart).toBe(quantity.length);
+ expect(host.querySelector('#sale-quantity-1')).toBeNull();
+ await act(async()=>review.click());
+ const writes=api.mock.calls.filter(([,options])=>options?.method);
+ expect(writes).toHaveLength(1);
+ expect(writes[0][1].body.lines).toEqual([expect.objectContaining({quantity,packId:null})]);
+});
+
+test('measured base amounts and counted packs share the same available stock',async()=>{
+ await render('en');
+ const scanner=host.querySelector('#pos-barcode');
+ const scan=async()=>{
+  api.mockResolvedValueOnce({items:[{...product,unit:'GRAM',available:'250',packs:[{id:'box',name:'Box',baseQuantity:'100'}]}]});
+  await act(async()=>{fill(scanner,'001');scanner.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+ };
+ await scan();
+ const unit=host.querySelector('#sale-unit-0');
+ act(()=>{unit.value='box';unit.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect(host.querySelector('#sale-quantity-0').value).toBe('1');
+ await scan();
+ const amount=host.querySelector('#sale-quantity-0');
+ expect(amount.value).toBe('');
+ act(()=>fill(amount,'50'));
+ expect(host.querySelector('#sale-measure-info-0').textContent).toContain('After sale: 100');
+ act(()=>fill(amount,'151'));
+ expect(host.querySelector('[role="alert"]').textContent).toContain('exceeds available stock');
+ act(()=>host.querySelector('.sale-line-remove').click());
+ expect(host.querySelector('#sale-quantity-0').value).toBe('1');
+});
+
+test('keeps Arabic price, discount and quantity entries valid before starting payment',async()=>{
+ const context={business:{id:'b',baseCurrency:'SYP'},permissions:{'sales.discount':true}};
+ await act(async()=>root.render(<LanguageProvider><Editor {...{context,api,done}} lang="ar" c={k=>k} close={()=>{}}/></LanguageProvider>));
+ await searchProducts();
+ act(()=>host.querySelector('#sale-products-panel li button').click());
+ act(()=>host.querySelector('#sale-price-editing').click());
+ const discount=host.querySelector('#sale-discount-0');
+ const review=[...discount.form.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
+ act(()=>fill(host.querySelector('#sale-price-0'),'١٢٥٠'));
+ act(()=>fill(host.querySelector('#sale-quantity-0'),'٢'));
+ for(const invalid of ['١٠١','100.0001','2.12345']){
+  act(()=>fill(discount,invalid));
+  expect(discount.getAttribute('aria-invalid')).toBe('true');
+  expect(discount.getAttribute('aria-describedby')).toBe(host.querySelector('[role=alert]').id);
+  expect(review.disabled).toBe(true);
+  await act(async()=>discount.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ }
+ expect(api.mock.calls.some(([,options])=>options?.method)).toBe(false);
+ for(const valid of ['','٠','١٠٠','٥٫٥']){
+  act(()=>fill(discount,valid));
+  expect(review.disabled).toBe(false);
+  expect(host.querySelector('[role=alert]')).toBeNull();
+ }
+ await act(async()=>review.click());
+ const [,options]=api.mock.calls.find(([,options])=>options?.method);
+ expect(options.body.lines[0]).toMatchObject({unitPriceOverride:'1250',discountPercent:'5.5',quantity:'2'});
+});
+
+test('explains fractional packs that cannot be represented in base stock units',async()=>{
+ await render('en');
+ const scanner=host.querySelector('#pos-barcode');
+ api.mockResolvedValueOnce({items:[{...product,unit:'KG',packs:[{id:'bag',name:'500 g',baseQuantity:'0.5'}]}]});
+ await act(async()=>{fill(scanner,'001');scanner.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+ const unit=host.querySelector('#sale-unit-0');
+ act(()=>{unit.value='bag';unit.dispatchEvent(new Event('change',{bubbles:true}));});
+ const amount=host.querySelector('#sale-quantity-0');
+ const review=[...amount.form.querySelectorAll('button')].find(el=>el.textContent==='reviewSale');
+ act(()=>fill(amount,'0.0001'));
+ expect(review.disabled).toBe(true);
+ expect(amount.getAttribute('aria-describedby')).toBe(host.querySelector('[role=alert]').id);
+ act(()=>fill(amount,'0.0002'));
+ expect(host.querySelector('[role=alert]')).toBeNull();
+ expect(review.disabled).toBe(false);
+});
+
 test('moves each scanned product to the top and selects its editable price',async()=>{
  await render('ar');
  const barcode=host.querySelector('#pos-barcode');
