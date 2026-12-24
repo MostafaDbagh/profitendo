@@ -202,6 +202,8 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
     where:{
       businessId,
       entry:{postedAt:range, locationId:locations ? {in:locations} : undefined,
+        // Year-end transfers can include variance lines but never change operating results.
+        source:{notIn:['YEAR_CLOSE','YEAR_REOPEN']},
         // Older entries predate the recording clock. New approvals cannot change an earlier snapshot.
         ...(asOf && {OR:[{recordedAt:null},{recordedAt:{lt:asOf}}]})},
       OR:[

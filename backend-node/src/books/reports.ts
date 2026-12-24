@@ -45,7 +45,7 @@ export const filters = z
   })
   .strict();
 type Query = z.infer<typeof filters>;
-type Row = { purpose: string; opening: string; debit: string; credit: string };
+type Row = { purpose: string; opening: string; debit: string; credit: string; operating?: string };
 
 const expenseAccounts = [
   'rent',
@@ -60,19 +60,25 @@ const expenseAccounts = [
   'other',
 ];
 
+// The same accounts define unclosed earnings and the year-end transfer.
+export const incomePurposes = [
+  'sales', 'returns', 'cost', 'variance', 'damage', 'loss', 'purchasediscount', ...expenseAccounts,
+];
+
 export function summarize(rows: Row[], supplierDebits?: bigint) {
   const totals: Record<string, bigint> = {};
   const period: Record<string, bigint> = {};
   let debit = 0n,
     credit = 0n;
-  const trial = rows.map((row) => {
+  const trial = rows.map(({ operating, ...row }) => {
     const d = scaled(row.debit),
       c = scaled(row.credit),
       balance = scaled(row.opening) + d - c;
     debit += d;
     credit += c;
     totals[row.purpose] = balance;
-    period[row.purpose] = d - c;
+    // Closing and reopening entries affect the ledger but are not income or expense.
+    period[row.purpose] = operating === undefined ? d - c : scaled(operating);
     return { ...row, balance: fixed(balance) };
   });
   const sum = (values: Record<string, bigint>, ...names: string[]) => names.reduce((s, k) => s + (values[k] ?? 0n), 0n);
@@ -93,7 +99,9 @@ export function summarize(rows: Row[], supplierDebits?: bigint) {
     if (balance > 0n) assets += balance;
     else liabilities -= balance;
   }
-  const earnings = -sum(totals, 'sales', 'returns', 'cost', 'variance', 'damage', 'loss', 'purchasediscount', ...expenseAccounts);
+  const retainedEarnings = -sum(totals, 'retained');
+  const openEarnings = -sum(totals, ...incomePurposes);
+  const earnings = retainedEarnings + openEarnings;
   const capital = -sum(totals, 'capital', 'drawings'),
     equity = capital + earnings;
   if (debit !== credit || assets !== liabilities + equity) fail('UNBALANCED_ENTRY');
@@ -112,6 +120,7 @@ export function summarize(rows: Row[], supplierDebits?: bigint) {
         liabilities,
         capital,
         earnings,
+        ...(totals.retained !== undefined ? { retainedEarnings, openEarnings } : {}),
         equity,
         debit,
         credit,
@@ -128,7 +137,9 @@ export async function report(tx: Tx, businessId: string, q: Query, currency: str
     SELECT l.purpose,
       coalesce(sum(amount) FILTER(WHERE e.day < ${from}),0)::numeric(38,4)::text AS opening,
       coalesce(sum(amount) FILTER(WHERE e.day >= ${from} AND amount>0),0)::numeric(38,4)::text AS debit,
-      coalesce(-sum(amount) FILTER(WHERE e.day >= ${from} AND amount<0),0)::numeric(38,4)::text AS credit
+      coalesce(-sum(amount) FILTER(WHERE e.day >= ${from} AND amount<0),0)::numeric(38,4)::text AS credit,
+      coalesce(sum(amount) FILTER(WHERE e.day >= ${from}
+        AND e.source NOT IN ('YEAR_CLOSE','YEAR_REOPEN')),0)::numeric(38,4)::text AS operating
     FROM journal_entries e JOIN journal_lines l ON e.business_id=l.business_id AND e.number=l.entry_number
     WHERE e.business_id=${businessId}::uuid AND e.currency=${currency} AND e.day<=${to}
       AND (${location}::uuid IS NULL OR e.location_id=${location}::uuid)

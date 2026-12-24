@@ -19,6 +19,8 @@ const labels = {
   liabilities: ['Liabilities', 'الالتزامات'],
   capital: ['Capital less withdrawals', 'رأس المال بعد المسحوبات'],
   earnings: ['Cumulative earnings', 'الأرباح المتراكمة'],
+  retainedEarnings: ['Retained earnings', 'الأرباح المحتجزة'],
+  openEarnings: ['Profit or loss awaiting year-end close', 'أرباح أو خسائر لم تُقفل بعد'],
   equity: ['Equity', 'حقوق الملكية'],
   debit: ['Debit', 'مدين'],
   credit: ['Credit', 'دائن'],
@@ -39,6 +41,14 @@ const labels = {
   reason: ['Reason for reopening', 'سبب إعادة الفتح'],
   reopen: ['Reopen last period', 'إعادة فتح آخر فترة'],
   lock: ['Close through this date', 'إقفال حتى هذا التاريخ'],
+  closeYear: ['Post year-end closing entries', 'ترحيل قيود الإقفال السنوي'],
+  yearClosed: ['Year-end entries posted. You can review them in the journal.', 'تم ترحيل قيود الإقفال السنوي. يمكنك مراجعتها في اليومية.'],
+  YEAR_CLOSE: ['Year-end closing entry', 'قيد الإقفال السنوي'],
+  YEAR_REOPEN: ['Year-end closing reversal', 'عكس قيد الإقفال السنوي'],
+  YEAR_CLOSE_CHANGED: [
+    'The year-end figures changed. Review the latest balances before confirming.',
+    'تغيّرت أرقام الإقفال السنوي. راجع الأرصدة المحدّثة قبل التأكيد.',
+  ],
   closed: ['Closed through', 'مغلق حتى'],
   start: ['Books start on', 'بداية السجلات'],
   running: ['Running balance', 'الرصيد التراكمي'],
@@ -90,7 +100,7 @@ const money = (v) => (
   </bdi>
 );
 const cell = 'p-3 whitespace-nowrap';
-function Source({ api, path, ar, t }) {
+function Source({ api, path, ar, t, source }) {
   const [open, setOpen] = useState(false);
   const { data, error, reload } = useResource(api, open ? path : null);
   return (
@@ -104,7 +114,11 @@ function Source({ api, path, ar, t }) {
           {!data && !error && <LoadingState>{t('loading')}</LoadingState>}
           {data && (
             <>
-              <p>{[data.actor, data.method && t(data.method), data.detail].filter(Boolean).join(' · ')}</p>
+              {source === 'YEAR_CLOSE' ? (
+                <p>{ar ? 'نهاية السنة' : 'Year ended'} <bdi>{displayDay(data.detail, ar ? 'ar' : 'en')}</bdi> · {data.currency}</p>
+              ) : (
+                <p>{[data.actor, data.method && t(data.method), data.detail].filter(Boolean).join(' · ')}</p>
+              )}
               <ul>
                 {data.items?.map((l, i) => (
                   <li key={i}>
@@ -139,12 +153,64 @@ function Lines({ items, t }) {
     </Table>
   );
 }
+function YearEnd({ preview, t, ar, submit, busy, blocked }) {
+  const [reviewed, setReviewed] = useState(false);
+  const { day, token, results } = preview;
+  const disabled = busy || blocked || !reviewed;
+  return (
+    <form
+      aria-labelledby="year-end-title"
+      className={panelClass + ' space-y-4'}
+      onSubmit={(event) => {
+        if (disabled) return event.preventDefault();
+        setReviewed(false);
+        submit(event, { action: 'closeYear', day, token });
+      }}
+    >
+      <h4 id="year-end-title" className="font-semibold">
+        {ar ? 'الإقفال السنوي' : 'Year-end close'} · <bdi>{displayDay(day, ar ? 'ar' : 'en')}</bdi>
+      </h4>
+      <p className="text-sm leading-relaxed text-slate-600">
+        {ar
+          ? 'يُقفل العام في جميع المواقع. تُصفّر أرصدة الإيرادات والتكاليف والمصاريف ويُرحّل صافي الربح أو الخسارة إلى الأرباح المحتجزة لكل عملة على حدة.'
+          : 'This closes the year across all locations. Revenue, cost and expense balances reset to zero. Net profit or loss transfers to retained earnings separately for each currency.'}
+      </p>
+      <dl className="divide-y divide-slate-100 text-sm">
+        {results.map(({ currency, profit }) => {
+          const loss = profit.startsWith('-');
+          return (
+            <div key={currency} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <dt>{loss ? (ar ? 'صافي الخسارة' : 'Net loss') : t('profit')}</dt>
+              <dd className="font-semibold break-all"><bdi dir="ltr">{money(profit)} {currency}</bdi></dd>
+            </div>
+          );
+        })}
+      </dl>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          id="year-end-reviewed"
+          className="mt-1 shrink-0 accent-emerald-700"
+          checked={reviewed}
+          disabled={busy || blocked}
+          onChange={(event) => setReviewed(event.target.checked)}
+          required
+        />
+        {ar ? 'راجعت الأرصدة وأوافق على إقفال هذا العام.' : 'I reviewed the balances and approve closing this year.'}
+      </label>
+      <button id="close-year" className={primaryClass} disabled={disabled}>{t('closeYear')}</button>
+    </form>
+  );
+}
+
 function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
   const [through, setThrough] = useState('');
   const missing = data.pendingCashClose;
   const yesterday = new Date(Date.parse(data.today) - 86400000).toISOString().slice(0, 10);
   const lastDay = data.latestCloseDay ?? yesterday;
   const blocked = through > lastDay || (missing && through >= missing.day);
+  const annual = data.yearEnd;
+  const missingForYear = missing && annual && missing.day <= annual.day;
   const location = missing && data.locations.find((row) => row.id === missing.locationId);
   const nextDay = data.closedThrough && new Date(Date.parse(data.closedThrough) + 86400000).toISOString().slice(0, 10);
   const firstDay = nextDay && nextDay > data.start ? nextDay : data.start;
@@ -200,8 +266,8 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
       <form className={panelClass + ' space-y-4'} onSubmit={(e) => blocked ? e.preventDefault() : submit(e, { action: 'close' })}>
         <p className="text-sm">
           {ar
-            ? 'الإقفال يمنع تسجيل قيود في جميع المواقع والعملات حتى التاريخ المختار.'
-            : 'Closing blocks postings for every location and currency through the selected day.'}
+            ? 'إقفال الفترة يمنع تسجيل قيود في جميع المواقع والعملات حتى التاريخ المختار. لترحيل نتيجة السنة، استخدم الإقفال السنوي.'
+            : 'Closing a period blocks postings for every location and currency through the selected day. Use year-end close to transfer annual earnings.'}
         </p>
         {lastDay < yesterday && <p className="text-sm text-amber-900">
           {ar ? 'يجب انتهاء اليوم في توقيت الدفاتر وتوقيت التقارير. آخر يوم متاح للإقفال' :
@@ -235,11 +301,38 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
           {t('lock')}
         </button>
       </form>
+      {annual && (
+        <YearEnd
+          key={annual.token}
+          preview={annual}
+          {...{ t, ar, submit, busy }}
+          blocked={data.needsOpening || annual.day > lastDay || missingForYear}
+        />
+      )}
+      {annual === null && !data.needsOpening && (
+        <p className="text-sm text-slate-600">
+          {ar ? 'لا توجد سنة منتهية بانتظار الإقفال السنوي.' : 'No completed year is awaiting a year-end close.'}
+        </p>
+      )}
       {data.closedThrough && (
         <form
+          key={data.reopenToken ?? data.closedThrough}
           className={panelClass + ' space-y-4'}
-          onSubmit={(e) => submit(e, { action: 'reopen', day: data.closedThrough })}
+          onSubmit={(e) => submit(e, {
+            action: 'reopen', day: data.closedThrough,
+            ...(data.reopenToken && { reopenToken: data.reopenToken }),
+          })}
         >
+          {data.reopenYearEnds?.length > 0 && (
+            <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {ar
+                ? 'ستعكس إعادة الفتح قيود الإقفال السنوي التالية وتُعيد أرصدة الإيرادات والتكاليف والمصاريف.'
+                : 'Reopening reverses these year-end entries and restores revenue, cost and expense balances.'}
+              <ul className="mt-1 font-semibold">
+                {data.reopenYearEnds.map(day => <li key={day}><bdi>{displayDay(day, ar ? 'ar' : 'en')}</bdi></li>)}
+              </ul>
+            </div>
+          )}
           <Field
             id="reopen-reason"
             name="reason"
@@ -276,6 +369,9 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
   const root = '/businesses/' + context.business.id + '/books';
   const path = root + '?' + new URLSearchParams({ ...filters, page, ...(view === 'setup' && {closing:'1'}) });
   const { data, error: loadError, reload } = useResource(api, path, { retainOnReload: true });
+  if (!names.retained && data?.trial?.some(row => row.purpose === 'retained')) {
+    names.retained = t('retainedEarnings');
+  }
   const change = (key) => (event) => {
     const next = { ...filters, [key]: event.target.value };
     if (!next[key]) delete next[key];
@@ -293,12 +389,12 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
     setNotice('');
     try {
       await api(root, { method: 'POST', body });
-      setNotice('savedBooks');
+      setNotice(fields.action === 'closeYear' ? 'yearClosed' : 'savedBooks');
       setPage(1);
       reload();
     } catch (e) {
       setError(e.message);
-      if (e.message === 'CASH_CLOSE_REQUIRED') reload();
+      if (e.message === 'CASH_CLOSE_REQUIRED' || e.message === 'YEAR_CLOSE_CHANGED') reload();
     } finally {
       setBusy(false);
     }
@@ -307,7 +403,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
     account = trial.find((a) => a.purpose === filters.account);
   const summary =
     view === 'balance'
-      ? ['assets', 'liabilities', 'capital', 'earnings', 'equity']
+      ? ['assets', 'liabilities', 'capital', 'earnings', 'retainedEarnings', 'openEarnings', 'equity']
       : ['sales', 'cost', 'gross', 'expenses', 'adjustments', 'purchaseDiscounts', 'profit'];
   return (
     <section className="space-y-4 min-w-0">
@@ -388,7 +484,9 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                   key={k}
                   className={
                     'flex justify-between gap-3 py-3 ' +
-                    (['gross', 'profit', 'equity'].includes(k) ? 'font-bold' : 'text-sm')
+                    (['retainedEarnings', 'openEarnings'].includes(k)
+                      ? 'ms-3 ps-3 border-s border-slate-200 text-sm text-slate-600'
+                      : ['gross', 'profit', 'equity'].includes(k) ? 'font-bold' : 'text-sm')
                   }
                 >
                   <dt>{t(k)}</dt>
@@ -458,7 +556,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                       <bdi>
                         #{e.number} · {displayDay(e.day, lang)}
                       </bdi>{' '}
-                      · <strong>{t(e.source)}</strong> {e.source !== 'FIFO_ACTIVATION' && e.reference} {location && ' · ' + location}
+                      · <strong>{t(e.source)}</strong> {!['FIFO_ACTIVATION', 'YEAR_CLOSE', 'YEAR_REOPEN'].includes(e.source) && e.reference} {location && ' · ' + location}
                       {change && (
                         <>
                           {' '}
@@ -483,9 +581,11 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                       </p>
                     ))}
                     {!['INITIAL', 'SETTLEMENT', 'LOYALTY_GIFT'].includes(e.source) && (
-                      <Source {...{ api, ar, t }} path={root + '/' + e.number + '/source'} />
+                      <Source {...{ api, ar, t }} source={e.source} path={root + '/' + e.number + '/source'} />
                     )}
-                    <Lines items={e.lines.map((l) => ({ ...l, name: names[l.purpose] }))} t={t} />
+                    <Lines items={e.lines.map((l) => ({
+                      ...l, name: names[l.purpose] ?? (l.purpose === 'retained' ? t('retainedEarnings') : l.purpose),
+                    }))} t={t} />
                     {view === 'match' && settlement && e.resolvedLater && (
                       <p className="text-sm text-slate-600">{ar ? 'كانت معلّقة في هذا التاريخ وتمت تسويتها أو عكسها لاحقاً.' : 'Outstanding on this date. Matched or reversed later.'}</p>
                     )}

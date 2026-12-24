@@ -237,3 +237,131 @@ test.each(['en','ar'])('blocks only dates that include an unclosed drawer and re
   expect(day.form.textContent).not.toContain('Main shop');
   expect(submit.disabled).toBe(false);
 });
+
+const yearEnd = {
+  day: '2025-12-31', token: 'review-one',
+  results: [{ currency: 'USD', profit: '126.0000' }, { currency: 'KWD', profit: '-2.3050' }],
+};
+const yearData = {
+  start: '2025-02-01', today: '2026-02-01', closedThrough: '2026-01-31', currency: 'USD',
+  currencies: ['USD', 'KWD'], locations: [{ id: 'shop', name: 'Main shop' }], trial: [], yearEnd,
+};
+async function showBooks(api, lang = 'en', view = 'setup') {
+  localStorage.setItem('profitlens_lang', lang);
+  await act(async () => root.render(
+    <LanguageProvider>
+      <Books {...{ lang, context, api, accounts, view }} title="Books" c={key => key} />
+    </LanguageProvider>,
+  ));
+}
+const submitForm = input => act(async () => {
+  input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+});
+
+test.each(['ar', 'en'])('requires fresh approval to close a locked year and warns before reversing it in %s', async lang => {
+  const revised = { ...yearEnd, token: 'review-two', results: [{ currency: 'USD', profit: '0.0000' }] };
+  const api = jest.fn()
+    .mockResolvedValueOnce(yearData)
+    .mockRejectedValueOnce(new Error('YEAR_CLOSE_CHANGED'))
+    .mockResolvedValueOnce({ ...yearData, yearEnd: revised })
+    .mockResolvedValueOnce({ ok: true, entries: [22] })
+    .mockResolvedValueOnce({
+      ...yearData, yearEnd: null, reopenYearEnds: [revised.day], reopenToken: 'undo-22',
+    })
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce({ ...yearData, closedThrough: null, yearEnd: revised });
+  await showBooks(api, lang);
+  const review = () => host.querySelector('#year-end-reviewed');
+  const closeYear = () => host.querySelector('#close-year');
+  expect(host.querySelector('#books-day').disabled).toBe(true);
+  expect(host.textContent).toContain('126.00 USD');
+  expect(host.textContent).toContain('-2.3050 KWD');
+  expect(host.textContent).toContain(lang === 'ar' ? 'صافي الخسارة' : 'Net loss');
+  expect(closeYear().disabled).toBe(true);
+  await submitForm(closeYear());
+  expect(api).toHaveBeenCalledTimes(1);
+  act(() => review().click());
+  expect(closeYear().disabled).toBe(false);
+  await submitForm(closeYear());
+  expect(api.mock.calls[1]).toEqual(['/businesses/shop/books', { method: 'POST',
+    body: { action: 'closeYear', day: yearEnd.day, token: yearEnd.token, confirm: true },
+  }]);
+  expect(host.querySelector('[role=alert]').textContent).toContain(lang === 'ar' ? 'تغيّرت' : 'changed');
+  expect(host.textContent).toContain('0.00 USD');
+  expect(review().checked).toBe(false);
+  expect(closeYear().disabled).toBe(true);
+  act(() => review().click());
+  await submitForm(closeYear());
+  expect(api.mock.calls[3][1].body.token).toBe(revised.token);
+  expect(review()).toBeNull();
+  expect(host.querySelector('[role=status]').textContent).toContain(lang === 'ar' ? 'تم ترحيل' : 'posted');
+  const warning = host.querySelector('[role=note]').textContent;
+  expect(warning).toContain(lang === 'ar' ? 'ستعكس' : 'reverses');
+  expect(warning).toContain(lang === 'ar' ? '31/12/2025' : '2025-12-31');
+  const reason = host.querySelector('#reopen-reason');
+  reason.value = 'Missing invoice';
+  await submitForm(reason);
+  expect(api.mock.calls[5][1].body).toEqual({
+    action: 'reopen', day: yearData.closedThrough, reopenToken: 'undo-22', reason: 'Missing invoice', confirm: true,
+  });
+  expect(review().checked).toBe(false);
+});
+
+test.each([
+  [{ needsOpening: true }, true],
+  [{ pendingCashClose: { day: '2025-12-31', locationId: 'shop' } }, true],
+  [{ pendingCashClose: { day: '2026-01-01', locationId: 'shop' } }, false],
+  [{ latestCloseDay: '2025-12-30' }, true],
+])('checks the year-end cutoff with %o', async (extra, blocked) => {
+  const api = jest.fn().mockResolvedValue({ ...yearData, closedThrough: null, ...extra });
+  await showBooks(api);
+  const input = host.querySelector('#year-end-reviewed');
+  expect(input.disabled).toBe(blocked);
+  act(() => input.click());
+  expect(host.querySelector('#close-year').disabled).toBe(blocked);
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
+test('refreshes the warning before reopening when an annual entry was posted from another tab', async () => {
+  const api = jest.fn()
+    .mockResolvedValueOnce(yearData)
+    .mockRejectedValueOnce(new Error('YEAR_CLOSE_CHANGED'))
+    .mockResolvedValueOnce({ ...yearData, yearEnd: null, reopenYearEnds: [yearEnd.day], reopenToken: 'new-review' });
+  await showBooks(api);
+  const reason = host.querySelector('#reopen-reason');
+  reason.value = 'Review December';
+  await submitForm(reason);
+  expect(api.mock.calls[1][1].body).toEqual({
+    action: 'reopen', day: yearData.closedThrough, reason: 'Review December', confirm: true,
+  });
+  expect(host.querySelector('[role=note]').textContent).toContain('2025-12-31');
+  expect(host.querySelector('#reopen-reason').value).toBe('');
+  expect(host.querySelector('#close-year')).toBeNull();
+  expect(api).toHaveBeenCalledTimes(3);
+});
+
+test.each(['ar', 'en'])('shows the earnings breakdown, year-end sources and newly created equity account in %s', async lang => {
+  const metrics = { capital: '500.0000', earnings: '98.0000', retainedEarnings: '125.0000', openEarnings: '-27.0000', equity: '598.0000' };
+  const entry = {
+    number: 22, source: 'YEAR_CLOSE', reference: yearEnd.day, day: yearEnd.day, reversedBy: [{number: 23}], matches: [],
+    lines: [{ purpose: 'retained', amount: '-125.0000' }],
+  };
+  const api = jest.fn().mockResolvedValue({
+    ...yearData, metrics, entries: [entry, { ...entry, number: 23, source: 'YEAR_REOPEN', reverses: 22, reversedBy: [] }],
+    total: 2, pageSize: 25,
+  });
+  await showBooks(api, lang, 'balance');
+  const label = lang === 'ar' ? 'الأرباح المحتجزة' : 'Retained earnings';
+  expect(host.querySelector('dl').textContent).toContain(label);
+  expect([...host.querySelectorAll('dd')].map(el => el.textContent)).toEqual(['500.00', '98.00', '125.00', '-27.00', '598.00']);
+  await showBooks(api, lang, 'journal');
+  expect(host.querySelector('tbody').textContent).toContain(label);
+  expect(host.textContent).toContain(lang === 'ar' ? 'قيد الإقفال السنوي' : 'Year-end closing entry');
+  expect(host.textContent).toContain(lang === 'ar' ? 'عكس قيد الإقفال السنوي' : 'Year-end closing reversal');
+  api.mockResolvedValueOnce({ detail: entry.day, currency: 'USD' });
+  await act(async () => host.querySelector('details button').click());
+  expect(host.textContent).toContain(lang === 'ar' ? 'نهاية السنة 31/12/2025 · USD' : 'Year ended 2025-12-31 · USD');
+  api.mockResolvedValueOnce({ detail: 'Review December', currency: 'USD' });
+  await act(async () => host.querySelectorAll('details button')[1].click());
+  expect(host.textContent).toContain('Review December');
+});

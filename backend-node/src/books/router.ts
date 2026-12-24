@@ -12,9 +12,10 @@ import { validateBody } from '../errors.js';
 import { businessDay } from '../finance/cash.js';
 import { scaled } from '../operations/decimal.js';
 import { exactMoney, currencyDigits } from '../sales/money.js';
-import { fail } from '../workflows/shared.js';
+import { fail, hash } from '../workflows/shared.js';
 import { post } from './post.js';
 import { filters, report, pendingMatch } from './reports.js';
+import { activeClosings, closeYear, reverseYearEnds, yearEndPlan } from './year-end.js';
 
 const confirmation = { confirm: z.literal(true) };
 const command = z.discriminatedUnion('action', [
@@ -33,12 +34,17 @@ const command = z.discriminatedUnion('action', [
     })
     .strict(),
   z.object({ ...confirmation, action: z.literal('close'), day: z.iso.date() }).strict(),
+  z.object({
+    ...confirmation, action: z.literal('closeYear'), day: z.iso.date().refine(d => d.endsWith('-12-31')),
+    token: z.string().min(1).max(128),
+  }).strict(),
   z
     .object({
       ...confirmation,
       action: z.literal('reopen'),
       reason: z.string().trim().min(5).max(500),
       day: z.iso.date(),
+      reopenToken: z.string().min(1).max(128).nullish(),
     })
     .strict(),
   z
@@ -98,6 +104,24 @@ async function priorClose(tx: Tx, businessId: string, start: Date, current: stri
   }
   if (stack.pop() !== current) fail('REVISION_CONFLICT');
   return stack.at(-1) ?? null;
+}
+
+// A catch-up entry can appear without changing the lock date. A stale form
+// must not reverse a journal the owner was never shown.
+async function reopenPreview(tx: Tx, businessId: string, start: Date, through: string | null) {
+  const none = { reopenYearEnds: [], reopenToken: null };
+  if (!through) return none;
+  const active = await tx.journalEntry.findMany({
+    where: activeClosings(businessId, through, null), orderBy: [{ day: 'asc' }, { number: 'asc' }],
+    select: { number: true, day: true },
+  });
+  if (!active.length) return none;
+  const previous = await priorClose(tx, businessId, start, through);
+  const affected = active.filter(row => !previous || row.day > previous);
+  return {
+    reopenYearEnds: [...new Set(affected.map(row => row.day))],
+    reopenToken: affected.length ? hash({ businessId, through, previous, affected }) : null,
+  };
 }
 
 export function booksRouter(auth: AuthService) {
@@ -170,7 +194,12 @@ export function booksRouter(auth: AuthService) {
           needsOpening: b.booksNeedsOpening,
           canOpen: !initialized,
           closedThrough: b.booksClosedThrough,
-          ...(q.closing && { latestCloseDay: latestCloseDay(b, now), pendingCashClose: await firstOpenDrawer(tx, b, today) }),
+          ...(q.closing && {
+            latestCloseDay: latestCloseDay(b, now),
+            pendingCashClose: await firstOpenDrawer(tx, b, today),
+            yearEnd: (await yearEndPlan(tx, businessId, b.booksClosedThrough, latestCloseDay(b, now)))?.preview ?? null,
+            ...await reopenPreview(tx, businessId, b.booksStartedAt, b.booksClosedThrough),
+          }),
         };
       }),
     );
@@ -230,14 +259,20 @@ export function booksRouter(auth: AuthService) {
               { ...balances, capital },
             );
             await tx.business.update({ where: { id: businessId }, data: { booksNeedsOpening: false } });
-          } else if (input.action === 'close') {
+          } else if (input.action === 'close' || input.action === 'closeYear') {
+            const advances = input.day > (b.booksClosedThrough ?? '');
             if (
               b.booksNeedsOpening ||
               input.day > latestCloseDay(b, now) ||
               input.day < businessDay(b.booksStartedAt, b.timezone) ||
-              input.day <= (b.booksClosedThrough ?? '')
+              (input.action === 'close' && !advances)
             )
               fail('INVALID_PERIOD', 422);
+            const annual = input.action === 'closeYear'
+              ? await yearEndPlan(tx, businessId, b.booksClosedThrough, latestCloseDay(b, now))
+              : null;
+            if (input.action === 'closeYear' && (annual?.preview.day !== input.day || annual.preview.token !== input.token))
+              fail('YEAR_CLOSE_CHANGED');
             const start = businessDay(b.booksStartedAt, b.timezone);
             const pending = await tx.$queryRaw<{ id: string }[]>`
               SELECT c.id FROM cash_closes c WHERE c.business_id=${businessId}::uuid
@@ -258,10 +293,26 @@ export function booksRouter(auth: AuthService) {
               WHERE e.business_id=${businessId}::uuid AND e.day<=${input.day} AND l.purpose='inventory'
               GROUP BY e.currency HAVING SUM(l.amount)<0 LIMIT 1`;
             if (negative.length) fail('NEGATIVE_INVENTORY');
-            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: input.day } });
+            // Serialize even when posting a closing journal inside an existing
+            // lock. Never move the boundary backwards during a catch-up close.
+            await tx.business.update({
+              where: { id: businessId }, data: { booksClosedThrough: advances ? input.day : b.booksClosedThrough },
+            });
+            if (input.action === 'closeYear') {
+              if (!annual) fail('YEAR_CLOSE_CHANGED');
+              if (advances) await tx.authAudit.create({ data: {
+                businessId, userId: actorId, action: 'books.close',
+                changes: { action: 'close', day: input.day, previous: b.booksClosedThrough, annual: true },
+              } });
+              return closeYear(tx, businessId, actorId, now, annual);
+            }
           } else if (input.action === 'reopen') {
             if (input.day !== b.booksClosedThrough) fail('REVISION_CONFLICT');
-            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: await priorClose(tx, businessId, b.booksStartedAt, input.day) } });
+            const preview = await reopenPreview(tx, businessId, b.booksStartedAt, input.day);
+            if ((input.reopenToken ?? null) !== preview.reopenToken) fail('YEAR_CLOSE_CHANGED');
+            const previous = await priorClose(tx, businessId, b.booksStartedAt, input.day);
+            await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: previous } });
+            await reverseYearEnds(tx, businessId, actorId, now, input.day, previous, input.reason);
           } else {
             const entry = await tx.journalEntry.findFirst({
               where: { businessId, number: input.number, ...pendingMatch },
@@ -332,7 +383,8 @@ export function booksRouter(auth: AuthService) {
                   ? { currency: input.currency }
                   : input.action === 'match'
                     ? { entry: input.number, day: input.day ?? today }
-                    : input.action === 'close' ? { ...input, previous: b.booksClosedThrough } : input,
+                    : input.action === 'close' ? { ...input, previous: b.booksClosedThrough }
+                    : { action: input.action, day: input.day, reason: input.reason },
             },
           });
           return { ok: true };

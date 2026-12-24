@@ -371,6 +371,37 @@ it('reconciles every drawer, month and the complete 2025 retail year', async () 
     journals: 2810,
     movements: 2088,
   });
+  // All twelve months are locked. Finalize the year without reopening December
+  // or changing a single operational figure, including the daily card fees.
+  const preview = await ok('/books?closing=1');
+  const annualProfit = fixed4(profit(year));
+  expect(preview.yearEnd).toMatchObject({
+    day: '2025-12-31', results: [{ currency: 'USD', profit: annualProfit }],
+  });
+  const { entries } = await ok('/books', {
+    action: 'closeYear', day: preview.yearEnd.day, token: preview.yearEnd.token, confirm: true,
+  });
+  expect(entries).toHaveLength(1);
+  const closed = await ok('/books?from=2025-01-01&to=2025-12-31');
+  expect(closed).toMatchObject({
+    total: counts.journals + 1,
+    metrics: {
+      sales: fixed4(year.net), cost: fixed4(year.cost), expenses: fixed4(year.expenses),
+      profit: annualProfit, earnings: annualProfit, retainedEarnings: annualProfit, openEarnings: fixed4(0),
+      equity: fixed4(600000 + profit(year)),
+    },
+  });
+  const january = await ok('/books?from=2026-01-01&to=2026-01-01');
+  expect(january).toMatchObject({
+    total: 0, metrics: { profit: fixed4(0), earnings: annualProfit, retainedEarnings: annualProfit },
+  });
+  const openings = new Map(january.trial.map((r: { purpose: string; opening: string }) => [r.purpose, r.opening]));
+  for (const account of ['sales', 'returns', 'cost', 'damage', 'fees', 'transport']) {
+    expect(openings.get(account), account).toBe(fixed4(0));
+  }
+  expect(openings.get('retained')).toBe(fixed4(-profit(year)));
+  expect(openings.get('inventory')).toBe(fixed4(sum(tea) + tins * tinCost));
+  expect(await db.stockMovement.count({ where })).toBe(counts.movements);
   const invalid = await db.$queryRaw`
     SELECT entry_number FROM journal_lines WHERE business_id=${businessId}::uuid
     GROUP BY entry_number HAVING SUM(amount)<>0 OR count(*)<2`;

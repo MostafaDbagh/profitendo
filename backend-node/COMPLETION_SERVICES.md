@@ -408,3 +408,29 @@ WHERE s.business_id = $1::uuid AND s.status = 'COMPLETED' AND j.day::date <> s.i
 
 The integration suite includes `tests/accounting-controls.test.ts`. It uses a
 disposable database and checks prepared snapshots without sending email.
+
+### Calendar year closing entries
+
+An owner on Growth or Pro can review and post the year-end close in Books
+after December 31 has ended in both the business and reporting time zones.
+An ordinary period close only locks posting. The annual close also transfers
+the year's profit or loss to retained earnings. It runs on confirmation and
+applies to every location and currency, regardless of the report filters.
+
+`GET /books?closing=1` returns `yearEnd` for the earliest completed year with
+outstanding temporary balances. Review the result per currency and send
+`action: "closeYear"`, the preview's `day` and `token`, and `confirm: true`
+to `POST /books`. Refresh after `YEAR_CLOSE_CHANGED`. The server rechecks
+the period controls and posts a balanced `YEAR_CLOSE` entry for each affected
+location and currency. A later period lock stays in place. A break-even year
+still clears its individual accounts without a zero-value equity line.
+
+If a reopen crosses annual entries, review `reopenYearEnds` and include the
+current `reopenToken` with the reason. Each affected entry receives a linked
+`YEAR_REOPEN` reversal on its original accounting date. The journal retains
+both entries and their posting times. Profit reports exclude these transfers
+so historical results remain visible. After correcting the books, review
+and post the annual close again.
+
+Run `npm run test:cycles` against a disposable test database for a full
+trading year, closing, reopening, and the next year's opening balances.

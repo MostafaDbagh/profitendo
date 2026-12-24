@@ -58,6 +58,15 @@ export async function postSale(
   }
 }
 
+// An owner can finalize a year that was already locked with an ordinary
+// period close. Only year-end entries may use that day without unlocking it.
+export function postYearEnd(
+  tx: Tx, event: Event & { source: 'YEAR_CLOSE' | 'YEAR_REOPEN' }, day: string, amounts: Record<string, bigint>,
+) {
+  if (!day.endsWith('-12-31')) fail('INVALID_PERIOD', 422);
+  return writeEntry(tx, event, day, amounts);
+}
+
 async function writeEntry(tx: Tx, event: Event, day: string, amounts: Record<string, bigint>) {
   const { businessId } = event;
   const lines = Object.entries(amounts).filter(([, value]) => value !== 0n);
