@@ -36,7 +36,14 @@ jobs:
           cache-dependency-path: backend-node/package-lock.json
       - run: npm ci
       - run: npm run db:generate && npm run db:migrate
-      - run: npm run typecheck && npm test && npm run test:integration && npm run build
+      - run: npm run typecheck && npm test
+      - name: Run integration tests on isolated databases
+        env:
+          TEST_SECOND_DATABASE: profitendo_worker2_test
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U test --template=profitendo_test "$TEST_SECOND_DATABASE"
+          npm run test:integration
+      - run: npm run build
       - run: npm run test:retail
       - run: python3 -m unittest backend.tests.test_cutover
         working-directory: .

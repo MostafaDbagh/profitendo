@@ -57,8 +57,14 @@ DATABASE_URL='postgresql://profitlens:local-development-only@127.0.0.1:55432/pro
 npm run test:integration
 ```
 
-TEST_DATABASE_URL is read from .env. Tests use random keys and only clean up
-their own rows. They verify migrations/readiness and real transaction rollback.
+`TEST_DATABASE_URL` is read from `.env`. Integration files run one at a time
+when there is one database. To use two workers, set `TEST_SECOND_DATABASE`
+to the name of a second migrated `_test` database on the same server. CI
+clones the freshly migrated database before running the suite. Each worker
+gets a separate database so fixture cleanup cannot interrupt another file.
+Concurrent requests within a test still use the same database and exercise
+the application's transaction handling. The onboarding policy suite runs
+separately because it changes global settings.
 
 ## Production boundary
 
