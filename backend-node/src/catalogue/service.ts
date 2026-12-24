@@ -6,7 +6,8 @@ import { ReceiptMatchIndex, importCandidates } from './receipt-matches.js';
 import { validateReferences } from './references.js';
 import type { AuthService, AuthContext, Tx } from '../auth/service.js';
 import { requireBusiness, requireOwnerPin } from '../businesses/access.js';
-import { billingState } from '../billing/entitlements.js';
+import { WorkflowService } from '../workflows/service.js';
+import { billingState, requirePlanFeature } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import type { ImportMatchKey, ProductInput, ProductPatch } from './contracts.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -65,9 +66,12 @@ export class CatalogueService {
       return {currency:access.business.baseCurrency,product:present(row,access.permissions['catalogue.cost'])};
     });
   }
-  async create(ctx:AuthContext,businessId:string,input:Omit<ProductInput,'sku'> & {sku?:string;clientKey?:string}){
-    const {clientKey, ...product} = input;
-    const requestHash = createHash('sha256').update(JSON.stringify(product)).digest('hex');
+  async create(ctx:AuthContext,businessId:string,input:Omit<ProductInput,'sku'> & {
+    sku?:string;clientKey?:string;openingStock?:{locationId:string;quantity:string;confirm:true}
+  }){
+    const {clientKey, ...payload} = input;
+    const {openingStock,...product} = payload;
+    const requestHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     async function replay(tx:Tx) {
       if (!clientKey) return null;
       const prior = await tx.productCreateRequest.findUnique({
@@ -81,6 +85,11 @@ export class CatalogueService {
     const authorize = async (tx:Tx) => {
       const access=await requireBusiness(this.auth,tx,ctx,businessId,'catalogue.create');
       if(!access.permissions['catalogue.cost'])throw new ApiError(403,'FORBIDDEN','Purchase-cost permission is required');
+      if(openingStock){
+        if(!access.permissions['migration.manage'])throw new ApiError(403,'FORBIDDEN','Opening stock permission required');
+        requireOwnerPin(access);
+        await requirePlanFeature(tx,businessId,'growth');
+      }
       return access;
     };
     try{return await this.auth.transaction(async tx=>{
@@ -97,6 +106,15 @@ export class CatalogueService {
       // A base-currency change would silently relabel saved price amounts.
       if(!access.business.currencyLockedAt)await tx.business.update({where:{id:businessId},data:{currencyLockedAt:new Date(),revision:{increment:1}}});
       await tx.authAudit.create({data:{userId:ctx.user.id,businessId,action:'product.created',targetId:row.id,changes:{sku:row.sku}}});
+      if(openingStock){
+        // Roll the product back as well if stock, valuation or journal posting fails.
+        const workflow=new WorkflowService(this.auth);
+        const draft=await workflow.createInTransaction(tx,ctx,businessId,{
+          kind:'OPENING',clientKey:randomUUID(),locationId:openingStock.locationId,
+          reason:'Opening stock',lines:[{productId:created.id,unit:created.unit,quantity:openingStock.quantity,condition:'RESTOCK'}],
+        });
+        await workflow.transitionInTransaction(tx,ctx,businessId,draft.id,{revision:draft.revision,action:'confirm'});
+      }
       return present(row,true);
     });}catch(error){
       // A concurrent request may have committed after our serializable snapshot.

@@ -8,10 +8,11 @@ import { useResource } from '../business-v2/useBusinessApi';
 import { useRef, useState } from 'react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { Feedback, Modal, Select, buttonClass, primaryClass } from '../business-v2/UI';
-import { builtinUnits } from './units';
+import { builtinUnits, unitLabel } from './units';
+import { decimalPattern, scale } from '../completion-v2/Shared';
 
 
-export default function ProductForm({canEditCost=true, canDelete, product, cost, path, api, c, lang, close, done, returnFocus, initialName='', initialSku='', initialPurchasePrice='', initialUnit='PIECE', initialSellingPrice='', initialBarcodes='', draftScope='' }) {
+export default function ProductForm({openingLocations, canEditCost=true, canDelete, product, cost, path, api, c, lang, close, done, returnFocus, initialName='', initialSku='', initialPurchasePrice='', initialUnit='PIECE', initialSellingPrice='', initialBarcodes='', draftScope='' }) {
   const [categoriesOpen,setCategoriesOpen]=useState(false);
   const references=useResource(api,`${path}/references`);
   const categories=references.data?.items.filter(r=>r.kind==='CATEGORY'&&r.active)||[];
@@ -27,6 +28,14 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
   }
   const [form,setForm]=useState(()=>product ? {...prepareFields(product),barcodes:product.barcodes.join('\n')} : {name:initialName,sku:initialSku,unit:initialUnit,category:'',brand:'',description:'',purchasePrice:initialPurchasePrice,sellingPrice:initialSellingPrice,minimumStock:'',active:true,barcodes:initialBarcodes});
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const ar=lang==='ar';
+  const canOpen=!product&&openingLocations?.length>0;
+  const openingQty=form.openingQty||'';
+  const hasOpening=!product&&scale(openingQty)>0n;
+  const openingPlace=openingLocations?.find(l=>l.id===form.openingLocation);
+  const [confirmed,setConfirmed]=useState('');
+  const confirmation=JSON.stringify([form.name,form.unit,form.purchasePrice,openingQty,form.openingLocation]);
+  const blocked=hasOpening&&(!canOpen||!openingPlace||!form.active||confirmed!==confirmation);
   const units=references.data?.items.filter(r=>r.kind==='UNIT')||[];
   const customUnits=units.filter(r=>r.active || r.code===product?.unit);
   // Keep the actual selection visible while references load or a draft has an unavailable unit.
@@ -36,7 +45,7 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
  const draft=useLocalDraft(`product:${product?.id||'new'}:${product?.revision||0}${draftScope?`:${draftScope}`:''}`,{form},saved=>{pendingCreate.current=saved.form.pendingCreate||null;setForm(prepareFields(saved.form));});
   const set=key=>e=>setForm(f=>({...f,[key]:e.target.value}));
   async function save(e){
-    e.preventDefault();e.stopPropagation();if(submitting.current)return;submitting.current=true;setBusy(true);setError('');
+    e.preventDefault();e.stopPropagation();if(submitting.current||blocked)return;submitting.current=true;setBusy(true);setError('');
     const body=Object.fromEntries(['name','category','brand','description','sellingPrice','minimumStock','active',...(cost&&canEditCost?['purchasePrice']:[])].map(k=>[k,form[k]]));
     body.minimumStock ||= '0';
     body.sellingPrice ||= '0';
@@ -47,6 +56,7 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
     }else{
       if(form.sku.trim())body.sku=form.sku;
       body.unit=form.unit;
+      if(hasOpening)body.openingStock={locationId:openingPlace.id,quantity:openingQty,confirm:true};
     }
     if (!product) {
       const fingerprint = JSON.stringify(body);
@@ -66,7 +76,9 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
       setError(e.message);
     }finally{submitting.current=false;setBusy(false);}
   }
-  return <Modal title={c(product?'editProduct':'addProduct')} description={product ? undefined : lang==='ar'?'بيانات المنتج فقط. أضف الكميات من استلام المخزون.':'Product details only. Add quantities through Receive stock.'} {...{close,returnFocus,c,lang,busy}}>
+  return <Modal title={c(product?'editProduct':'addProduct')} description={product ? undefined : canOpen?
+    (ar?'أدخل الرصيد الافتتاحي للبضاعة الموجودة لديك فقط. سجّل المشتريات عبر الاستلام.':'Enter opening stock only for goods already on hand. Record purchases through receiving.'):
+    ar?'بيانات المنتج فقط. أضف الكميات من استلام المخزون.':'Product details only. Add quantities through Receive stock.'} {...{close,returnFocus,c,lang,busy}}>
     <form onSubmit={save} className="space-y-4"><LocalDraftNotice {...{draft,lang,busy}}/><Feedback error={error} c={c} retry={error==='REVISION_CONFLICT'?()=>done(false):undefined}/>
       <fieldset disabled={busy||error==='REVISION_CONFLICT'} className="grid sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2"><Field id="product-name" label={c('productName')} placeholder={c('productNamePlaceholder')} value={form.name} onChange={set('name')} required minLength={2} maxLength={160}/></div>
@@ -80,6 +92,23 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
         </div>
         {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} {...numericInput(value=>setForm(f=>({...f,[k]:value})),{keepEmpty:k==='purchasePrice'&&canEditCost})} dir="ltr" inputMode="decimal" readOnly={k==='purchasePrice'&&!canEditCost} required={k==='purchasePrice'&&canEditCost} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
 
+        {(canOpen||hasOpening)&&<div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:col-span-2 sm:grid-cols-2">
+          <Field id="product-opening" label={ar?'الرصيد الافتتاحي (اختياري)':'Opening quantity (optional)'}
+            value={openingQty} {...numericInput(value=>setForm(f=>({...f,openingQty:value})),{keepEmpty:true})}
+            dir="ltr" inputMode="decimal" pattern={decimalPattern} placeholder="0"/>
+          {hasOpening&&canOpen&&<Select id="product-opening-location" label={ar?'موقع الرصيد':'Stock location'}
+            value={openingPlace?.id||''} onChange={set('openingLocation')} required>
+            <option value="">{ar?'اختر الموقع':'Choose location'}</option>
+            {openingLocations.map(location=><option key={location.id} value={location.id}>{location.name}</option>)}
+          </Select>}
+          {hasOpening&&(!canOpen||!form.active?
+            <p role="alert" className="text-sm text-red-700 sm:col-span-2">{ar?'تعذّر إضافة الرصيد. تحقق من تفعيل المنتج والصلاحيات والمواقع أو امسح الكمية.':'Opening stock unavailable. Check product status, permissions and locations or clear the quantity.'}</p>:
+            openingPlace&&<label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" className="h-4 w-4 shrink-0 accent-emerald-600" required
+                checked={confirmed===confirmation} onChange={e=>setConfirmed(e.target.checked?confirmation:'')}/>
+              <span>{ar?'أؤكد إضافة':'Confirm adding'} <bdi>{openingQty}</bdi> {unitLabel(form.unit,c)} {ar?'إلى':'to'} <bdi>{openingPlace.name}</bdi></span>
+            </label>)}
+        </div>}
         <OptionalFields className="sm:col-span-2" hasValue={Boolean(form.category||form.brand||form.description||form.barcodes||Number(form.minimumStock)||(!product&&form.sku))}><div className="grid gap-4 sm:grid-cols-2">{!product&&<Field id="product-sku" label={c('sku')} placeholder="MILK-001" dir="ltr" value={form.sku} onChange={set('sku')} minLength={2} maxLength={60}/>}
         <Popover open={categoriesOpen} onOpenChange={setCategoriesOpen}>
           <PopoverAnchor asChild>
@@ -113,7 +142,7 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
         </div></OptionalFields>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-emerald-600 h-4 w-4" disabled={!!product && product.active && !canDelete} checked={form.active} onChange={e=>setForm(f=>({...f,active:e.target.checked}))}/>{c('active')}</label>
       </fieldset>
-      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy||error==='REVISION_CONFLICT'}>{c(busy?'saving':'save')}</button></div>
+      <div className="flex flex-wrap justify-end gap-2 rtl:flex-row-reverse"><button data-action="cancel" type="button" className={buttonClass} disabled={busy} onClick={close}>{c('cancel')}</button><button className={primaryClass} disabled={busy||blocked||error==='REVISION_CONFLICT'}>{c(busy?'saving':'save')}</button></div>
     </form>
   </Modal>;
 }

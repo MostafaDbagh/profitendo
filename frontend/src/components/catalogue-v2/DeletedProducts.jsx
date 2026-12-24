@@ -1,3 +1,4 @@
+import ProductMovement from './ProductMovement';
 import {useState} from 'react';
 import {displayTimestamp} from '../../lib/displayDate';
 import {Feedback, LoadingState, Pager, Table, TableSearchForm} from '../business-v2/UI';
@@ -7,7 +8,7 @@ import TableStatus from '../page-layout/TableStatus';
 import {EmptyState} from '../page-layout/PageResults';
 import {unitLabel} from './units';
 
-export default function DeletedProducts({path, api, c, lang, timezone}) {
+export default function DeletedProducts({path, api, c, lang, timezone, context, pinLocked}) {
   const [page,setPage]=useState(1);
   const [search,setSearch]=useState('');
   const [query,setQuery]=useState('');
@@ -28,7 +29,9 @@ export default function DeletedProducts({path, api, c, lang, timezone}) {
     {!!data?.items.length&&<>
       <Table tools={false} compact tableClassName="min-w-[680px]" headers={['productName','deletedAt','category','sku','barcodeColumn','unit','status']} c={c}>
         {data.items.map(product=><tr key={product.id}>
-          <td className="min-w-36 font-semibold"><bdi>{product.name}</bdi></td>
+          <td className="min-w-36 font-semibold"><bdi>{product.name}</bdi>
+            <ProductMovement {...{context,api,c,lang,product,pinLocked}}/>
+          </td>
           <td className="whitespace-nowrap"><bdi>{displayTimestamp(product.deletedAt,lang,{timeZone:timezone,dateStyle:'short',timeStyle:'short'})}</bdi></td>
           <td>{product.category||'—'}</td>
           <td className="whitespace-nowrap"><CopyableCode>{product.sku}</CopyableCode></td>

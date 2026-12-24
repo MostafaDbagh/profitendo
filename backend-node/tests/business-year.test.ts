@@ -72,6 +72,49 @@ it('reconciles every drawer, month and the complete 2025 retail year', async () 
   });
   const teaId = await createProduct('TEA', 215, 525);
   const tinId = await createProduct('TIN', tinCost, 399);
+  // Independent unit counts from the trading calendar. Every week starts with
+  // a delivery and one supplier return. Only one of the two customer returns
+  // each week goes back into sellable stock.
+  async function checkCard(id: string, from: string, to: string, onHand: number) {
+    const index = (d: string) => (Date.parse(d) - Date.parse('2025-01-01')) / 86400000;
+    const teaItem = id === teaId;
+    let opening = 0, inbound = 0, outbound = 0, sales = 0, receipts = 0;
+    for (let i = 0; i <= index(to); i++) {
+      const delivery = i % 7 === 0;
+      const sold = teaItem ? 3 : 2;
+      const incoming = (delivery ? (teaItem ? 22 : 17) : 0) + Number(!teaItem && i % 7 === 2);
+      const outgoing = sold + Number(!teaItem && (delivery || i % 7 === 3));
+      if (i < index(from)) opening += incoming - outgoing;
+      else {
+        inbound += incoming;
+        outbound += outgoing;
+        sales += sold;
+        receipts += Number(delivery);
+      }
+    }
+    const url = `/products/${id}/movements?locationId=${shop}&date_from=${from}&date_to=${to}`;
+    const card = await ok(url);
+    expect(card, from + ' ' + card.product.sku).toMatchObject({
+      opening_balance: opening.toFixed(4), total_in: inbound.toFixed(4), total_out: outbound.toFixed(4),
+      closing_balance: onHand.toFixed(4), onHand: onHand.toFixed(4), reconciliation: { matches: true },
+      sales: [{ documents: sales, quantity: sales.toFixed(4) }], purchases: [{ documents: receipts }],
+    });
+    expect(opening + inbound - outbound).toBe(onHand);
+    // Cross month-end page boundaries without re-reading the full year.
+    if (from.slice(0, 7) !== to.slice(0, 7)) return;
+    let running = opening;
+    const ids = new Set<string>();
+    for (let page = 1; page <= Math.ceil(card.total / card.pageSize); ++page) {
+      const data = page === 1 ? card : await ok(url + '&page=' + page);
+      for (const line of data.items) {
+        running += Number(line.quantity_delta);
+        expect(line.running_balance, line.reference).toBe(running.toFixed(4));
+        ids.add(line.id);
+      }
+    }
+    expect(ids.size).toBe(card.total);
+    expect(running).toBe(onHand);
+  }
   const pay = (kind: string, amount: number, extra = {}) =>
     ok('/workflows/payments', {
       clientKey: randomUUID(),
@@ -146,6 +189,7 @@ it('reconciles every drawer, month and the complete 2025 retail year', async () 
     ] as const) {
       const row = stock.items.find((x: { sku: string }) => x.sku === sku);
       expect.soft(row, to + ' ' + sku).toMatchObject({ onHand: quantity + '.0000', estimatedValue: fixed4(cost) });
+      await checkCard(sku === 'TEA' ? teaId : tinId, from, to, quantity);
     }
     // Log only synthetic aggregates so the two runs can be compared directly.
     console.log(

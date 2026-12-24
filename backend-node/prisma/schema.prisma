@@ -716,6 +716,7 @@ model TransferLine {
   eventLines TransferEventLine[]
   @@unique([businessId,transferId,productId])
   @@unique([businessId,transferId,id])
+  @@index([businessId,productId])
   @@map("transfer_lines")
 }
 model TransferEvent {
@@ -864,6 +865,7 @@ model SalePayment {
 }
 
 model Adjustment {
+ invoiceCancellation Boolean @default(false) @map("invoice_cancellation")
  id String @id @default(uuid()) @db.Uuid
  businessId String @map("business_id") @db.Uuid
  locationId String @map("location_id") @db.Uuid
@@ -915,6 +917,7 @@ model AdjustmentLine {
  document Adjustment @relation(fields:[businessId,documentId],references:[businessId,id],onDelete:Restrict)
  product Product @relation(fields:[businessId,productId],references:[businessId,id],onDelete:Restrict)
  @@index([businessId,sourceLineId])
+ @@index([businessId,productId])
  @@map("adjustment_lines")
 }
 model MoneyEntry {

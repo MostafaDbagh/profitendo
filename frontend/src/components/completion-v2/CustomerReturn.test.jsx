@@ -49,7 +49,9 @@ test('invoice cancellation uses all remaining quantities, including fractions, i
  expect(host.querySelector('input[type=checkbox],input[id^="return-quantity"]')).toBeNull();
  expect(host.textContent).toContain('Already returned');
  expect(host.querySelector('#return-reason').value).toBe('Invoice cancellation');
+ expect(host.querySelector('select')).toBeNull();
  await submit();
+ expect(api.mock.calls[0][1].body.invoiceCancellation).toBe(true);
  expect(api.mock.calls[0][1].body.lines).toEqual([
   {productId:'p',sourceLineId:'line',quantity:'2.0000',condition:'RESTOCK'},
   {productId:'p3',sourceLineId:'third',quantity:'0.7500',condition:'RESTOCK'},
@@ -108,4 +110,19 @@ test('a viewer selects the original sale before seeing its read-only receipt',as
  await chooseInvoice(source.reference);
  expect(host.querySelector('[data-testid="sale-receipt"]').textContent).toContain('Main shop');
  expect(host.querySelector('input')).toBeNull();expect(api).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+ ['CUSTOMER_RETURN','ar','DRAFT','مراجعة إلغاء الفاتورة'],
+ ['CUSTOMER_RETURN','ar','COMPLETED','تم إلغاء الفاتورة'],
+ ['CUSTOMER_RETURN','en','CANCELLED','Cancellation request withdrawn'],
+ ['SUPPLIER_RETURN','en','DRAFT','Review invoice cancellation'],
+ ['SUPPLIER_RETURN','en','COMPLETED','Invoice cancelled'],
+ ['SUPPLIER_RETURN','ar','CANCELLED','أُلغي طلب الإلغاء'],
+])('distinguishes an invoice reversal from a return or withdrawal (%s %s %s)',async(kind,lang,status,title)=>{
+ const doc={id:'r',kind,status,invoiceCancellation:true,reference:'R1',capabilities:{confirm:false,cancel:false},lines:[]};
+ await render(<AdjustmentDetail {...{doc,api,c,lang,done}} close={()=>{}}/>,lang);
+ expect(host.querySelector('h3').textContent).toBe(title);
+ expect(host.textContent).not.toMatch(/Return confirmed|تم تأكيد الإرجاع/);
+ if(kind==='SUPPLIER_RETURN'&&status==='DRAFT')expect(host.textContent).toContain('FIFO');
 });

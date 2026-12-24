@@ -23,6 +23,8 @@ import Payments from '../components/completion-v2/Payments';
 
 import Sales from '../components/sales-v2/Sales';
 
+import ProductMovementPage from '../components/catalogue-v2/ProductMovementPage';
+import {canViewMovements} from '../components/catalogue-v2/ProductMovement';
 import Inventory from '../components/operations-v2/Inventory';
 import Suppliers from '../components/operations-v2/Suppliers';
 import Purchases from '../components/operations-v2/Purchases';
@@ -51,7 +53,7 @@ const Reports = deferredScreen(() => import('../components/completion-v2/Reports
 const Team = deferredScreen(() => import('../components/business-v2/Team'));
 const Dashboard = deferredScreen(() => import('../components/business-v2/Dashboard'));
 
-const sections = [ ['dashboard',null,BarChart3], ['guidance',null,BookOpen], ['reports','reports.view',BarChart3], ['catalogue','catalogue.view',Package], ['sales','sales.view',ShoppingCart], ['customers','customers.view',Users], ['purchases','purchasing.view',ShoppingBag], ['inventory','inventory.view',Boxes], ['returns','returns.view',RotateCcw], ['expenses','payments.view',Receipt], ['payments','payments.view',Wallet], ['counts','counts.view',ClipboardCheck], ['damage','damage.view',Package], ['transfers','transfers.view',ArrowLeftRight], ['suppliers','suppliers.view',Users], ['partners','business.edit',Handshake], ['accounts','business.edit',BookOpen], ['locations','locations.view',Building2], ['billing','billing.manage',ShieldCheck], ['team','team.view',Users], ['roles','roles.view',ShieldCheck], ['audit','audit.view',History], ['contactSupport',null,Headset], ['security',null,ShieldCheck], ['settings','business.view',SettingsIcon] ];
+const sections = [ ['dashboard',null,BarChart3], ['guidance',null,BookOpen], ['reports','reports.view',BarChart3], ['catalogue','catalogue.view',Package], ['sales','sales.view',ShoppingCart], ['customers','customers.view',Users], ['productMovement','inventory.view',History], ['purchases','purchasing.view',ShoppingBag], ['inventory','inventory.view',Boxes], ['returns','returns.view',RotateCcw], ['expenses','payments.view',Receipt], ['payments','payments.view',Wallet], ['counts','counts.view',ClipboardCheck], ['damage','damage.view',Package], ['transfers','transfers.view',ArrowLeftRight], ['suppliers','suppliers.view',Users], ['partners','business.edit',Handshake], ['accounts','business.edit',BookOpen], ['locations','locations.view',Building2], ['billing','billing.manage',ShieldCheck], ['team','team.view',Users], ['roles','roles.view',ShieldCheck], ['audit','audit.view',History], ['contactSupport',null,Headset], ['security',null,ShieldCheck], ['settings','business.view',SettingsIcon] ];
 function WorkspaceFailure({ error, c }) {
   const navigate = useNavigate();
   return <Feedback workspace error={error} c={c}
@@ -121,9 +123,13 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
       </PageContainer>
     </DraftScope.Provider>;
   }
-  const tabOrder = savedPreferences?.tabOrder ?? context.tabOrder ?? [];
+  const tabOrder = [...(savedPreferences?.tabOrder ?? context.tabOrder ?? [])];
+  const showMovement = canViewMovements(context);
+  // A previously customized sidebar should get the same initial placement.
+  if (showMovement && tabOrder.includes('customers') && !tabOrder.includes('productMovement'))
+    tabOrder.splice(tabOrder.indexOf('customers') + 1, 0, 'productMovement');
   const orderedSections = [...sections].sort((a,b) => {const rank = key => tabOrder.includes(key) ? tabOrder.indexOf(key) : key==='damage'&&tabOrder.includes('counts') ? tabOrder.indexOf('counts')+0.5 : tabOrder.length + sections.findIndex(([id])=>id===key);const bottom = ['contactSupport','security','settings'];if(bottom.includes(a[0])||bottom.includes(b[0]))return (bottom.includes(a[0])?100+bottom.indexOf(a[0]):0)-(bottom.includes(b[0])?100+bottom.indexOf(b[0]):0);return rank(a[0])-rank(b[0]);});
-  const availableTabs = orderedSections.filter(([key, permission]) => (!['partners','accounts'].includes(key) || context.role === 'OWNER') && (!permission || context.permissions[permission]));
+  const availableTabs = orderedSections.filter(([key, permission]) => (key !== 'productMovement' || showMovement) && (!['partners','accounts'].includes(key) || context.role === 'OWNER') && (!permission || context.permissions[permission]));
   const hiddenTabs = savedPreferences?.hiddenTabs ?? context.hiddenTabs ?? [];
   const ownerAsCashier = context.role === 'OWNER' && (savedPreferences?.ownerAsCashier ?? context.ownerAsCashier ?? false);
   const visible = availableTabs.filter(([key]) => ['dashboard','guidance','billing','contactSupport','security','settings'].includes(key) || (ownerAsCashier && cashierTabs.includes(key)) || !hiddenTabs.includes(key));
@@ -132,7 +138,7 @@ function BusinessWorkspace({ businessId, api, c, lang, onName, onLocations, loca
   // Sales history spans shops. Resolving the default shop must not restart
   // that request. An explicit shop switch still resets the checkout screen.
   const locationKey = current === 'inventory' ? activeLocation?.id : current === 'sales' ? locationId : '';
-  const Component = { dashboard:Dashboard,guidance:GettingStarted,contactSupport:ContactSupport,security:Security, reports:Reports, returns:Adjustments, counts:Adjustments, damage:Adjustments, payments:Payments, expenses:Payments, sales:Sales, customers:Customers, transfers:Transfers, inventory:Inventory, suppliers:Suppliers, partners:Partners, accounts:ChartAccounts, purchases:Purchases, catalogue: Catalogue, locations: Locations, billing: Subscription, settings: Settings, team: Team, roles: Roles, audit: Audit }[current];
+  const Component = { dashboard:Dashboard,guidance:GettingStarted,contactSupport:ContactSupport,security:Security, reports:Reports, returns:Adjustments, counts:Adjustments, damage:Adjustments, payments:Payments, expenses:Payments, sales:Sales, customers:Customers, productMovement:ProductMovementPage, transfers:Transfers, inventory:Inventory, suppliers:Suppliers, partners:Partners, accounts:ChartAccounts, purchases:Purchases, catalogue: Catalogue, locations: Locations, billing: Subscription, settings: Settings, team: Team, roles: Roles, audit: Audit }[current];
   const ar = lang === 'ar';
   const direction = ar ? 'rtl' : 'ltr';
   const menuLabel = ar ? 'قائمة التنقل' : 'Navigation menu';

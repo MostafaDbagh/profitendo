@@ -85,7 +85,11 @@ export class WorkflowService{
  const aliases=await receiptAliases(tx,bid,rows.map(r=>r.sourceReference));
  return {page,pageSize:25,total:await tx.adjustment.count({where:filter}),items:rows.map(({clientKey,requestHash,total,...d})=>({...d,sourceReference:aliases.get(d.sourceReference)??d.sourceReference,...(kind==='SUPPLIER_RETURN'&&!access.permissions['catalogue.cost']?{}:{total})}))};});}
  async create(ctx:AuthContext,bid:string,input:AdjustmentInput,retry=true):Promise<Awaited<ReturnType<typeof present>>>{
-  try{return await this.auth.transaction(async tx=>{
+  try{return await this.auth.transaction(tx=>this.createInTransaction(tx,ctx,bid,input));}
+  catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.create(ctx,bid,input,false);throw e;}
+ }
+ // The catalogue can create and post opening stock in its product transaction.
+ async createInTransaction(tx:Tx,ctx:AuthContext,bid:string,input:AdjustmentInput){
    const a=await requireLocation(this.auth,tx,ctx,bid,input.locationId,permission(input.kind,'create'),false);if(!a.permissions[permission(input.kind,'view')])fail('FORBIDDEN',403);
    if(input.kind==='SUPPLIER_RETURN'&&!a.permissions['purchasing.view'])fail('FORBIDDEN',403);
    const prior=await tx.adjustment.findUnique({where:{businessId_clientKey:{businessId:bid,clientKey:input.clientKey}},include:{lines:true}});if(prior){if(prior.requestHash!==hash(input))fail('IDEMPOTENCY_CONFLICT');return present(tx,prior,a);}
@@ -101,7 +105,17 @@ export class WorkflowService{
      productId:l.productId,sourceLineId:l.id,quantity:l.remaining,condition:'RESTOCK' as const,
     }));
     if(!entries.length)fail('RETURN_QUANTITY_EXCEEDED');
-   }else entries=input.lines;
+   }else {
+    entries=input.lines;
+    if(input.invoiceCancellation){
+     if(!source||!input.sourceId)fail('NOT_FOUND',404);
+     // Cancellation reverses all and only the unreturned quantity. Ordinary
+     // full returns are still returns, even when their quantities match.
+     const current=await this.remaining(tx,bid,input.kind,input.sourceId,source.lines);
+     const requested=new Map(entries.map(l=>[l.sourceLineId,scaled(l.quantity)]));
+     if(current.lines.some(l=>scaled(l.remaining)!==(requested.get(l.id)??0n)))fail('RETURN_QUANTITY_EXCEEDED');
+    }
+   }
    for(const entry of entries){
     const p=await tx.product.findFirst({where:{businessId:bid,id:entry.productId}});if(!p)fail('PRODUCT_NOT_FOUND',404);
     if(p.deletedAt&&!(input.kind==='CUSTOMER_RETURN'&&entry.condition==='DAMAGED'))fail('PRODUCT_DELETED');
@@ -114,11 +128,13 @@ export class WorkflowService{
     const delta=input.kind==='COUNT'?scaled(entry.quantity)-scaled(expected):input.kind==='DAMAGE'||input.kind==='SUPPLIER_RETURN'?-scaled(entry.quantity):entry.condition==='DAMAGED'?0n:scaled(entry.quantity);total+=scaled(amount);
     lines.push({businessId:bid,productId:p.id,sourceLineId:entry.sourceLineId??null,name:origin?.name??p.name,sku:origin?.sku??p.sku,unit:origin?.unit??p.unit,quantity:entry.quantity,condition:entry.condition,expected,snapshotToken,delta:fixed(delta),amount,tax,unitCost:origin?.unitCost??p.purchasePrice.toFixed(4)});
    }
-   const id=randomUUID();await tx.adjustment.create({data:{id,businessId:bid,locationId:input.locationId,kind:input.kind,sourceId:input.sourceId??null,sourceReference:source?.reference??'',reference:`${input.kind}-${id.slice(0,8).toUpperCase()}`,locationName:a.location.name,clientKey:input.clientKey,requestHash:hash(input),reason:input.reason,currency:source?.currency??a.business.baseCurrency,currencyDigits:digits,total:checked(total),actorId:ctx.user.id,actorName:ctx.user.name}});
+   const id=randomUUID();await tx.adjustment.create({data:{id,businessId:bid,locationId:input.locationId,kind:input.kind,invoiceCancellation:!!input.invoiceCancellation,sourceId:input.sourceId??null,sourceReference:source?.reference??'',reference:`${input.kind}-${id.slice(0,8).toUpperCase()}`,locationName:a.location.name,clientKey:input.clientKey,requestHash:hash(input),reason:input.reason,currency:source?.currency??a.business.baseCurrency,currencyDigits:digits,total:checked(total),actorId:ctx.user.id,actorName:ctx.user.name}});
    await tx.adjustmentLine.createMany({data:lines.map(l=>({...l,documentId:id}))});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'adjustment.created',targetId:id,changes:{kind:input.kind}}});return present(tx,await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
-  });}catch(e){if(retry&&(e as {code?:string}).code==='P2002')return this.create(ctx,bid,input,false);throw e;}
  }
- async transition(ctx:AuthContext,bid:string,id:string,input:{revision:number;action:'confirm'|'cancel'}){return this.auth.transaction(async tx=>{
+ async transition(ctx:AuthContext,bid:string,id:string,input:{revision:number;action:'confirm'|'cancel'}){
+  return this.auth.transaction(tx=>this.transitionInTransaction(tx,ctx,bid,id,input));
+ }
+ async transitionInTransaction(tx:Tx,ctx:AuthContext,bid:string,id:string,input:{revision:number;action:'confirm'|'cancel'}){
   const {doc:d,access:a}=await this.doc(tx,ctx,bid,id,true);
   if(input.action==='cancel'&&!a.permissions[permission(d.kind,'delete')])fail('FORBIDDEN',403);
   if(input.action==='confirm'){await requireLocation(this.auth,tx,ctx,bid,d.locationId,permission(d.kind,'approve'),false);if(d.kind==='SUPPLIER_RETURN'&&!a.permissions['purchasing.manage'])fail('FORBIDDEN',403);}else if(!(d.actorId===a.user.id&&a.permissions[permission(d.kind,'create')]||a.permissions[permission(d.kind,'approve')]))fail('FORBIDDEN',403);
@@ -127,6 +143,7 @@ export class WorkflowService{
   if(input.action==='confirm'){
    if(a.location.archivedAt)fail('LOCATION_ARCHIVED');await entitled(tx,bid);
    const source=d.sourceId?await this.source(tx,ctx,bid,d.kind,d.sourceId):null;let total=0n,returnedTax=0n,stock=0n,recoveredCost=0n;
+   const movementType=d.invoiceCancellation?(d.kind==='CUSTOMER_RETURN'?'SALE_CANCEL':'PURCHASE_CANCEL'):d.kind;
    for(const l of [...d.lines].sort((a,b)=>a.productId.localeCompare(b.productId)||a.id.localeCompare(b.id))){
     let amount=l.amount.toFixed(4),tax=l.tax.toFixed(4);
     if(source){const origin=source.lines.find(x=>x.id===l.sourceLineId)!;const used=await this.used(tx,bid,origin.id);if(used.quantity+scaled(l.quantity.toFixed(4))>scaled(origin.quantity))fail('RETURN_QUANTITY_EXCEEDED');amount=credit(origin.total,origin.quantity,used.quantity,used.amount,scaled(l.quantity.toFixed(4)),d.currencyDigits);if(scaled(origin.total)>0n)tax=credit(origin.tax,origin.total,used.amount,used.tax,scaled(amount),d.currencyDigits);if(scaled(amount)!==scaled(l.amount.toFixed(4))||scaled(tax)!==scaled(l.tax.toFixed(4)))fail('RETURN_VALUE_CHANGED');}
@@ -156,7 +173,9 @@ export class WorkflowService{
     }
     returnedTax+=scaled(tax);
     if(!l.delta.isZero()){
-     const movement=await postStock(tx,{businessId:bid,locationId:d.locationId,productId:l.productId,delta:l.delta.toFixed(4),unitCost:l.unitCost.toFixed(4),layers,type:d.kind,sourceId:id,sourceLineId:l.id,reference:d.reference,actorId:ctx.user.id,notes:d.reason});
+     const movement=await postStock(tx,{businessId:bid,locationId:d.locationId,productId:l.productId,delta:l.delta.toFixed(4),unitCost:l.unitCost.toFixed(4),layers,type:movementType,
+      ...(movementType==='PURCHASE_CANCEL'&&l.sourceLineId&&{receiptLineId:l.sourceLineId}),
+      sourceId:id,sourceLineId:l.id,reference:d.reference,actorId:ctx.user.id,notes:d.reason});
      // A customer credit reverses the historical cost sold. The restocked
      // item may now have a different catalogue value, or a rounding remainder.
      const value=scaled(movement.costAmount!.toFixed(4));
@@ -195,6 +214,6 @@ export class WorkflowService{
    await tx.adjustment.update({where:{id},data:{total:checked(total),status:'COMPLETED',revision:{increment:1},completedBy:ctx.user.id,completedName:ctx.user.name,completedAt}});
    if(d.kind==='CUSTOMER_RETURN'&&d.sourceId)await reverseReturnedVisit(tx,bid,d.sourceId);
   }else await tx.adjustment.update({where:{id},data:{status:'CANCELLED',revision:{increment:1}}});
-  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:`adjustment.${input.action}`,targetId:id,changes:{kind:d.kind}}});return present(tx,await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
- });}
+  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:`adjustment.${input.action}`,targetId:id,changes:{kind:d.kind,...(d.invoiceCancellation&&{invoiceCancellation:true})}}});return present(tx,await tx.adjustment.findUniqueOrThrow({where:{id},include:{lines:true}}),a);
+ }
 }

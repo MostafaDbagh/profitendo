@@ -48,8 +48,8 @@ export function fifoLayerData(key:{businessId:string;locationId:string;productId
 export async function addLayers(tx:Tx,key:{businessId:string;locationId:string;productId:string},layers:CostSlice[],digits:number){
  for(const l of layers)await tx.fifoLayer.create({data:fifoLayerData(key,l,digits)});
 }
-export async function takeLayers(tx:Tx,key:{businessId:string;locationId:string;productId:string},amount:bigint,digits:number){
- const [slices] = await takeLayerBatch(tx, key, [{ productId: key.productId, amount }], digits);
+export async function takeLayers(tx:Tx,key:{businessId:string;locationId:string;productId:string},amount:bigint,digits:number,originId?:string){
+ const [slices] = await takeLayerBatch(tx, key, [{ productId: key.productId, amount }], digits, originId);
  return slices!;
 }
 
@@ -58,7 +58,7 @@ export async function takeLayers(tx:Tx,key:{businessId:string;locationId:string;
 // draw from the same layer. Return one cost history per original line.
 export async function takeLayerBatch(
   tx: Tx, { businessId, locationId }: { businessId: string; locationId: string },
-  lines: { productId: string; amount: bigint }[], digits: number,
+  lines: { productId: string; amount: bigint }[], digits: number, originId?: string,
 ) {
   type Request = { left: bigint; slices: CostSlice[] };
   const pending = new Map<string, Request[]>();
@@ -74,7 +74,10 @@ export async function takeLayerBatch(
   // and fulfilled products drop out before reading the next batch.
   while (pending.size) {
     const layers = await tx.fifoLayer.findMany({
-      where: { businessId, locationId, productId: { in: [...pending.keys()] }, remaining: { gt: 0 } },
+      // A receipt cancellation must undo that receipt's own layers. Fail
+      // atomically if earlier consumption left too little of that origin.
+      where: { businessId, locationId, productId: { in: [...pending.keys()] }, remaining: { gt: 0 },
+        ...(originId !== undefined && { originId }) },
       orderBy: [{ productId: 'asc' }, { acquiredAt: 'asc' }, { originOrder: 'asc' }, { id: 'asc' }],
       take: 512,
     });

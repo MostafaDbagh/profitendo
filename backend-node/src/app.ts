@@ -48,7 +48,7 @@ export function createApp(config: Pick<Config, 'CORS_ORIGINS'> & Partial<Pick<Co
   if(auth){
     const http=authHttp(auth);
     app.use(async(req,res,next)=>{
-      const heavy=req.path.startsWith('/api/')&&(/\/(reports|insights|product-imports)(\/|$)/.test(req.path)||req.query.export==='true');
+      const heavy=req.path.startsWith('/api/')&&(/\/(reports|insights|movements|product-imports)(\/|$)/.test(req.path)||req.query.export==='true');
       if(!heavy)return next();
       const context=await http.authenticateRequest(req,res);
       try{await auth.limit('heavy-api-user',context.user.id,30,60);}

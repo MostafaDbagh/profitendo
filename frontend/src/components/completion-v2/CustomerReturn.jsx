@@ -55,7 +55,7 @@ function returnRows(lines,fullReturn,previous=[]){
  return lines.filter(line=>scale(line.remaining)>0n).map(line=>{
   const prior=saved.get(line.id);
   return {...line,selected:fullReturn||!!prior?.selected,quantity:fullReturn?line.remaining:prior?.quantity||'',
-   condition:prior?.condition==='DAMAGED'?'DAMAGED':'RESTOCK'};
+   condition:!fullReturn&&prior?.condition==='DAMAGED'?'DAMAGED':'RESTOCK'};
  });
 }
 export function ReturnItems({source,invoice,api,c,lang,root,done,onBusy=()=>{},fullReturn=false}){
@@ -71,7 +71,7 @@ export function ReturnItems({source,invoice,api,c,lang,root,done,onBusy=()=>{},f
   const selected=rows.filter(r=>r.selected);
   if(!selected.length||selected.some(r=>scale(r.quantity)===null||scale(r.quantity)<=0n||scale(r.quantity)>scale(r.remaining))){setError('RETURN_INPUT_QUANTITY');return;}
   if(reason.trim().length<5){setError('RETURN_INPUT_REASON');return;}
-  const body={kind:'CUSTOMER_RETURN',locationId:source.locationId,sourceId:source.id,reason,lines:selected.map(r=>({productId:r.productId,sourceLineId:r.id,quantity:r.quantity,condition:r.condition}))};
+  const body={kind:'CUSTOMER_RETURN',...(fullReturn&&{invoiceCancellation:true}),locationId:source.locationId,sourceId:source.id,reason,lines:selected.map(r=>({productId:r.productId,sourceLineId:r.id,quantity:r.quantity,condition:r.condition}))};
   const next=JSON.stringify(body);if(next!==fingerprint.current){fingerprint.current=next;key.current=crypto.randomUUID();}
   draft.checkpoint({clientKey:key.current,fingerprint:fingerprint.current});
   posting.current=true;setBusy(true);onBusy(true);setError('');
@@ -91,8 +91,8 @@ export function ReturnItems({source,invoice,api,c,lang,root,done,onBusy=()=>{},f
       aria-label={`${ar?'إرجاع':'Return'} ${r.name}`} onChange={e=>update(r.id,{selected:e.target.checked})}/>{ar?'إرجاع الصنف':'Return item'}</label>}
     <span className="text-slate-600">{ar?'المتاح للإرجاع':'Available to return'}: <bdi>{available}</bdi></span>
    </div>
-   {r.selected&&<><div className="grid gap-3 sm:grid-cols-2">
-    {!fullReturn&&<Field id={`return-quantity-${i}`} label={`${ar?'الكمية المرتجعة':'Quantity returned'} (${unitLabel(r.unit,c)})`} required inputMode="decimal" pattern={decimalPattern} value={r.quantity} {...numericInput(value=>update(r.id,{quantity:value}))}/>}
+   {r.selected&&!fullReturn&&<><div className="grid gap-3 sm:grid-cols-2">
+    <Field id={`return-quantity-${i}`} label={`${ar?'الكمية المرتجعة':'Quantity returned'} (${unitLabel(r.unit,c)})`} required inputMode="decimal" pattern={decimalPattern} value={r.quantity} {...numericInput(value=>update(r.id,{quantity:value}))}/>
     <Select id={`return-condition-${i}`} label={ar?'حالة المنتج':'Item condition'} value={r.condition} onChange={e=>update(r.id,{condition:e.target.value})}>{['RESTOCK','DAMAGED'].map(k=><option value={k} key={k}>{c(k)}</option>)}</Select>
    </div>{r.condition==='DAMAGED'&&<p className="text-xs text-slate-600">{ar?'لن تُضاف هذه الكمية للمخزون القابل للبيع.':'These items will not be added to sellable stock.'}</p>}</>}
   </div>;
@@ -102,9 +102,10 @@ export function ReturnItems({source,invoice,api,c,lang,root,done,onBusy=()=>{},f
    <Receipt doc={invoice} {...{c,lang}} renderLineDetails={selection}/>
   </fieldset>
   {!rows.length?<p className={panelClass}>{ar?'أُرجعت جميع منتجات هذه الفاتورة. لا توجد كميات أخرى للإرجاع.':'All items from this sale have already been returned.'}</p>:<>
-   <Field id="return-reason" label={ar?'لماذا أُرجعت المنتجات؟':'Why were the items returned?'} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy} required minLength={5} maxLength={2000}/>
+   {fullReturn&&<p className="text-sm text-slate-600">{ar?'عند التأكيد تعود الكميات المتبقية إلى المخزون. للمنتجات التالفة اختر «إرجاع منتجات».':'Confirmation restores the remaining quantities to stock. For damaged products, use Return items.'}</p>}
+   <Field id="return-reason" label={fullReturn?(ar?'سبب إلغاء الفاتورة':'Reason for cancellation'):(ar?'لماذا أُرجعت المنتجات؟':'Why were the items returned?')} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy} required minLength={5} maxLength={2000}/>
    <button className={fullReturn?`${buttonClass} !bg-red-700 hover:!bg-red-800 focus-visible:!ring-red-600`:primaryClass}
-    disabled={busy||!rows.some(r=>r.selected)}><RotateCcw aria-hidden="true"/>{busy?c('saving'):fullReturn?(ar?'مراجعة المرتجع الكامل':'Review full return'):(ar?'مراجعة المبلغ والمخزون':'Review refund and stock')}</button>
+    disabled={busy||!rows.some(r=>r.selected)}><RotateCcw aria-hidden="true"/>{busy?c('saving'):fullReturn?(ar?'مراجعة إلغاء الفاتورة':'Review cancellation'):(ar?'مراجعة المبلغ والمخزون':'Review refund and stock')}</button>
   </>}
  </form>;
 }

@@ -13,7 +13,7 @@ if(!url||!new URL(url).pathname.endsWith('_test'))throw new Error('Dedicated TES
 const db=createDatabase(url),settings=readAuthSettings({AUTH_ENCRYPTION_KEY:randomBytes(32).toString('hex'),APP_ORIGIN:'http://localhost:3000'}),auth=new AuthService(db,settings);
 const app=createApp({CORS_ORIGINS:[settings.appOrigin]},pino({level:'silent'}),async()=>{},auth);
 const ids:string[]=[],bids:string[]=[];
-let owner:AuthContext,cashier:AuthContext,secondCashier:AuthContext,unassigned:AuthContext,foreign:AuthContext,admin:AuthContext,business:string,other:string,source:string,destination:string,foreignLocation:string,planId:string,product:string,hash:string;
+let historyOwner:AuthContext,owner:AuthContext,cashier:AuthContext,secondCashier:AuthContext,unassigned:AuthContext,foreign:AuthContext,admin:AuthContext,business:string,other:string,source:string,destination:string,foreignLocation:string,planId:string,product:string,hash:string;
 async function actor(role:'OWNER'|'CASHIER'|'SUPER_ADMIN',tenant=business,location?:string){
  const id=randomUUID();ids.push(id);const user=await db.authUser.create({data:{id,name:'Transfer tester',email:`${id}@example.test`,passwordHash:hash,emailVerifiedAt:new Date(),platformRole:role==='SUPER_ADMIN'?'SUPER_ADMIN':'USER',mfaSecret:encrypt(settings.key,'JBSWY3DPEHPK3PXP',`mfa:${id}`)}});
  if(role!=='SUPER_ADMIN'){const member=await db.membership.create({data:{businessId:tenant,userId:id,role}});if(location)await db.locationAssignment.create({data:{businessId:tenant,membershipId:member.id,locationId:location}});}
@@ -38,7 +38,7 @@ beforeAll(async()=>{
  source=(await db.location.create({data:{businessId:business,code:'SOURCE',name:'Main warehouse',kind:'SHOP'}})).id;
  destination=(await db.location.create({data:{businessId:business,code:'DEST',name:'Branch shop',kind:'SHOP'}})).id;
  foreignLocation=(await db.location.create({data:{businessId:other,code:'FOREIGN',name:'Foreign location',kind:'SHOP'}})).id;
- owner=await actor('OWNER');cashier=await actor('CASHIER',business,source);secondCashier=await actor('CASHIER',business,source);unassigned=await actor('CASHIER');foreign=await actor('OWNER',other);admin=await actor('SUPER_ADMIN');
+ historyOwner=await actor('OWNER');owner=await actor('OWNER');cashier=await actor('CASHIER',business,source);secondCashier=await actor('CASHIER',business,source);unassigned=await actor('CASHIER');foreign=await actor('OWNER',other);admin=await actor('SUPER_ADMIN');
  planId=(await db.billingPlan.create({data:{code:`transfer-${randomUUID()}`,name:'Transfer test',nameAr:'اختبار',tier:'PRO',priceMinor:4999,archivedAt:new Date(),trialDays:14,maxMembers:20,maxWarehouses:10,maxShops:10}})).id;
  await db.businessSubscription.createMany({data:bids.map(businessId=>({businessId,planId,trialStartedAt:new Date(),trialEndsAt:new Date(Date.now()+86400000)}))});
  product=await funded('1000');
@@ -72,6 +72,251 @@ async function adjustment(kind:string,lines:any[],extra:object={},who=owner){if(
 const approve=(doc:any,who=owner)=>write(`/adjustments/${doc.id}/status`,{revision:doc.revision,action:'confirm',confirm:true},who);
 async function receipt(){const p=await funded('100'),supplier=await db.supplier.create({data:{businessId:business,code:`S-${randomUUID().slice(0,8).toUpperCase()}`,name:'Test supplier'}});const d=await api('/operations/purchases',{clientKey:randomUUID(),kind:'RECEIPT',locationId:source,supplierId:supplier.id,documentDate:'2026-11-11',lines:[{productId:p,quantity:'10',unitCost:'10'}]});expect(d.status,d.text).toBe(201);const pending=await api(`/operations/purchases/${d.body.id}/status`,{revision:0,action:'submit',confirm:true});expect(pending.status,pending.text).toBe(200);const done=await api(`/operations/purchases/${d.body.id}/status`,{revision:pending.body.revision,action:'confirm',confirm:true});expect(done.status,done.text).toBe(200);return done.body;}
 const pay=(kind:string,amount:string,extra:object={})=>write('/payments',{clientKey:randomUUID(),kind,locationId:source,amount,method:'CARD',reference:'Terminal record',reason:'Verified payment record',confirm:true,...extra});
+// Give the additional history requests a separate per-process HTTP budget.
+const historyApp=createApp({CORS_ORIGINS:[settings.appOrigin]},pino({level:'silent'}),async()=>{},auth);
+const mismatches = (id:string, who:AuthContext) =>
+ request(historyApp).get(`/api/businesses/${business}/products/movements/mismatches?locationId=${id}`).set('Cookie',cookie(who));
+const movements = (id:string, query='', who=historyOwner, bid=business) =>
+ request(historyApp).get(`/api/businesses/${bid}/products/${id}/movements${query}`).set('Cookie',cookie(who));
+
+it('product movements require an active Growth or Pro plan, stock permission and the right tenant',async()=>{
+ const reviewer=await actor('OWNER');
+ const p=await db.product.create({data:{businessId:business,sku:'NO-STOCK',name:'No stock',unit:'KG',purchasePrice:'0',sellingPrice:'0'}});
+ const empty=await movements(p.id);
+ expect(empty.status,empty.text).toBe(200);
+ expect(empty.body).toMatchObject({product:{id:p.id,createdAt:p.createdAt.toISOString()},firstStockAt:null,total:0,items:[],sales:[],purchases:[],onHand:'0.0000'});
+ expect((await movements(p.id,'',admin)).status).toBe(403);
+ expect((await movements(p.id,'',foreign)).status).toBe(403);
+ expect((await movements(p.id,'',foreign,other)).status).toBe(404);
+ expect((await movements(p.id,'',secondCashier)).status).toBe(403);
+ expect((await movements(p.id,'?locationId='+foreignLocation)).status).toBe(404);
+ expect((await movements(p.id,'?from=2026-11-11&to=2026-11-10')).status).toBe(422);
+ expect((await movements(p.id,'?page=0')).status).toBe(422);
+ expect((await movements(p.id,'?date_from=2026-12-02&date_to=2026-12-01',reviewer)).status).toBe(422);
+ expect((await movements(p.id,'?from=2026-12-01&date_from=2026-12-02',reviewer)).status).toBe(422);
+ expect((await mismatches(foreignLocation,reviewer)).status).toBe(404);
+ expect((await mismatches(source,admin)).status).toBe(403);
+ const changeTier=(tier:string)=>db.billingPlan.update({where:{id:planId},data:{tier}});
+ const trial=await db.businessSubscription.findUniqueOrThrow({where:{businessId:business}});
+ try {
+  await changeTier('STARTER');
+  expect((await movements(p.id)).body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+  expect((await mismatches(source,reviewer)).body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+  const restricted=await api('/products',{name:'Restricted opening',clientKey:randomUUID(),purchasePrice:'1',
+   openingStock:{locationId:source,quantity:'10',confirm:true}});
+  expect(restricted.body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+  await changeTier('GROWTH');
+  expect((await movements(p.id)).status).toBe(200);
+  await db.businessSubscription.update({where:{businessId:business},data:{
+   trialStartedAt:new Date(Date.now()-86400000),trialEndsAt:new Date(Date.now()-1000)}});
+  expect((await movements(p.id)).body.error.code).toBe('PLAN_FEATURE_REQUIRED');
+ } finally {
+  await changeTier('PRO');
+  await db.businessSubscription.update({where:{businessId:business},data:{
+   trialStartedAt:trial.trialStartedAt,trialEndsAt:trial.trialEndsAt}});
+ }
+});
+
+it('product movements count posted invoices once, keep returns separate and scope balances before filtering',async()=>{
+ const received=await receipt(),productId=received.lines[0].productId;
+ const pending=await api('/operations/purchases',{clientKey:randomUUID(),kind:'RECEIPT',locationId:source,
+  supplierId:received.supplierId,documentDate:'2026-11-11',lines:[{productId,quantity:'11'}]});
+ expect(pending.status,pending.text).toBe(201);
+ expect((await api(`/operations/purchases/${pending.body.id}/status`,{revision:0,action:'submit',confirm:true})).body.status).toBe('PENDING');
+ const pack=await db.productPack.create({data:{businessId:business,productId,name:'Pair',baseQuantity:'2'}});
+ const input={locationId:source,customerName:'Movement buyer',lines:[{productId,packId:pack.id,quantity:'2'},{productId,quantity:'1.25'}]};
+ const draft=await api('/sales',{...input,clientKey:randomUUID()});
+ expect(draft.status,draft.text).toBe(201);
+ const paid=await api(`/sales/${draft.body.id}/checkout`,{clientKey:randomUUID(),revision:0,expectedTotal:draft.body.total,
+  payment:{method:'CARD',received:draft.body.total,reference:'Movement terminal'},confirm:true});
+ expect(paid.status,paid.text).toBe(200);
+ expect((await api('/sales',{...input,clientKey:randomUUID()})).status).toBe(201);
+ const damaged=await adjustment('CUSTOMER_RETURN',[{productId,sourceLineId:paid.body.lines[0].id,quantity:'1',condition:'DAMAGED'}],{sourceId:paid.body.id});
+ expect((await approve(damaged)).status).toBe(200);
+ await auth.transaction(tx=>postStock(tx,{businessId:business,productId,locationId:destination,type:'OPENING',delta:'8.5',
+  sourceId:randomUUID(),sourceLineId:randomUUID(),actorId:owner.user.id,reference:'Private branch',notes:''}));
+ const result=await movements(productId);
+ expect(result.status,result.text).toBe(200);
+ expect(result.body).toMatchObject({total:6,onHand:'113.2500',firstStockAt:expect.any(String),
+  purchases:[{documents:1,quantity:'10.0000'}],sales:[{documents:1,quantity:'5.2500'}],customerReturns:[{documents:1,quantity:'1.0000'}]});
+ expect(result.body.items).toEqual(expect.arrayContaining([
+  expect.objectContaining({type:'SALE_RETURN',quantity:'1.0000',change:'0.0000',balance:'104.7500'}),
+  expect.objectContaining({type:'PURCHASE',reference:received.reference,party:'Test supplier',amount:'100.0000',invoiceDay:'2026-11-11'}),
+  expect.objectContaining({type:'SALE',party:'Movement buyer',amount:'48.0000',pack:'Pair'}),
+ ]));
+ const filtered=await movements(productId,`?type=SALE&locationId=${source}`);
+ expect(filtered.body).toMatchObject({total:2,onHand:'104.7500',purchases:[{documents:1}]});
+ const [firstSale,lastSale]=filtered.body.items;
+ expect(firstSale.running_balance).toBe(firstSale.change==='-4.0000'?'106.0000':'108.7500');
+ expect(lastSale).toMatchObject({balance:'104.7500',running_balance:'104.7500'});
+ expect(filtered.body).toMatchObject({total_in:'110.0000',total_out:'5.2500',closing_balance:'104.7500',reconciliation:{matches:true}});
+ const before=await movements(productId,'?to=2001-01-01');
+ expect(before.body).toMatchObject({items:[],total:0,sales:[],purchases:[],onHand:'113.2500',firstStockAt:result.body.firstStockAt});
+ const worker=await actor('CASHIER',business,source);
+ await db.membership.updateMany({where:{userId:worker.user.id,businessId:business},data:{permissionOverrides:{
+  'inventory.view':true,'purchasing.view':true,'sales.view':false,'customers.view':false,'suppliers.view':false}}});
+ const limited=await movements(productId,'',worker);
+ expect(limited.body).toMatchObject({total:5,onHand:'104.7500',locations:[{id:source}]});
+ expect(limited.body).not.toHaveProperty('sales');
+ expect(limited.text).not.toMatch(/Private branch|Movement buyer|Test supplier|"amount"|"price"|"costAmount"|Branch shop/);
+ expect((await movements(productId,'?locationId='+destination,worker)).status).toBe(404);
+ const locked=await actor('OWNER');
+ await db.authUser.update({where:{id:locked.user.id},data:{ownerPinHash:hash}});
+ const lockedHistory=await movements(productId,'',locked);
+ expect(lockedHistory.body.total).toBe(6);
+ expect(lockedHistory.text).not.toMatch(/"price"|"amount"/);
+});
+
+it('product movements preserve historical units, stable pages and totals beyond the visible page',async()=>{
+ const doc=await receipt(),id=doc.lines[0].productId;
+ await db.product.update({where:{id},data:{unit:'KG'}});
+ const createdAt=new Date('2099-12-31T00:00:00Z');
+ await db.stockMovement.createMany({data:Array.from({length:26},(_,index)=>({
+  businessId:business,locationId:source,productId:id,type:'COUNT',quantity:'0.0001',
+  actorId:owner.user.id,reference:'fixture-'+index,sourceId:randomUUID(),sourceLineId:randomUUID(),createdAt,
+ }))});
+ await db.stockBalance.updateMany({where:{businessId:business,productId:id},data:{onHand:'110.0026',reserved:'1'}});
+ const first=(await movements(id)).body,second=(await movements(id,'?page=2')).body;
+ expect(first).toMatchObject({total:28,available:'109.0026',purchases:[{documents:1,quantity:'10.0000',unit:'PIECE'}]});
+ expect(second.purchases).toEqual(first.purchases);
+ expect(first.items).toHaveLength(25);
+ expect(second.items).toHaveLength(3);
+ expect(first.items[0].unit).toBe('PIECE');
+ expect(first.items[24]).toMatchObject({type:'ADJUSTMENT_IN',unit:'KG',running_balance:'110.0023'});
+ expect(second.items[0].running_balance).toBe('110.0024');
+ expect(second.items[2].running_balance).toBe('110.0026');
+ expect(second).toMatchObject({opening_balance:'0.0000',closing_balance:'110.0026',reconciliation:{matches:true}});
+ const ids=[...first.items.slice(2),...second.items].map(row=>row.id);
+ expect(ids).toEqual([...ids].sort());
+ expect(new Set([...first.items,...second.items].map(r=>r.id)).size).toBe(28);
+});
+
+it('product movements reconcile inclusive document days, opening carry, hidden types and later changes against inventory',async()=>{
+ const reviewer=await actor('OWNER');
+ const receiptDoc=await receipt(),productId=receiptDoc.lines[0].productId;
+ const rows=[
+  {type:'OPENING',quantity:'7.0010',day:'2026-11-10T23:59:59.999Z'},
+  {type:'DAMAGE',quantity:'-1.0001',day:'2026-11-11T00:00:00.000Z'},
+  {type:'COUNT',quantity:'0.0002',day:'2026-11-11T23:59:59.999Z'},
+  {type:'DAMAGE',quantity:'-2.0000',day:'2026-11-12T00:00:00.000Z'},
+ ];
+ await db.stockMovement.createMany({data:rows.map(({day,...row})=>({
+  ...row,createdAt:new Date(day),businessId:business,locationId:source,productId,reference:'period test',
+  sourceId:randomUUID(),sourceLineId:randomUUID(),actorId:owner.user.id,
+ }))});
+ await db.stockBalance.updateMany({where:{businessId:business,productId},data:{onHand:'114.0011',reserved:'7'}});
+ const query='?locationId='+source+'&date_from=2026-11-11&date_to=2026-11-11';
+ const period=await movements(productId,query,reviewer);
+ expect(period.status,period.text).toBe(200);
+ expect(period.body).toMatchObject({
+  total:3,opening_balance:'7.0010',total_in:'10.0002',total_out:'1.0001',closing_balance:'16.0011',
+  onHand:'114.0011',available:'107.0011',purchases:[{documents:1,quantity:'10.0000'}],
+  reconciliation:{matches:true,inventory_at_end:'16.0011',net_after_period:'98.0000',difference:'0.0000',mismatches:[]},
+  items:[
+   {type:'DAMAGE',created_at:'2026-11-11T00:00:00.000Z',quantity_delta:'-1.0001',running_balance:'6.0009'},
+   {type:'ADJUSTMENT_IN',running_balance:'6.0011'},
+   {type:'PURCHASE',document_date:'2026-11-11',running_balance:'16.0011'},
+  ],
+ });
+ const filtered=await movements(productId,query+'&type=PURCHASE',reviewer);
+ expect(filtered.body).toMatchObject({total:1,opening_balance:'7.0010',total_out:'1.0001',closing_balance:'16.0011',
+  items:[{running_balance:'16.0011'}],reconciliation:{matches:true}});
+ const empty=await movements(productId,'?from=2099-01-01&to=2099-01-31',reviewer);
+ expect(empty.body).toMatchObject({items:[],opening_balance:'114.0011',closing_balance:'114.0011',total_in:'0.0000',total_out:'0.0000'});
+ const all=await movements(productId,'?locationId='+source,reviewer);
+ const inventory=await request(historyApp).get(`/api/businesses/${business}/operations/inventory?locationId=${source}&search=${receiptDoc.lines[0].sku}`).set('Cookie',cookie(reviewer));
+ expect(inventory.status,inventory.text).toBe(200);
+ expect(inventory.body.items[0].onHand).toBe('114.0011');
+ expect(all.body.closing_balance).toBe(inventory.body.items[0].onHand);
+ expect(all.body.items.at(-1).running_balance).toBe(all.body.closing_balance);
+});
+
+it('product movements flag even offsetting location differences and inventory without history, within scope',async()=>{
+ const reviewer=await actor('OWNER'),productId=await funded('5');
+ await db.stockBalance.create({data:{businessId:business,locationId:destination,productId,onHand:'0.0001'}});
+ const sourceBalance={businessId:business,locationId:source,productId};
+ await db.stockBalance.updateMany({where:sourceBalance,data:{onHand:'4.9999'}});
+ try {
+  const report=await movements(productId,'',reviewer);
+  expect(report.body).toMatchObject({onHand:'5.0000',closing_balance:'5.0000',
+   reconciliation:{matches:false,difference:'0.0000',mismatches:expect.arrayContaining([
+    expect.objectContaining({locationId:source,difference:'-0.0001'}),
+    expect.objectContaining({locationId:destination,difference:'0.0001'}),
+   ])}});
+  const location=await movements(productId,'?locationId='+destination,reviewer);
+  expect(location.body).toMatchObject({items:[],closing_balance:'0.0000',onHand:'0.0001',
+   reconciliation:{matches:false,difference:'0.0001',mismatches:[{locationId:destination}]}});
+  const check=await mismatches(source,reviewer);
+  expect(check.status,check.text).toBe(200);
+  expect(check.body.items).toContainEqual(expect.objectContaining({id:productId,difference:'-0.0001'}));
+  const worker=await actor('CASHIER',business,source);
+  await db.membership.updateMany({where:{userId:worker.user.id,businessId:business},data:{permissionOverrides:{'inventory.view':true}}});
+  expect((await mismatches(destination,worker)).status).toBe(404);
+  expect((await movements(productId,'',worker)).body.reconciliation.mismatches).toEqual([
+   expect.objectContaining({locationId:source,difference:'-0.0001'})]);
+ } finally {
+  await db.stockBalance.updateMany({where:sourceBalance,data:{onHand:'5'}});
+  await db.stockBalance.deleteMany({where:{businessId:business,locationId:destination,productId}});
+ }
+ expect((await mismatches(source,reviewer)).body.total).toBe(0);
+});
+
+it('product movements post opening stock once at product creation and roll back an invalid location',async()=>{
+ const input={name:'Opening test',sku:'OPEN-ITEM',purchasePrice:'2',sellingPrice:'3',clientKey:randomUUID(),
+  openingStock:{locationId:source,quantity:'3.125',confirm:true}};
+ const wrong=await api('/products',{...input,openingStock:{...input.openingStock,locationId:foreignLocation}});
+ expect(wrong.status,wrong.text).toBe(404);
+ expect(await db.product.count({where:{businessId:business,sku:input.sku}})).toBe(0);
+ const saved=await api('/products',input);
+ expect(saved.status,saved.text).toBe(201);
+ expect((await api('/products',input)).body.id).toBe(saved.body.id);
+ expect((await api('/products',{...input,openingStock:{...input.openingStock,quantity:'4'}})).status).toBe(409);
+ const result=await movements(saved.body.id);
+ expect(result.body).toMatchObject({total:1,onHand:'3.1250',purchases:[],items:[{type:'OPENING_BALANCE',change:'3.1250'}]});
+ const up=await adjustment('COUNT',[{productId:saved.body.id,quantity:'4.25'}]);
+ expect((await approve(up)).status).toBe(200);
+ expect((await movements(saved.body.id,'?type=ADJUSTMENT_IN')).body).toMatchObject({
+  total:1,items:[{change:'1.1250',balance:'4.2500'}]});
+});
+
+it('product movements distinguish returns from explicit cancellation of completed sales and receipts',async()=>{
+ const sale=await sold('5'),line=sale.lines[0],productId=line.productId;
+ const selected={productId,sourceLineId:line.id,quantity:'1'};
+ const invalid=await write('/adjustments',{clientKey:randomUUID(),locationId:source,kind:'CUSTOMER_RETURN',sourceId:sale.id,
+  invoiceCancellation:true,reason:'Invalid partial reversal',lines:[selected]});
+ expect(invalid.body.error.code).toBe('RETURN_QUANTITY_EXCEEDED');
+ const partial=await adjustment('CUSTOMER_RETURN',[selected],{sourceId:sale.id});
+ expect((await approve(partial)).status).toBe(200);
+ const reversal=await adjustment('CUSTOMER_RETURN',[{...selected,quantity:'4'}],{sourceId:sale.id,invoiceCancellation:true});
+ expect((await movements(productId,'?type=SALE_CANCEL')).body.total).toBe(0);
+ expect((await approve(reversal)).status).toBe(200);
+ expect((await approve(reversal)).status).toBe(200);
+ expect((await movements(productId)).body).toMatchObject({
+  onHand:'100.0000',sales:[{documents:1,quantity:'5.0000'}],customerReturns:[{quantity:'1.0000'}],
+  saleCancellations:[{documents:1,quantity:'4.0000'}],items:expect.arrayContaining([
+   expect.objectContaining({type:'SALE_CANCEL',change:'4.0000',sourceReference:sale.reference}),
+   expect.objectContaining({type:'SALE_RETURN',change:'1.0000'}),
+   expect.objectContaining({type:'SALE',change:'-5.0000'}),
+  ]),
+ });
+ const purchase=await receipt(),p=purchase.lines[0];
+ const returned=await adjustment('SUPPLIER_RETURN',[{productId:p.productId,sourceLineId:p.id,quantity:'2'}],{sourceId:purchase.id});
+ expect((await approve(returned)).status).toBe(200);
+ const remaining=await get('/adjustments/source/'+purchase.id+'?kind=SUPPLIER_RETURN');
+ const cancel=await write('/adjustments',{kind:'SUPPLIER_RETURN',locationId:source,clientKey:randomUUID(),invoiceCancellation:true,
+  sourceId:purchase.id,remainingToken:remaining.body.remainingToken,reason:'Cancel receipt'});
+ expect(cancel.status,cancel.text).toBe(201);
+ expect((await approve(cancel.body)).status).toBe(200);
+ expect((await approve(cancel.body)).status).toBe(200);
+ expect((await movements(p.productId)).body).toMatchObject({onHand:'100.0000',
+  purchases:[{documents:1,quantity:'10.0000'}],supplierReturns:[{quantity:'2.0000'}],
+  purchaseCancellations:[{documents:1,quantity:'8.0000'}],items:expect.arrayContaining([
+   expect.objectContaining({type:'PURCHASE_CANCEL',change:'-8.0000',sourceReference:purchase.reference}),
+   expect.objectContaining({type:'PURCHASE_RETURN',change:'-2.0000'}),
+   expect.objectContaining({type:'PURCHASE',change:'10.0000'}),
+  ]),
+ });
+});
 it('shows a paid invoice as fully returned only when approved returns cover every original line, even at zero value',async()=>{
  const products=[await funded(),await funded()];
  await db.product.updateMany({where:{businessId:business,id:{in:products}},data:{sellingPrice:'0'}});
@@ -266,6 +511,19 @@ it('runs the agreed warehouse/shop pilot: receive 100, transfer 30, sell 5, retu
  await checkpoint('70.0000','27.0000');
  const damage=await adjustment('DAMAGE',[{productId:p.id,quantity:'1'}],{locationId:destination});expect((await approve(damage)).status).toBe(200);await checkpoint('70.0000','26.0000');
  const count=await adjustment('COUNT',[{productId:p.id,quantity:'24'}],{locationId:destination});expect((await approve(count)).status).toBe(200);await checkpoint('70.0000','24.0000');
+ const history=await movements(p.id);
+ expect(history.body).toMatchObject({total:7,onHand:'94.0000',purchases:[{quantity:'100.0000'}],sales:[{quantity:'5.0000'}]});
+ expect(history.body.items.map((row:{type:string})=>row.type)).toEqual([
+  'PURCHASE','TRANSFER_OUT','TRANSFER_IN','SALE','SALE_RETURN','DAMAGE','ADJUSTMENT_OUT']);
+ expect(history.body.items[2]).toMatchObject({location:'Branch shop',otherLocation:'Pilot warehouse',balance:'30.0000',running_balance:'100.0000'});
+ expect(history.body).toMatchObject({opening_balance:'0.0000',total_in:'132.0000',total_out:'38.0000',closing_balance:'94.0000',
+  reconciliation:{matches:true,difference:'0.0000',mismatches:[]}});
+ const reviewer=await actor('OWNER');
+ for(const [locationId,expected] of [[warehouse.id,'70.0000'],[destination,'24.0000']]){
+  const ledger=await movements(p.id,'?locationId='+locationId,reviewer);
+  expect(ledger.body).toMatchObject({closing_balance:expected,onHand:expected,reconciliation:{matches:true}});
+  expect(ledger.body.items.at(-1).running_balance).toBe(expected);
+ }
 });
 it('cash closing races safely against a cash expense',async()=>{
  const {businessDay}=await import('../src/finance/cash.js'),b=await db.business.findUniqueOrThrow({where:{id:business}}),day=businessDay(new Date(),b.timezone);

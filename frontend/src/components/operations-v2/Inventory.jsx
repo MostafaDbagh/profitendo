@@ -1,3 +1,4 @@
+import ProductMovement, { InventoryDiscrepancies } from '../catalogue-v2/ProductMovement';
 import { numericInput } from '../../lib/numericInput';
 import { displayTimestamp } from '../../lib/displayDate';
 import { Field } from '../auth-v2/Fields';
@@ -99,7 +100,9 @@ function StockRows({api,context,pinLocked,c,lang,location,view,setPage,resource,
  return <div className="space-y-4"><Feedback {...{error,c}} retry={reload}/>{!data&&!error&&<LoadingState>{c('loading')}</LoadingState>}
  <><Table showRows={!!data} searchContent={<ProductTableSearch id="stock-search" {...{c,lang}}
    value={search} onChange={setSearch} onSearch={searchStock} results={products} failed={currentResults&&Boolean(error)}
-   onSelect={product=>searchStock(product.sku||product.name)}/>} c={c} numericHeaders={['stockUnitCost','stockValue']} headers={view==='balances'?['productName','barcodes','unit','onHand','reserved','available',...(valuation?['stockUnitCost','stockValue']:[]),'status']:['date','productName','barcodes','movement','quantity','unit','reference']} empty={!data?.items.length} tableClassName="min-w-[880px]">{data?.items.map(row=><tr key={row.id}>{view==='movements'&&<td className="px-5 py-3 whitespace-nowrap text-start"><bdi>{displayTimestamp(row.createdAt, lang==='ar'?'ar-AE':'en-GB',{timeZone:context.business.reportingTimezone||context.business.timezone})}</bdi></td>}<td className="px-5 py-3 font-semibold">{row.product.name}<span className="block text-xs text-slate-500"><CopyableCode>{row.product.sku}</CopyableCode></span></td><td className="px-5 py-3 text-start">{row.product.barcodes?.length?row.product.barcodes.map(b=><span className="block" key={b.value}><CopyableCode kind="barcode">{b.value}</CopyableCode></span>):'—'}</td>{view==='balances'?<><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td>{['onHand','reserved','available'].map(k=><td key={k} className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row[k])}</bdi></td>)}
+   onSelect={product=>searchStock(product.sku||product.name)}/>} c={c} numericHeaders={['stockUnitCost','stockValue']} headers={view==='balances'?['productName','barcodes','unit','onHand','reserved','available',...(valuation?['stockUnitCost','stockValue']:[]),'status']:['date','productName','barcodes','movement','quantity','unit','reference']} empty={!data?.items.length} tableClassName="min-w-[880px]">{data?.items.map(row=><tr key={row.id}>{view==='movements'&&<td className="px-5 py-3 whitespace-nowrap text-start"><bdi>{displayTimestamp(row.createdAt, lang==='ar'?'ar-AE':'en-GB',{timeZone:context.business.reportingTimezone||context.business.timezone})}</bdi></td>}<td className="px-5 py-3 font-semibold">{row.product.name}<span className="block text-xs text-slate-500"><CopyableCode>{row.product.sku}</CopyableCode></span>
+ <ProductMovement {...{context,api,c,lang,pinLocked}} product={{...row.product,id:row.productId}} initialLocationId={location.id}/>
+ </td><td className="px-5 py-3 text-start">{row.product.barcodes?.length?row.product.barcodes.map(b=><span className="block" key={b.value}><CopyableCode kind="barcode">{b.value}</CopyableCode></span>):'—'}</td>{view==='balances'?<><td className="px-5 py-3">{unitLabel(row.product.unit,c)}</td>{['onHand','reserved','available'].map(k=><td key={k} className="px-5 py-3 tabular-nums text-start"><bdi dir="ltr">{formatQuantity(row[k])}</bdi></td>)}
  {valuation&&<>
  <td className="whitespace-nowrap px-5 py-3 text-end tabular-nums">{!pinLocked && context.permissions['catalogue.edit'] && context.permissions['inventory.revalue'] && context.permissions['locations.all'] && !context.business.fifoStartedAt && Number.isInteger(row.product.revision)
   ? <button type="button" className="inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500"
@@ -169,6 +172,7 @@ export default function Inventory({context,api,c,lang,pinLocked}){
  {locations?.error&&<Feedback c={c} error={locations.error} retry={locations.reload}/>}
  {locations?.loading&&<LoadingState>{c('loading')}</LoadingState>}
  {!location&&!locations?.loading&&!locations?.error&&<p>{ar?'لا توجد مواقع متاحة.':'No locations available.'}</p>}
+ {location&&<InventoryDiscrepancies key={'check-'+location.id} initialLocationId={location.id} {...{api,context,c,lang,pinLocked}}/>}
  {location&&<StockRows key={location.id} {...{api,context,pinLocked,c,lang,location,view,setPage,resource,search,setSearch,query,setQuery,valuation,formatValue}}/>}
  </PageLayout>;
 }

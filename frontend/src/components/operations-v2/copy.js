@@ -1,5 +1,8 @@
 export const operationsCopy={
  en:{
+ productMovement:'Product movement',movementLocation:'Location',locationBalance:'Balance at location',runningBalance:'Running balance',
+ OPENING_BALANCE:'Opening balance',PURCHASE:'Purchase received',SALE_RETURN:'Sales return',SALE_CANCEL:'Sales invoice cancellation',
+ PURCHASE_RETURN:'Purchase return',PURCHASE_CANCEL:'Purchase invoice cancellation',ADJUSTMENT_IN:'Stock count surplus',ADJUSTMENT_OUT:'Stock count shortage',TRANSFER_LOSS:'Loss in transit',
  missingCreditSupplier:'Invoice without a supplier · Review required',
  CREDIT_SUPPLIER_REQUIRED:'Select a supplier to record the outstanding balance for this credit purchase.',
  'inventory.revalue':'Change unit costs and post inventory adjustments across all locations',
@@ -43,6 +46,9 @@ export const operationsCopy={
  'supplier.created':'Supplier created','supplier.updated':'Supplier updated','purchase.created':'Purchase document created','purchase.updated':'Purchase draft edited','purchase.status_changed':'Purchase document status changed','product.pack_created':'Product pack created',
  },
  ar:{
+ productMovement:'حركة المادة',movementLocation:'الموقع',locationBalance:'رصيد الموقع بعد الحركة',runningBalance:'الرصيد التراكمي',
+ OPENING_BALANCE:'رصيد افتتاحي',PURCHASE:'استلام مشتريات',SALE_RETURN:'مرتجع بيع',SALE_CANCEL:'إلغاء فاتورة بيع',
+ PURCHASE_RETURN:'مرتجع شراء',PURCHASE_CANCEL:'إلغاء فاتورة شراء',ADJUSTMENT_IN:'زيادة جرد',ADJUSTMENT_OUT:'عجز جرد',TRANSFER_LOSS:'فاقد أثناء التحويل',
  missingCreditSupplier:'فاتورة بلا مورد · تحتاج إلى مراجعة',
  CREDIT_SUPPLIER_REQUIRED:'اختر موردًا لتسجيل المبلغ المستحق له في فاتورة الشراء الآجلة.',
  'inventory.revalue':'تعديل تكلفة الوحدة وترحيل فروقات المخزون في جميع المواقع',

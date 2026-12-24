@@ -67,6 +67,9 @@ export default function PurchaseInvoices({ context, location, api, root, c, lang
             <button type="button" className={mutedButtonClass} disabled={busy} onClick={()=>selectSource(row,false)}>
               {ar?'إرجاع جزئي':'Partial return'}
             </button>
+            <button type="button" className={`${mutedButtonClass} !text-red-700`} disabled={busy} onClick={()=>selectSource(row,true,true)}>
+              {ar?'إلغاء فاتورة الشراء':'Cancel purchase invoice'}
+            </button>
           </div>}
         </li>)}
       </ul>

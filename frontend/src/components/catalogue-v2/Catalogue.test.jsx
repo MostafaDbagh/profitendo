@@ -5,6 +5,8 @@ import { businessCopy } from '../business-v2/copy';
 import Catalogue from './Catalogue';
 import {DraftScope} from '../../lib/localDraft';
 import ProductForm from './ProductForm';
+import {InventoryDiscrepancies,MovementReport} from './ProductMovement';
+import ProductMovementPage from './ProductMovementPage';
 
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }), { virtual: true });
 jest.mock('@/lib/quantity', () => jest.requireActual('../../lib/quantity'), { virtual: true });
@@ -42,10 +44,11 @@ afterEach(() => {
 async function render(lang, canCreate = true, settings = {}) {
   window.history.replaceState({}, '', '/business-v2?tab=catalogue');
   localStorage.setItem('profitlens_lang', lang);
-  const context = { business: { id: 'shop', ...settings.business }, permissions: { 'business.edit': Boolean(settings.onPatch), 'catalogue.create': canCreate, 'catalogue.cost': canCreate, ...settings.permissions } };
+  const context = { subscriptionAccess:settings.subscriptionAccess, business: { id: 'shop', ...settings.business }, permissions: { 'business.edit': Boolean(settings.onPatch), 'catalogue.create': canCreate, 'catalogue.cost': canCreate, ...settings.permissions } };
   const api = async (path, options) => {
     const url = new URL(path, 'https://app.example.test');
     paths.push(url);
+    if(url.pathname.endsWith('/movements'))return settings.history(url);
     if (url.pathname.endsWith('/insights/export')) return settings.onSelectedExport(options.body);
     if (url.searchParams.get('export') === 'true' && settings.onExport) return settings.onExport();
     if (url.searchParams.get('export') === 'true') return { filename: 'products.csv', csv: 'SKU,Name\r\n001-MILK,Milk' };
@@ -531,4 +534,225 @@ test('stale stock cannot be deleted again without reloading the row',async()=>{
   expect(host.querySelector('[role=dialog]')).toBeNull();
   expect(onDelete).toHaveBeenCalledTimes(1);
   expect(host.querySelector('tbody').textContent).toContain('Milk');
+});
+
+const movementPermissions={'inventory.view':true,'locations.view':true,'catalogue.view':true};
+const movementButton=()=>host.querySelector('button[aria-haspopup="dialog"][aria-label$="· Milk"]');
+test('the movement tab waits for a location, supports retry and avoids a false match when unassigned',async()=>{
+ const reload=jest.fn(),api=jest.fn(async()=>({items:[],total:0,page:1,pageSize:25}));
+ const c=k=>businessCopy.en[k]??k;
+ const show=(locationOptions,activeLocation)=>act(async()=>root.render(<LanguageProvider>
+   <ProductMovementPage lang="en" {...{api,c}} context={{business:{id:'shop'},permissions:movementPermissions,
+     subscriptionAccess:{active:true,features:{growth:true}},locationOptions,activeLocation}}/>
+ </LanguageProvider>));
+ await show({loading:true,items:[]});
+ expect(host.querySelector('[role=status]').textContent).toBe(c('loading'));
+ await show({error:'NETWORK_ERROR',reload,items:[]});
+ await act(async()=>host.querySelector('[role=alert] button').click());
+ expect(reload).toHaveBeenCalledTimes(1);
+ await show({loading:false,items:[]});
+ expect(host.textContent).toContain('No locations are available');
+ expect(host.querySelector('#movement-product-search')).toBeNull();
+ expect(api).not.toHaveBeenCalled();
+ const location={id:'warehouse',name:'Warehouse'};
+ await show({loading:false,items:[location]},location);
+ expect(api.mock.calls.map(([url])=>url).sort()).toEqual([
+   '/businesses/shop/products/movements/mismatches?locationId=warehouse&page=1',
+   '/businesses/shop/products/movements/search?state=all&page=1&search=',
+ ]);
+ expect(host.querySelector('#movement-product-search')).not.toBeNull();
+});
+
+test.each(['ar','en'])('unassigned catalogue history avoids displaying stock totals or a match in %s',async lang=>{
+ const history=jest.fn(()=>({locations:[],product:milk,items:[],onHand:'0.0000',opening_balance:'0.0000',
+   closing_balance:'0.0000',reconciliation:{matches:null,mismatches:[]}}));
+ await render(lang,true,{permissions:movementPermissions,subscriptionAccess:{active:true,features:{growth:true}},history});
+ await act(async()=>movementButton().click());
+ const dialog=host.querySelector('[role=dialog]');
+ expect(dialog.querySelector('[role=status]').textContent).toContain(lang==='ar'?'لا توجد مواقع متاحة':'No locations are available');
+ expect(dialog.querySelector('table')).toBeNull();
+ expect(dialog.textContent).not.toContain(lang==='ar'?'الرصيد الحالي':'Current stock');
+ expect(dialog.textContent).not.toContain(lang==='ar'?'الرصيد مطابق':'Matches current inventory');
+});
+
+test('the movement tab opens an inline report at the active location and keeps product search when switching',async()=>{
+ const context={business:{id:'shop'},permissions:movementPermissions,activeLocation:{id:'main'},
+  subscriptionAccess:{active:true,features:{growth:true}}};
+ const c=k=>businessCopy.en[k]??k;
+ const api=jest.fn(async path=>{
+  if(path.includes('/mismatches?'))return {items:[],total:0};
+  if(path.includes('/movements/search?'))return {total:1,pageSize:25,page:1,items:[
+    {id:milk.id,name:milk.name,sku:milk.sku,unit:milk.unit,active:milk.active}]};
+  return {product:{...milk,createdAt:'2026-11-01T00:00:00Z'},locations:[{id:'main',name:'Shop'}],
+    items:[],total:0,pageSize:25,page:1,opening_balance:'10',total_in:'0',total_out:'0',closing_balance:'10',
+    onHand:'10',reserved:'0',reconciliation:{matches:true,net_after_period:'0',mismatches:[]}};
+ });
+ const show=()=>act(async()=>root.render(<LanguageProvider><ProductMovementPage {...{api,c,context}} lang="en"/></LanguageProvider>));
+ await show();
+ await type(host.querySelector('#movement-product-search'),'00123');
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/shop/products/movements/search?state=all&page=1&search=00123');
+ await act(async()=>host.querySelector('li button').click());
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/shop/products/milk/movements?page=1&locationId=main');
+ expect(host.querySelector('[role=dialog]')).toBeNull();
+ expect(host.querySelector('tbody').textContent).toContain('Balance brought forward');
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Change product').click());
+ expect(host.querySelector('#movement-product-search').value).toBe('00123');
+ await act(async()=>{
+  const state=host.querySelector('#movement-product-state');
+  state.value='deleted';
+  state.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ expect(api.mock.calls.some(([url])=>url==='/businesses/shop/products/movements/search?state=deleted&page=1&search=00123')).toBe(true);
+ const count=api.mock.calls.length;
+ context.subscriptionAccess.features.growth=false;
+ await show();
+ expect(host.textContent).toBe('');
+ expect(api).toHaveBeenCalledTimes(count);
+});
+
+test.each(['en','ar'])('product movement uses the selected ID, filters and the recorded unit in %s',async lang=>{
+ const history=jest.fn(url=>({
+  page:1,pageSize:25,total:1,product:{...milk,createdAt:'2026-11-01T00:00:00Z'},firstStockAt:'2026-11-02T00:00:00Z',
+  onHand:'1.2345',reserved:'0',locations:[{id:'main',name:'Main'}],
+  opening_balance:'0.9845',total_in:'0.25',total_out:'0',closing_balance:'1.2345',
+  reconciliation:{matches:true,inventory_at_end:'1.2345',net_after_period:'0',mismatches:[]},
+  sales:[{documents:1,quantity:'2.7655',unit:'KG'}],purchases:[{documents:2,quantity:'4.0000',unit:'KG'}],
+  items:[{id:'row',createdAt:'2026-11-10T12:00:00Z',unit:'KG',location:'Main',type:'SALE_CANCEL',reference:'RET-420',confirmedBy:'Noor',
+   document_date:'2026-11-09',running_balance:'1.2345',sourceReference:'SALE-105',quantity:'0.25',change:'0.25',balance:'1.2345'}],
+ }));
+ await render(lang,true,{permissions:movementPermissions,subscriptionAccess:{active:true,features:{growth:true}},history});
+ expect(history).not.toHaveBeenCalled();
+ expect(movementButton().textContent).toBe(lang==='ar'?'حركة المادة':'Product movement');
+ await act(async()=>movementButton().click());
+ const dialog=host.querySelector('[role=dialog]');
+ expect(history.mock.calls[0][0].pathname).toBe('/businesses/shop/products/milk/movements');
+ expect(dialog.textContent).toContain('2.7655');
+ expect(dialog.textContent).toContain('SALE-105');
+ expect(dialog.textContent).toContain(lang==='ar'?'إلغاء فاتورة بيع':'Sales invoice cancellation');
+ expect(dialog.querySelector('tbody').textContent).toContain('+0.25 '+businessCopy[lang].KG);
+ expect(dialog.querySelector('tbody').rows[0].textContent).toContain(lang==='ar'?'رصيد سابق':'Balance brought forward');
+ expect(dialog.querySelector('tbody').rows[0].textContent).toContain('0.9845');
+ expect(dialog.querySelector('tbody').rows[1].querySelector('time').dateTime).toBe('2026-11-09');
+ const row=dialog.querySelector('tbody').rows[1];
+ expect(row.cells[3].textContent).toContain('1.2345 '+businessCopy[lang].PIECE);
+ expect(row.querySelector('details').textContent).toContain('1.2345 '+businessCopy[lang].PIECE);
+ expect(row.querySelector('details').textContent).toContain(businessCopy[lang].approvedBy+' · Noor');
+ expect(dialog.textContent).toContain(lang==='ar'?'دون تحويل الكميات':'without converting quantities');
+ expect(dialog.querySelector('[role=status]').textContent).toContain(lang==='ar'?'مطابق':'Matches');
+ const select=async(id,value)=>act(async()=>{
+  const input=dialog.querySelector('#product-movement-'+id);
+  input.value=value;
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ await select('type','ADJUSTMENT_OUT');
+ await select('location','main');
+ await act(async()=>fill(dialog.querySelector('#product-movement-from'),'2026-11-01'));
+ const url=history.mock.calls.at(-1)[0];
+ expect(Object.fromEntries(url.searchParams)).toEqual({type:'ADJUSTMENT_OUT',locationId:'main',page:'1',date_from:'2026-11-01'});
+ const count=history.mock.calls.length;
+ await act(async()=>fill(dialog.querySelector('#product-movement-to'),'2026-10-31'));
+ expect(dialog.querySelector('[role=alert]').textContent).toBe(businessCopy[lang].dateRangeOrder);
+ expect(history).toHaveBeenCalledTimes(count);
+ await act(async()=>fill(dialog.querySelector('#product-movement-to'),'2026-11-30'));
+ expect(dialog.querySelector('[role=status]').textContent).toContain(lang==='ar'?'بعد احتساب الحركات اللاحقة':'after accounting for later movements');
+ expect(dialog.textContent).toContain(lang==='ar'?'المخزون المحسوب لنهاية الفترة من الرصيد الحالي':'Period-end inventory reconstructed from current stock');
+ expect(dialog.textContent).toContain((lang==='ar'?'صافي الحركات اللاحقة':'Net change since then')+' 0 '+businessCopy[lang].PIECE);
+});
+
+test('inventory discrepancy opens its scoped ledger, showing the difference even for an empty period',async()=>{
+ const context={business:{id:'shop'},permissions:movementPermissions,subscriptionAccess:{active:true,features:{growth:true}}};
+ const c=k=>businessCopy.ar[k]??k;
+ const api=jest.fn(async path=>path.includes('/mismatches?')
+  ? {page:1,total:1,pageSize:25,items:[{...milk,difference:'-0.0001'}]}
+  : {product:{...milk,createdAt:'2026-10-01T00:00:00Z'},locations:[{id:'main',name:'المستودع الرئيسي'}],
+    page:1,pageSize:25,total:0,items:[],opening_balance:'2',total_in:'0',total_out:'0',closing_balance:'2',
+    onHand:'4.9999',reserved:'0',reconciliation:{matches:false,net_after_period:'3',inventory_at_end:'1.9999',
+      mismatches:[{locationId:'main',location:'المستودع الرئيسي',closing_balance:'2',inventory_at_end:'1.9999',difference:'-0.0001'}]}});
+ await act(async()=>root.render(<LanguageProvider><InventoryDiscrepancies {...{api,c,context}} lang="ar" initialLocationId="main"/></LanguageProvider>));
+ expect(api.mock.calls[0][0]).toContain('/products/movements/mismatches?locationId=main');
+ expect(host.querySelector('[role=alert]').textContent).toContain('مطابقة المخزون');
+ await act(async()=>movementButton().click());
+ const dialog=host.querySelector('[role=dialog]');
+ expect(dialog.querySelector('#product-movement-location').value).toBe('main');
+ await act(async()=>fill(dialog.querySelector('#product-movement-to'),'2026-11-20'));
+ expect(api.mock.calls.at(-1)[0]).toContain('date_to=2026-11-20');
+ const alert=dialog.querySelector('[role=alert]');
+ expect(alert.textContent).toContain('المستودع الرئيسي');
+ expect(alert.textContent).toContain('-0.0001');
+ expect(alert.textContent).toContain('1.9999');
+ expect(dialog.textContent).toContain('صافي الحركات اللاحقة');
+ expect(dialog.querySelectorAll('tbody tr')).toHaveLength(1);
+ expect(dialog.querySelector('tbody tr').textContent).toContain('رصيد سابق');
+});
+
+test('movement pagination carries balances, restores the opening row after filtering, and hides cached prices on PIN expiry',async()=>{
+ const context={business:{id:'shop'}}, c=k=>businessCopy.en[k]??k;
+ const api=jest.fn(async path=>{
+  const q=new URL(path,'https://app.example.test').searchParams;
+  const page=Number(q.get('page'));
+  const row={id:'last',createdAt:'2026-11-02T12:00:00Z',document_date:'2026-11-02',location:'Shop',unit:'PIECE',
+    type:'SALE',quantity:'1',change:'-1',balance:'9',running_balance:'9',reference:'SALE-1',
+    amount:'12.50',price:'12.50',currency:'USD',digits:2};
+  const receipt={...row,id:'first',type:'PURCHASE',change:'10',quantity:'10',balance:'10',running_balance:'10',reference:'RCV-1'};
+  return {page,pageSize:1,total:q.has('type')?1:2,product:{...milk,createdAt:'2026-11-01T00:00:00Z'},
+    items:[page===2||q.has('type')?row:receipt],locations:[{id:'main',name:'Shop'}],
+    opening_balance:'0',closing_balance:'9',total_in:'10',total_out:'1',onHand:'9',reserved:'0',
+    reconciliation:{matches:true,inventory_at_end:'9',net_after_period:'0',mismatches:[]}};
+ });
+ const show=pinLocked=>act(async()=>root.render(<LanguageProvider>
+   <MovementReport product={milk} lang="en" initialLocationId="main" {...{api,context,c,pinLocked}}/>
+ </LanguageProvider>));
+ await show(false);
+ expect(host.querySelector('tbody').rows).toHaveLength(2);
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===c('next')).click());
+ expect(host.querySelector('tbody').rows).toHaveLength(1);
+ expect(host.querySelector('tbody').textContent).not.toContain('Balance brought forward');
+ expect(host.querySelector('tbody').rows[0].cells[3].textContent).toContain('9 '+c('PIECE'));
+ expect(host.textContent).toContain('12.50 USD');
+ await show(true);
+ expect(api).toHaveBeenCalledTimes(2);
+ expect(host.textContent).not.toContain('12.50');
+ await act(async()=>{
+   const input=host.querySelector('#product-movement-type');
+   input.value='SALE';
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ expect(api.mock.calls.at(-1)[0]).toContain('page=1&locationId=main&type=SALE');
+ expect(host.querySelector('tbody').rows[0].textContent).toContain('Balance brought forward');
+ expect(host.querySelector('tbody').rows[1].cells[3].textContent).toContain('9 '+c('PIECE'));
+ expect(host.textContent).not.toContain('12.50');
+});
+
+test.each([[true,false,true],[false,true,true],[true,true,false]])('product movement respects plan and stock access (%s, %s, %s)',async(active,growth,inventory)=>{
+ await render('en',true,{permissions:{...movementPermissions,'inventory.view':inventory},subscriptionAccess:{active,features:{growth}}});
+ expect(movementButton()).toBeNull();
+ expect(paths.some(p=>p.pathname.endsWith('/movements'))).toBe(false);
+});
+
+test('opening stock requires a location and fresh confirmation before the product is created',async()=>{
+ const api=jest.fn(async()=>({items:[]})),done=jest.fn();
+ await act(async()=>root.render(<LanguageProvider>
+  <ProductForm openingLocations={[{id:'shop',name:'Shop'}]} cost path="/products" lang="en"
+   c={k=>businessCopy.en[k]} close={()=>{}} {...{api,done}}/>
+ </LanguageProvider>));
+ const qty=host.querySelector('#product-opening'),place=()=>host.querySelector('#product-opening-location');
+ const submit=()=>act(async()=>qty.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+ act(()=>{
+  fill(host.querySelector('#product-name'),'Milk');
+  fill(host.querySelector('#product-purchasePrice'),'1.25');
+  fill(qty,'٢٫٥');
+ });
+ await submit();
+ expect(api).toHaveBeenCalledTimes(1);
+ act(()=>{place().value='shop';place().dispatchEvent(new Event('change',{bubbles:true}));});
+ const confirm=()=>host.querySelector('input[type=checkbox][required]');
+ act(()=>confirm().click());
+ act(()=>fill(qty,'2.75'));
+ expect(confirm().checked).toBe(false);
+ await submit();
+ expect(api).toHaveBeenCalledTimes(1);
+ act(()=>confirm().click());
+ await submit();
+ expect(api.mock.calls[1][1].body.openingStock).toEqual({quantity:'2.75',locationId:'shop',confirm:true});
+ expect(done).toHaveBeenCalledTimes(1);
 });

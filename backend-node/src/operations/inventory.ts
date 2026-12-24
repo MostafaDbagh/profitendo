@@ -11,9 +11,9 @@ import { ApiError } from '../errors.js';
 import { fixed, quantity, scaled } from './decimal.js';
 // Internal posting primitive: callers must authorize every location inside the same
 // serializable transaction. No public endpoint accepts arbitrary stock mutations.
-export async function postStock(tx:Tx,input:{businessId:string;locationId:string;productId:string;delta:string;type:string;sourceId:string;sourceLineId:string;reference:string;actorId:string;notes:string;unitCost?:string;layers?:CostSlice[]}){
+export async function postStock(tx:Tx,input:{businessId:string;locationId:string;productId:string;delta:string;type:string;sourceId:string;sourceLineId:string;receiptLineId?:string;reference:string;actorId:string;notes:string;unitCost?:string;layers?:CostSlice[]}){
  if(!/^-?(0|[1-9]\d{0,13})(\.\d{1,4})?$/.test(input.delta)||scaled(input.delta)===0n)throw new ApiError(422,'INVALID_QUANTITY','Invalid stock quantity');
- const {delta,unitCost,layers:providedLayers,...data}=input;
+ const {delta,unitCost,layers:providedLayers,receiptLineId,...data}=input;
  await tx.$queryRaw`SELECT id FROM businesses WHERE id=${input.businessId}::uuid FOR UPDATE`;
  const prior=await tx.stockMovement.findUnique({where:{businessId_type_sourceLineId:{businessId:input.businessId,type:input.type,sourceLineId:input.sourceLineId}}});
  if(prior){
@@ -35,7 +35,9 @@ export async function postStock(tx:Tx,input:{businessId:string;locationId:string
  const basisValue=balance.costBasisValue??balance.carryingValue;
  const basisQuantity=balance.costBasisQuantity??balance.onHand;
  if(business.fifoStartedAt){
-  if(scaled(delta)<0n)costLayers=await takeLayers(tx,key,-scaled(delta),currencyDigits(business.baseCurrency));
+  if(input.type==='PURCHASE_CANCEL'&&!receiptLineId)throw new ApiError(409,'FIFO_REVIEW_REQUIRED','Missing receipt line for cancellation');
+  if(scaled(delta)<0n)costLayers=await takeLayers(tx,key,-scaled(delta),currencyDigits(business.baseCurrency),
+    input.type==='PURCHASE_CANCEL'?receiptLineId:undefined);
   else{
    if(!providedLayers&&unitCost===undefined)throw new ApiError(409,'FIFO_REVIEW_REQUIRED','A receipt cost is required');
    costLayers=providedLayers??[{quantity:delta,unitCost:unitCost!,acquiredAt:new Date().toISOString(),originId:input.sourceLineId}];

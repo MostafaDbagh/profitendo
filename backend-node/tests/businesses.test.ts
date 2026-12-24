@@ -239,6 +239,9 @@ describe('personal dashboard preferences', () => {
   it('persists per membership without changing permissions or another user’s preferences', async () => {
     const viewer = await actor('VIEWER', a);
     const before = (await get(`/${a}`, ownerA)).body;
+    const preferred={hiddenTabs:['productMovement'],tabOrder:['customers','productMovement','purchases']};
+    expect((await write(`/${a}/preferences`,preferred,ownerA)).body).toMatchObject(preferred);
+    expect((await get(`/${a}`,ownerA)).body).toMatchObject(preferred);
     expect((await write(`/${a}/preferences`, {hiddenTabs:['sales','locations','sales']}, ownerA)).body.hiddenTabs).toEqual(['sales','locations']);
     expect((await write(`/${a}/preferences`, {hiddenTabs:['sales','locations'],tabOrder:['settings','dashboard','sales']}, ownerA)).body.tabOrder).toEqual(['settings','dashboard','sales']);
     expect((await write(`/${a}/preferences`, {hiddenTabs:[],tabOrder:['sales','sales']}, ownerA)).status).toBe(422);

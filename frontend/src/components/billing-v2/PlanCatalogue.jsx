@@ -2,6 +2,7 @@ import {useId, useState} from 'react';
 import {Check, Lock} from 'lucide-react';
 import {currencyFormatter} from '../../lib/currencyFormat';
 
+const productMovement = { ar: 'حركة المادة', en: 'Product movement' };
 const copy = {
   ar:{
     locked:'غير متاح في خطة البداية',
@@ -36,6 +37,7 @@ export function cardRows(plan) {
   const en=copy.en[tier], ar=copy.ar[tier];
   if (!en) return [];
   const rows=en.features.map((label,i)=>({en:label,ar:ar.features[i]}));
+  if(tier==='GROWTH'||tier==='PRO')rows.push(productMovement);
   if (en.summary) rows.unshift({en:en.summary,ar:ar.summary,summary:true});
   return rows;
 }
@@ -54,9 +56,9 @@ export function PlanFeatures({plan,plans=[],lang,dark=false,limits=true,availabi
   const labels=copy[lang], audience=labels[plan.tier]?.audience;
   const rows=cardRows(plan);
   const included=rows.map(row=>row[lang]);
-  const locked=plan.tier==='STARTER'?['GROWTH','PRO']
+  const locked=plan.tier==='STARTER'?[...new Set(['GROWTH','PRO']
     .filter(tier=>plans.some(offer=>offer.tier===tier))
-    .flatMap(tier=>cardRows({tier}).filter(row=>!row.summary).map(row=>row[lang])):[];
+    .flatMap(tier=>cardRows({tier}).filter(row=>!row.summary).map(row=>row[lang])))]:[];
   const custom=cardNotes(plan);
   const notes=plan.tier==='PRO' && availability && included.includes(labels.PRO.features[1])
     ? [!availability.email&&labels.emailPending].filter(Boolean) : [];

@@ -274,3 +274,93 @@ accountant browser suites also passed against the optimized production frontend,
 using the real API and isolated database. No known import defects remain from this
 audit, and all final checks passed. Production deployment and live-environment
 verification remain separate steps.
+
+## Product movement / حركة المادة
+
+Apply `202612240002_product_movement` and regenerate Prisma Client before
+starting the updated API. The migration marks explicit invoice cancellations
+and indexes product lookups for counts, damaged returns and transfer losses.
+Older full returns keep their original classification because their reason
+was editable text.
+
+`GET /api/businesses/:businessId/products/:productId/movements` requires an
+active Growth or Pro entitlement, catalogue, location and inventory access.
+Only assigned locations are included unless the member has all-location
+access. History remains readable for inactive and deleted items.
+
+The workspace tab `productMovement` appears after Customers, including for
+existing saved orders. Members can move or hide it. Search by name, SKU or
+barcode, then select a product to open the report at the active location.
+Catalogue and Inventory shortcuts use the same report.
+
+- `GET /api/businesses/:businessId/products/movements/search` accepts `search`,
+  `page` and `state`. The default `all` includes active and inactive products,
+  and `deleted` searches removed items separately. Items contain only `id`,
+  `sku`, `name`, `unit` and `active`. The picker never returns prices.
+- Optional filters are `locationId`, `date_from`, `date_to`, `type` and `page`
+  (25 lines). The older `from` and `to` remain accepted. Dates are inclusive.
+  The document day is the sale's invoice day, the receipt's document date,
+  or the posting day in the business reporting timezone for other events.
+  All lines of an approved adjustment share the approval day, even when
+  posting starts before local midnight and finishes after it.
+  The type filter affects only the visible rows.
+- Creation time is the catalogue date. First entry is the earliest positive
+  posting for the selected locations. Current stock and first entry remain
+  independent of date filters.
+- `opening_balance` is the sum of signed `quantity_delta` before the requested
+  start day, zero when unbounded. Page one displays it as رصيد سابق even
+  when empty. This display row is excluded from the count and pagination.
+  The window uses `document_date ASC, created_at ASC, id ASC` before filtering
+  by type or paginating. Each `running_balance` spans the selected locations.
+  Each `balance` applies just to that row's location.
+- `opening_balance + total_in - total_out = closing_balance`. Quantities use
+  four decimal places. Compare to Inventory's on-hand stock, including reserved
+  units. For a past end date, `reconciliation.inventory_at_end` is today's
+  on-hand less the net movements after that day. Positive differences indicate
+  more inventory than the ledger. Each location must match independently.
+  The comparison never changes inventory. With no authorized locations
+  `reconciliation.matches` is `null`. Reconstructed historical inventory
+  cannot establish the date on which a discrepancy first arose.
+- `GET /api/businesses/:businessId/products/movements/mismatches?locationId=…`
+  checks the full authorized location for discrepancies independently of any
+  list search. The same plan and permissions apply. Both the inventory and
+  movement tabs show a warning with links to affected products.
+- Quantities retain recorded base units. One invoice with packs and loose
+  items counts once. Purchases and sales are gross, with returns and reversals
+  listed separately. Each line amount uses its document currency. A later
+  invoice-level discount does not change the original stock line.
+- Invoice approval posts the stock movement. Drafts, pending receipts,
+  purchase orders and their cancellation have no stock effect.
+
+| Increases | Decreases |
+| --- | --- |
+| `OPENING_BALANCE` opening stock | `SALE` completed sale |
+| `PURCHASE` completed receipt | `PURCHASE_RETURN` supplier return |
+| `SALE_RETURN` restocked customer return | `PURCHASE_CANCEL` receipt reversal |
+| `SALE_CANCEL` sales reversal | `ADJUSTMENT_OUT` count shortage |
+| `ADJUSTMENT_IN` count surplus | `DAMAGE` write-off |
+| `TRANSFER_IN` arrival | `TRANSFER_OUT` dispatch |
+
+Damaged customer returns, unchanged counts and in-transit losses show zero
+stock change. A transfer loss was already deducted at dispatch. Transfer
+returns, loyalty gifts and deletion write-offs retain their own types.
+
+On product creation, owners may send `openingStock` with `locationId`, a
+positive decimal string `quantity` and `confirm: true` together with the
+product's `clientKey`. The standard opening adjustment and product creation
+commit together. Omitting the field keeps the existing product-only flow.
+
+An explicit `invoiceCancellation: true` on a return draft requires the full
+remaining quantities and sellable stock. Approval uses existing return,
+refund, settlement and posting controls. The original completed invoice
+stays intact. Only the remaining quantities are reversed after a partial
+return. A normal full return keeps its return classification.
+
+With FIFO active, explicit receipt cancellation removes only remaining
+layers from the original receipt line at the invoice location. If those
+layers cannot cover the reversal, approval returns `FIFO_REVIEW_REQUIRED`
+and the entire draft remains unposted. Ordinary supplier returns continue
+to consume FIFO stock in age order.
+
+See [the movement audit](PRODUCT_MOVEMENT_AUDIT.md) for the acceptance
+cases, independent checks and limits of the test data.

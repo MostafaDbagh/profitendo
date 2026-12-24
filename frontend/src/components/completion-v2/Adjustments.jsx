@@ -29,7 +29,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
  const [invoiceFilters,setInvoiceFilters]=useState({from:'',to:'',reference:''});
  const draftKey=`adjustment:${kind}:${initialSupplier?.id||'all'}`+(returns?':'+location?.id:'');
  const draft=useLocalDraft(readOnly?null:draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
- async function selectSource(row,whole){
+ async function selectSource(row,whole,cancelInvoice=false){
   if(busy)return;
   setBusy(true);
   setError('');
@@ -38,9 +38,9 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
    if(original.locationId!==location.id)throw new Error('SOURCE_LOCATION_MISMATCH');
    const remaining=original.lines.filter(line=>Number(line.remaining)>0);
    const partial=original.lines.some(line=>line.quantity!==line.remaining);
-   setSource({id:row.id,reference:original.reference,remainingToken:original.remainingToken,full:whole,partial});
+   setSource({id:row.id,reference:original.reference,remainingToken:original.remainingToken,full:whole,partial,cancelInvoice});
    setRows(remaining.map(line=>({...line,sourceLineId:line.id,quantity:whole?line.remaining:'',condition:'RESTOCK'})));
-   setReason(whole?(partial?(ar?'إرجاع الكميات المتبقية':'Return all remaining quantities'):(ar?'إرجاع الفاتورة كاملة':'Return entire invoice')):'');
+   setReason(cancelInvoice?c('PURCHASE_CANCEL'):whole?(partial?(ar?'إرجاع الكميات المتبقية':'Return all remaining quantities'):(ar?'إرجاع الفاتورة كاملة':'Return entire invoice')):'');
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
  function chooseAnother(){
@@ -56,6 +56,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
   setBusy(true);
   const body={
    kind,locationId:location.id,...(source?{sourceId:source.id}:{}),reason,
+   ...(source?.cancelInvoice&&{invoiceCancellation:true}),
    ...(full&&source.remainingToken?{remainingToken:source.remainingToken}:{
     lines:rows.filter(r=>r.quantity!=='').map(r=>({
      productId:r.productId,
@@ -79,11 +80,12 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
    <PurchaseInvoices {...{context,location,api,root,c,lang,initialSupplier,busy,selectSource,readOnly,invoiceFilters,setInvoiceFilters}} page={invoicePage} setPage={setInvoicePage}/> :
    <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-     <strong>{c('SUPPLIER_RETURN')} · <bdi>{source.reference}</bdi></strong>
+     <strong>{c(source.cancelInvoice?'PURCHASE_CANCEL':'SUPPLIER_RETURN')} · <bdi>{source.reference}</bdi></strong>
      <button type="button" className={buttonClass} onClick={chooseAnother} disabled={busy||draft.status==='conflict'}>{ar?'اختيار فاتورة أخرى':'Choose another invoice'}</button>
     </div>
     <p role="status" className="text-sm text-slate-600">{!rows.length?
      (ar?'سبق إرجاع جميع أصناف هذه الفاتورة.':'All items on this invoice have already been returned.'):
+     source.cancelInvoice?(ar?'عند الاعتماد تُخصم كل الكميات المتبقية ويُسجّل قيد عكسي مرتبط بالفاتورة.':'Approval removes all remaining quantities and records a reversal linked to this invoice.'):
      full?(source.partial?(ar?'سيتم إرجاع الكميات المتبقية فقط بعد خصم المرتجعات السابقة.':'Only the remaining quantities will be returned.'):
       (ar?'تم تحديد جميع أصناف الفاتورة وكمياتها.':'All invoice items and quantities are selected.')):c('returnEntryHint')}</p>
     {full&&rows.length>0&&<ul className="divide-y divide-slate-100">{rows.map(row=>
@@ -158,7 +160,9 @@ export default function Adjustments({context,api,c,lang,mode='returns',initialSu
   {(showSale||showPurchases)&&<h3 className="font-semibold">{lang==='ar'?'سجل المرتجعات':'Return history'}</h3>}
   <Table showRows={!!data} searchable={false} filters={false} primaryFilters={<DateRangeFields id="adjustments" {...dates} c={c} onChange={changeDate}/>} c={c} headers={['reference',...(isCustomerReturn?['saleInvoiceReference']:[]),'documentDate','selectedLocation','status','actions']} empty={!data?.items.length}>
    {data?.items.map(r=><tr key={r.id}>
-    <td className="p-4"><bdi>{r.reference}</bdi></td>
+    <td className="p-4"><bdi>{r.reference}</bdi>
+      {r.invoiceCancellation&&<span className="block text-xs text-slate-600">{c(isCustomerReturn?'SALE_CANCEL':'PURCHASE_CANCEL')}</span>}
+    </td>
     {isCustomerReturn&&<td className="p-4 whitespace-nowrap"><bdi dir="ltr">{r.sourceReference||'—'}</bdi></td>}
     <td className="p-4 whitespace-nowrap tabular-nums">{r.createdAt?<time dateTime={r.createdAt} dir="ltr">{displayDay(dateFormat.format(new Date(r.createdAt)), lang)}</time>:'—'}</td>
     <td className="p-4">{r.locationName}</td>

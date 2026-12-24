@@ -19,6 +19,7 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from '../ui/tabs';
 import DeleteProduct from './DeleteProduct';
 import DeletedProducts from './DeletedProducts';
 import ProductForm from './ProductForm';
+import ProductMovement from './ProductMovement';
 import ProductImport from './ProductImport';
 import ProductTableSearch from '../business-v2/ProductTableSearch';
 const priceFormat = new Intl.NumberFormat('en', {useGrouping:false, minimumFractionDigits:2, maximumFractionDigits:4});
@@ -33,6 +34,8 @@ export default function Catalogue({context,api,c,lang,pinLocked,reload:refreshCo
   const exportRequest=useRef(null);
   useEffect(()=>()=>exportRequest.current?.abort(),[]);
   const stock=context.permissions['inventory.view']&&context.permissions['locations.view'],sales=context.permissions['sales.view']&&context.permissions['locations.view'];
+  const canOpenStock=!pinLocked&&context.permissions['migration.manage']&&context.subscriptionAccess?.active&&context.subscriptionAccess.features?.growth;
+  const openingLocations=canOpenStock?context.locationOptions?.items?.filter(l=>!l.archivedAt):undefined;
   const canDelete=stock&&context.permissions['catalogue.delete']&&context.permissions['locations.all'];
   const numberFormat=useMemo(()=>new Intl.NumberFormat(lang==='ar'?'ar-u-nu-latn':'en',{maximumFractionDigits:4}),[lang]);
   const quantity=value=>numberFormat.format(Number(value??0));
@@ -177,7 +180,7 @@ export default function Catalogue({context,api,c,lang,pinLocked,reload:refreshCo
       <TabsTrigger value="deleted" className={tabClass}>{ar?'المنتجات المحذوفة':'Deleted products'}</TabsTrigger>
     </TabsList>}>
     <TabsContent value="deleted" className={stack}>
-      <DeletedProducts {...{path,api,lang,c}} timezone={context.business.timezone}/>
+      <DeletedProducts {...{path,api,lang,c,context,pinLocked}} timezone={context.business.timezone}/>
     </TabsContent>
     <TabsContent value="current" className={stack}>
     <PageToolbar layout="wideSearch" optionsOverride={savedLabels.catalogue_options}
@@ -216,6 +219,7 @@ export default function Catalogue({context,api,c,lang,pinLocked,reload:refreshCo
             aria-label={`${ar?'تحديد':'Select'} ${p.name}`} onChange={event=>selectProducts([p.id],event.target.checked)}/>
           <bdi>{p.name}</bdi>
         </label>
+        <ProductMovement product={p} {...{context,api,c,lang,pinLocked}}/>
       </td><td className="px-5 py-3">{p.category?.trim() || '-'}</td>{sales&&<td className="px-5 py-3 font-semibold tabular text-end"><bdi>{quantity(p.unitsSold)}</bdi></td>}{stock&&<td className="px-5 py-3">
       <div className="flex items-center justify-end gap-1 text-sm text-slate-700">
         <bdi className="font-semibold tabular">{quantity(p.available)}</bdi>
@@ -264,7 +268,7 @@ export default function Catalogue({context,api,c,lang,pinLocked,reload:refreshCo
     {references&&<References canDelete={context.permissions['catalogue.delete']} {...{path,api,c,lang}} returnFocus={trigger.current} close={()=>setReferences(false)}/>}
     {assets&&<ProductAssets title={displayLabel('assets')} product={assets} {...{path,api,c,lang}} returnFocus={trigger.current} close={()=>{setAssets(null);reload();}}/>}
     {importing&&<ProductImport businessId={context.business.id} {...{api,c,lang}} returnFocus={trigger.current} close={()=>{setImporting(false);reload();}} done={()=>{setImporting(false);refreshContext();}}/>}
-    {edit&&<ProductForm canEditCost={!edit.product||Boolean(!pinLocked&&context.permissions['locations.all']&&context.permissions['inventory.revalue'])} canDelete={context.permissions['catalogue.delete']} product={edit.product} initialName={edit.name} {...{cost,path,api,c,lang}} returnFocus={trigger.current} close={()=>setEdit(null)} done={finishProduct}/>}
+    {edit&&<ProductForm openingLocations={openingLocations} canEditCost={!edit.product||Boolean(!pinLocked&&context.permissions['locations.all']&&context.permissions['inventory.revalue'])} canDelete={context.permissions['catalogue.delete']} product={edit.product} initialName={edit.name} {...{cost,path,api,c,lang}} returnFocus={trigger.current} close={()=>setEdit(null)} done={finishProduct}/>}
     </TabsContent>
   </PageLayout></Tabs>;
 }

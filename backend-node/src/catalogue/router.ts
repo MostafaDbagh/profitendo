@@ -1,6 +1,7 @@
 import {deleteProduct,deleteProductSchema} from './delete-product.js';
 import {addReceiptProducts,receiptProductsSchema} from './receipt-products.js';
 import {productInsights} from './insights.js';
+import { mismatchQuery, movementMismatches, movementQuery, movementSearch, movementSearchQuery, productMovements } from './product-movements.js';
 import { ReferenceService, referenceSchema } from './references.js';
 import { PackService, packSchema, conversionSchema } from './packs.js';
 import { Router, type Request } from 'express';
@@ -9,12 +10,14 @@ import type { AuthService } from '../auth/service.js';
 import { authHttp } from '../auth/http.js';
 import { ApiError, validateBody } from '../errors.js';
 import { CatalogueService } from './service.js';
+import { positive } from '../operations/contracts.js';
 import { barcode, productSchema, patchSchema, importMatchSchema } from './contracts.js';
 const createProductSchema=productSchema.extend({
   unit:productSchema.shape.unit.default('PIECE'),
   sku:productSchema.shape.sku.optional(),
   clientKey:z.uuid().optional(),
-});
+  openingStock:z.object({locationId:z.uuid(),quantity:positive,confirm:z.literal(true)}).strict().optional(),
+}).refine(input=>!input.openingStock || (input.active && !!input.clientKey));
 export function catalogueRouter(auth:AuthService){
   const router=Router({mergeParams:true}),service=new CatalogueService(auth),{ctx,origin,attach,full,csrf}=authHttp(auth);
   const bid=(req:Request)=>String(req.params.businessId);
@@ -51,6 +54,21 @@ export function catalogueRouter(auth:AuthService){
     const id=uuid(req.params.referenceId);res.json(await references.state(ctx(res),bid(req),id,req.body.revision,req.body.active));
   });
   const packs=new PackService(auth);
+  router.get('/movements/search', async (req,res) => {
+    const query = movementSearchQuery.safeParse(req.query);
+    if (!query.success) throw new ApiError(422,'VALIDATION_ERROR','Invalid movement product search');
+    res.json(await movementSearch(auth,ctx(res),bid(req),query.data));
+  });
+  router.get('/movements/mismatches', async (req,res) => {
+    const query = mismatchQuery.safeParse(req.query);
+    if (!query.success) throw new ApiError(422,'VALIDATION_ERROR','Invalid reconciliation filters');
+    res.json(await movementMismatches(auth,ctx(res),bid(req),query.data));
+  });
+  router.get('/:productId/movements', async (req,res) => {
+    const query = movementQuery.safeParse(req.query);
+    if (!query.success) throw new ApiError(422,'VALIDATION_ERROR','Invalid product movement filters');
+    res.json(await productMovements(auth,ctx(res),bid(req),String(req.params.productId),query.data));
+  });
   router.post('/:productId/packs/:packId/retire',validateBody(z.object({confirm:z.literal(true)}).strict()),async(req,res)=>res.json(await packs.retire(ctx(res),bid(req),String(req.params.productId),uuid(req.params.packId))));
   router.get('/:productId/packs',async(req,res)=>{res.json(await packs.list(ctx(res),bid(req),String(req.params.productId)));});
   router.post('/:productId/packs',validateBody(packSchema),async(req,res)=>{res.status(201).json(await packs.create(ctx(res),bid(req),String(req.params.productId),req.body));});

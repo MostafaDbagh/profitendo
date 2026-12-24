@@ -401,6 +401,64 @@ describe('Damaged goods and spoilage', () => {
 
 describe('Customer returns across periods', () => {
   setupRetail(january);
+  it.each([false, true])('keeps closed January unchanged when February reverses a sale then its receipt, FIFO=%s', async (fifo) => {
+    if (fifo) await activateOldest();
+    await openDrawer();
+    const id = await product('5', '10');
+    const receipt = await receive(id, '6', '5');
+    // Give sequential operations distinct times on the frozen fixture clock.
+    // Identical timestamps are ordered by UUID, independently of request order.
+    await advanceTo(day() + 'T12:05:00Z');
+    const sale = await sell(id, '4');
+    const closed = day(), next = day(1);
+    const card = (d: string) => ok(`/products/${id}/movements?locationId=${shop}&date_from=${d}&date_to=${d}`);
+    const path = (draft: string) => '/workflows/adjustments/' + draft + '/status';
+    const confirm = { action: 'confirm', revision: 0, confirm: true };
+    const cancel = (kind: string, sourceId: string, sourceLineId: string, quantity: string) =>
+      ok('/workflows/adjustments', {
+        kind, sourceId, locationId: shop, clientKey: randomUUID(), reason: 'Reverse order',
+        invoiceCancellation: true, lines: [{ productId: id, sourceLineId, quantity }],
+      });
+    await ok('/workflows/cash', {
+      locationId: shop, day: closed, opening: '100', expected: '140', counted: '140', confirm: true,
+    });
+    const refund = await cancel('CUSTOMER_RETURN', sale.id, sale.lines[0].id, '4');
+    expect((await api(path(refund.id), confirm)).body.error?.code).toBe('CASH_DAY_CLOSED');
+    const before = await card(closed);
+    expect(before).toMatchObject({
+      total: 2, closing_balance: '2.0000', onHand: '2.0000', saleCancellations: [],
+      items: [{ type: 'PURCHASE', running_balance: '6.0000' }, { type: 'SALE', running_balance: '2.0000' }],
+    });
+    expect(await db.moneyEntry.count({ where: { businessId, kind: 'CUSTOMER_REFUND' } })).toBe(0);
+    await reconcile();
+
+    await moveToNoon(next);
+    await ok('/books', { action: 'close', day: closed, confirm: true });
+    const locked = (await ledger(closed, closed)).metrics;
+    await ok(path(refund.id), confirm);
+    await advanceTo(next + 'T12:05:00Z');
+    const reverseReceipt = await cancel('SUPPLIER_RETURN', receipt.id, receipt.lines[0].id, '6');
+    await ok(path(reverseReceipt.id), confirm);
+    expect(await card(closed)).toMatchObject({
+      items: before.items, closing_balance: '2.0000', onHand: '0.0000',
+      reconciliation: { matches: true, inventory_at_end: '2.0000', net_after_period: '-2.0000' },
+    });
+    const firstDay = await card(next);
+    expect(firstDay.items[0].created_at).not.toBe(firstDay.items[1].created_at);
+    expect(firstDay).toMatchObject({
+      opening_balance: '2.0000', total_in: '4.0000', total_out: '6.0000', closing_balance: '0.0000',
+      items: [
+        { type: 'SALE_CANCEL', document_date: next, running_balance: '6.0000' },
+        { type: 'PURCHASE_CANCEL', document_date: next, running_balance: '0.0000' },
+      ],
+    });
+    expect((await ledger(closed, closed)).metrics).toEqual(locked);
+    const statement = await books();
+    expect(balance(statement, 'cash')).toBe('100.0000');
+    expect(balance(statement, 'inventory')).toBe('0.0000');
+    expect(balance(statement, 'supplier')).toBe('0.0000');
+    await reconcile();
+  });
   const refund = (sourceId: string, amount: string, method: string = 'CARD') => ({
     sourceId,
     locationId: shop,

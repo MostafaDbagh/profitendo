@@ -9,12 +9,20 @@ function render(plans,lang='en') {
   return root;
 }
 
-it('keeps the seven Starter locks when higher-tier notes change',()=>{
+it('keeps the eight Starter locks when higher-tier notes change',()=>{
   const plans=['STARTER','GROWTH','PRO'].map(tier=>({tier}));
-  expect(render(plans).querySelectorAll('[aria-label] [role=listitem]')).toHaveLength(7);
+  expect(render(plans).querySelectorAll('[aria-label] [role=listitem]')).toHaveLength(8);
   plans[2].cardFeatures=[];
-  expect(render(plans).querySelectorAll('[aria-label] [role=listitem]')).toHaveLength(7);
+  expect(render(plans).querySelectorAll('[aria-label] [role=listitem]')).toHaveLength(8);
   expect(render(plans.slice(0,1)).querySelector('[aria-label]')).toBeNull();
+});
+
+it.each([['ar','حركة المادة'],['en','Product movement']])('lists product movement once per plan in %s', (lang,label)=>{
+  const plans=['STARTER','GROWTH','PRO'].map(tier=>({tier}));
+  const starter=render(plans,lang);
+  expect(starter.querySelector('[role=list]').textContent).not.toContain(label);
+  expect(starter.querySelector('[aria-label]').textContent.split(label)).toHaveLength(2);
+  for(const plan of plans.slice(1))expect(render([plan],lang).textContent.split(label)).toHaveLength(2);
 });
 
 it.each(['en','ar'])('keeps %s notes separate from fixed access and escapes markup',lang=>{
