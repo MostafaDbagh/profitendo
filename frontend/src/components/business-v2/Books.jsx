@@ -72,6 +72,10 @@ const labels = {
   LOSS: ['Transfer loss', 'فاقد تحويل'],
   OPENING: ['Opening stock', 'مخزون افتتاحي'],
   CASH_VARIANCE: ['Cash over and short', 'فروقات الصندوق'],
+  NEGATIVE_INVENTORY: [
+    'Inventory has a negative balance at this date. Review receipt and sale dates before closing.',
+    'رصيد المخزون سالب في هذا التاريخ. راجع تواريخ الاستلام والبيع قبل الإقفال.',
+  ],
   CASH_CLOSE_REQUIRED: ['Close all drawers with cash activity in Treasury before closing this period.', 'أغلق الصناديق التي شهدت حركة نقدية من الخزينة قبل إقفال الفترة.'],
   CASH_VARIANCE_PENDING: ['Review and approve outstanding cash differences in Treasury before closing.', 'راجع فروقات الصندوق واعتمدها في الخزينة قبل الإقفال.'],
   SETTLEMENT: ['Card settlement', 'تسوية بطاقة'],
@@ -138,7 +142,9 @@ function Lines({ items, t }) {
 function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
   const [through, setThrough] = useState('');
   const missing = data.pendingCashClose;
-  const blocked = missing && through >= missing.day;
+  const yesterday = new Date(Date.parse(data.today) - 86400000).toISOString().slice(0, 10);
+  const lastDay = data.latestCloseDay ?? yesterday;
+  const blocked = through > lastDay || (missing && through >= missing.day);
   const location = missing && data.locations.find((row) => row.id === missing.locationId);
   const nextDay = data.closedThrough && new Date(Date.parse(data.closedThrough) + 86400000).toISOString().slice(0, 10);
   const firstDay = nextDay && nextDay > data.start ? nextDay : data.start;
@@ -197,6 +203,11 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
             ? 'الإقفال يمنع تسجيل قيود في جميع المواقع والعملات حتى التاريخ المختار.'
             : 'Closing blocks postings for every location and currency through the selected day.'}
         </p>
+        {lastDay < yesterday && <p className="text-sm text-amber-900">
+          {ar ? 'يجب انتهاء اليوم في توقيت الدفاتر وتوقيت التقارير. آخر يوم متاح للإقفال' :
+            'The day must end in both the ledger and reporting timezones. You can close through'}{' '}
+          <bdi dir="ltr">{displayDay(lastDay, ar ? 'ar' : 'en')}</bdi>
+        </p>}
         {missing && <div role="status" className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-semibold break-words">
             {ar ? 'أول صندوق غير مغلق' : 'First unclosed drawer'} · <bdi>{location?.name}</bdi> · <bdi dir="ltr">{displayDay(missing.day, ar ? 'ar' : 'en')}</bdi>
@@ -217,10 +228,10 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
           name="day"
           required
           min={firstDay}
-          disabled={busy || firstDay >= data.today || data.needsOpening}
-          max={new Date(Date.parse(data.today) - 86400000).toISOString().slice(0, 10)}
+          disabled={busy || firstDay > lastDay || data.needsOpening}
+          max={lastDay}
         />
-        <button className={primaryClass} disabled={busy || data.needsOpening || firstDay >= data.today || blocked}>
+        <button className={primaryClass} disabled={busy || data.needsOpening || firstDay > lastDay || blocked}>
           {t('lock')}
         </button>
       </form>

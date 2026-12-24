@@ -1,0 +1,118 @@
+// Build with REACT_APP_AUTH_API_URL=http://localhost:3000 and REACT_APP_B2B_PRIMARY=true.
+import { randomUUID } from 'node:crypto';
+import { it, expect } from 'vitest';
+import { origin, startPurchaseBrowser } from './purchase-browser-fixture.js';
+import { selectLocation } from './workflow-browser-helpers.js';
+import { setupRetail, ok, auth, shop, owner, receive, db, businessId, warehouse, sell, day } from '../tests/retail-fixture.js';
+
+setupRetail();
+
+it.each([['en', 1440], ['ar', 390], ['en', 390], ['ar', 1440]] as const)(
+  'retains intentional counts, costs and payment details and refreshes draft stock (%s %i)',
+  async (lang, width) => {
+    const ar = lang === 'ar';
+    await db.location.update({ where: { id: warehouse }, data: { archivedAt: new Date() } });
+    const item = await ok('/products', {
+      sku: 'TEST-RICE', name: 'Test rice', unit: 'KG', purchasePrice: '12', sellingPrice: '15',
+    });
+    await receive(item.id, '25', '12');
+    const { browser, server } = await startPurchaseBrowser(auth);
+    try {
+      const page = await browser.newPage({ viewport: { width, height: 950 } });
+      page.setDefaultTimeout(7500);
+      const shot = async (stage: string) => {
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), stage).toBe(true);
+        if (process.env.GUARD_SCREENSHOTS) await page.screenshot({
+          path: process.env.GUARD_SCREENSHOTS + '/' + lang + '-' + width + '-' + stage + '.png',
+          animations: 'disabled', fullPage: true,
+        });
+      };
+      await page.context().addCookies([{ name: 'pl_session', value: owner.token, url: origin, httpOnly: true }]);
+      await page.addInitScript(l => localStorage.setItem('profitlens_lang', l), lang);
+      await page.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+      const open = (tab: string) => page.goto(origin + '/business-v2?tab=' + tab);
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      await open('counts');
+      await button(ar ? 'جرد جديد' : 'New stock count').click();
+      await selectLocation(page, 'Shop');
+      const search = page.getByPlaceholder(ar ? 'الاسم أو رمز الصنف أو الباركود الكامل' : 'Name, SKU or exact barcode');
+      await search.fill(item.sku);
+      await search.press('Enter');
+      await page.getByRole('button', { name: /Test rice/ }).click();
+      const count = page.locator('#adjust-quantity-0');
+      await count.focus();
+      await count.press('Tab');
+      await page.locator('#adjust-reason').fill('Physical inventory review');
+      const save = button(ar ? 'حفظ المسودة' : 'Save draft');
+      expect.soft(await count.inputValue()).toBe('');
+      expect.soft(await save.isDisabled()).toBe(true);
+      await shot('count');
+      await count.fill('0');
+      expect(await save.isEnabled()).toBe(true);
+      await count.fill('');
+      await count.blur();
+
+      await open('inventory');
+      await page.getByRole('button', { name: /(?:Unit cost|تكلفة الوحدة).*Test rice/ }).click();
+      const cost = page.locator('#stock-unit-cost');
+      await cost.fill('');
+      await cost.press('Tab');
+      const confirm = button(ar ? 'تأكيد تعديل التكلفة' : 'Confirm cost change');
+      expect.soft(await cost.inputValue()).toBe('');
+      expect.soft(await confirm.isDisabled()).toBe(true);
+      await shot('cost-empty');
+      await cost.fill('0');
+      await cost.press('Tab');
+      expect(await confirm.isEnabled()).toBe(true);
+      await shot('cost-zero');
+      await page.keyboard.press('Escape');
+
+      const create = () => ok('/sales', { locationId: shop, clientKey: randomUUID(), lines: [{ productId: item.id, quantity: '1' }] });
+      const openDraft = async (reference: string, from?: string) => {
+        await open('sales');
+        if (from) await page.locator('#sales-from').fill(from);
+        await page.getByRole('row').filter({ hasText: reference })
+          .getByRole('button', { name: ar ? 'فتح فاتورة' : 'Open invoice', exact: true }).click();
+        await page.locator('#sale-method').waitFor();
+      };
+      const order = await create();
+      await openDraft(order.reference);
+      const method = page.locator('#sale-method');
+      await method.selectOption('CARD');
+      await page.locator('#sale-payment-reference').fill('TEST-12345');
+      await page.getByText(ar ? 'العميل والملاحظات' : 'Customer and notes', { exact: true }).click();
+      await page.locator('#sale-customer').fill('Test buyer');
+      await button(ar ? 'تعديل تاريخ الفاتورة' : 'Edit invoice date').click();
+      const modal = page.getByRole('dialog');
+      await modal.locator('input[type=datetime-local]').fill(day(-1) + 'T14:30');
+      await modal.getByRole('button', { name: ar ? 'حفظ' : 'Save', exact: true }).click();
+      await modal.waitFor({ state: 'hidden' });
+      expect.soft(await method.inputValue()).toBe('CARD');
+      await shot('date-edit');
+      await openDraft(order.reference, day(-1));
+      expect(await method.inputValue()).toBe('CARD');
+      expect(await page.locator('#sale-payment-reference').inputValue()).toBe('TEST-12345');
+      await button(ar ? 'تسجيل الدفع وإتمام البيع' : 'Record payment & complete sale').click();
+      await button(ar ? 'طباعة الفاتورة' : 'Print invoice').waitFor();
+      const paid = await db.sale.findFirstOrThrow({ where: { businessId, id: order.id }, include: { payment: true } });
+      expect.soft(paid).toMatchObject({ customerName: 'Test buyer', payment: { method: 'CARD', reference: 'TEST-12345' } });
+
+      const basket = await create();
+      const edit = async () => {
+        await openDraft(basket.reference);
+        await button(ar ? 'تعديل الطلب' : 'Edit order').click();
+        await page.locator('#sale-quantity-0').waitFor();
+      };
+      await edit();
+      await page.locator('#sale-quantity-0').fill('4');
+      await sell(item.id, '23');
+      await edit();
+      expect(await page.locator('#sale-quantity-0').inputValue()).toBe('4');
+      expect.soft(await button(ar ? 'تحديث الأسعار والمراجعة' : 'Update prices & review').isDisabled()).toBe(true);
+      await shot('restored');
+    } finally {
+      await browser.close();
+      server.close();
+    }
+  }, 60000,
+);

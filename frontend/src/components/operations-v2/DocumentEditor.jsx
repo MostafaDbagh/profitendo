@@ -234,7 +234,7 @@ export default function DocumentEditor({context,api,c,lang,kind,document:doc,see
    </div>
    {cost&&<>
     <Field wrapperClassName="receipt-line-field [grid-area:cost]" id={`line-cost-${index}`} label={c('unitCost')} placeholder={c('costPlaceholder')} dir="ltr" inputMode="decimal"
-     pattern={validNumber} required value={line.unitCost} disabled={busy||importing} {...numericInput(value=>edit(index,'unitCost',value), {selectAll:true, formatOnBlur:formatUnitCost})}/>
+     pattern={validNumber} required value={line.unitCost} disabled={busy||importing} {...numericInput(value=>edit(index,'unitCost',value), {selectAll:true, keepEmpty:true, formatOnBlur:formatUnitCost})}/>
     <div className="receipt-line-total min-w-0 text-sm">
      <p className="text-slate-500">{c('total')}</p>
      <p className="flex min-h-[var(--page-control-height)] items-center font-bold tabular-nums [overflow-wrap:anywhere]"><bdi dir="ltr">{preview?.lines?formatPurchaseAmount(preview.lines[index].total,currency):lineTotal(line)} {currency}</bdi></p>

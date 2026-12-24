@@ -208,7 +208,7 @@ test.each(['ar','en'])('shows the business-local start of the ledger above all-t
 test.each(['en','ar'])('blocks only dates that include an unclosed drawer and refreshes it (%s)', async lang => {
   localStorage.setItem('profitlens_lang',lang);
   const data={
-    today:'2026-12-23', start:'2026-12-01', closedThrough:'2026-12-14',
+    today:'2026-12-23', latestCloseDay:'2026-12-21', start:'2026-12-01', closedThrough:'2026-12-14',
     currency:'USD', trial:[], locations:[{id:'shop',name:'Main shop'}],
     pendingCashClose:{locationId:'shop',day:'2026-12-18'},
   };
@@ -223,6 +223,7 @@ test.each(['en','ar'])('blocks only dates that include an unclosed drawer and re
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(day,value);
     day.dispatchEvent(new Event('input',{bubbles:true}));
   });
+  expect(day.max).toBe('2026-12-21');
   expect(day.form.textContent).toContain('Main shop');
   change('2026-12-17');
   expect(submit.disabled).toBe(false);

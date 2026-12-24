@@ -38,9 +38,12 @@ function presetRange(today, preset) {
   return { from, to: today };
 }
 
-function reportValue({ name, value, lang, timezone, c, money, currency }) {
+function reportValue({ name, value, lang, timezone, invoiceTimezone, c, money, currency }) {
   if (value == null) return '—';
-  if (name === 'date' && value) return displayTimestamp(value, lang, { timeZone: timezone });
+  if (name === 'date' && value) {
+    const timestamp = displayTimestamp(value, lang, { timeZone: invoiceTimezone || timezone });
+    return invoiceTimezone && invoiceTimezone !== timezone ? `${timestamp} (${invoiceTimezone})` : timestamp;
+  }
   if (name === 'unit') return unitLabel(value, c);
   if (name === 'kind' || name === 'method') return c(value);
   if (amounts.has(name)) return money(value, currency);
@@ -103,7 +106,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     if (name==='sku') return <CopyableCode>{row[name]}</CopyableCode>;
     if (name==='barcodes') return row[name] ? row[name].split(' | ').map(code =>
       <span className="block" key={code}><CopyableCode kind="barcode">{code}</CopyableCode></span>) : '—';
-    return <bdi dir={amounts.has(name)?'ltr':undefined}>{reportValue({name,value:row[name],lang,timezone:data.timeBasis||timezone,c,money,currency:row.currency??data.currency})}</bdi>;
+    return <bdi dir={amounts.has(name)?'ltr':undefined}>{reportValue({name,value:row[name],lang,timezone:data.timeBasis||timezone,invoiceTimezone:row.invoiceTimezone,c,money,currency:row.currency??data.currency})}</bdi>;
   }
 
   function changeView(next) {
@@ -130,7 +133,7 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
       const headers = isTotals ? [c('reportMetric'),c('column_amount')] : report.headers.filter(key=>key!=='currency');
       const rows = isTotals
         ? totals.flatMap(key=>key==='expenses' && Number(metrics.get('cashVarianceExpense')?.amount) ? [key,'cashVarianceExpense'] : [key]).filter(key=>metrics.has(key)).map(key=>[c(`metric_${key}`),metricValue(key,metrics.get(key).amount,report.currency)])
-        : report.items.map(row=>headers.map(name=>reportValue({name,value:row[name],lang,timezone:report.timeBasis||timezone,c,money,currency:row.currency??report.currency})));
+        : report.items.map(row=>headers.map(name=>reportValue({name,value:row[name],lang,timezone:report.timeBasis||timezone,invoiceTimezone:row.invoiceTimezone,c,money,currency:row.currency??report.currency})));
       printReport({lang,title:reportTitle,business:context.business.name,
         details:[`${c('reportPeriod')} ⁦${period}⁩`,location?.name??c('allLocations'),report.timeBasis].filter(Boolean),
         headers:isTotals?headers:headers.map(column),rows,empty:c('noReportRows'),

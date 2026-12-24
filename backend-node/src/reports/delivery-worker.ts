@@ -32,7 +32,7 @@ export async function prepareReportBatch(db:PrismaClient,settings:AuthSettings,l
    const {timezone,cashTimezone}=period;
    // Inclusive cutoff to include the immutable close itself; no later activity.
    const cutoff=new Date(row.createdAt.getTime()+1),range={gte:period.periodStart,lt:new Date(Math.min(period.periodEnd.getTime(),cutoff.getTime()))};
-   const totals=await summaryTotals(tx,row.businessId,range,row.locationId?{locationId:row.locationId}:{},currencyDigits(b.baseCurrency),undefined,cutoff);
+   const totals=await summaryTotals(tx,row.businessId,{...range,days:{from:row.fromDay,to:row.toDay}},row.locationId?{locationId:row.locationId}:{},currencyDigits(b.baseCurrency),undefined,cutoff);
    const metrics:Record<string,unknown>={...totals};
    const reportCurrencies=new Set<string>();
    if(row.reportTypes.some(type=>['SALES','RETURNS','GROSS_PROFIT','NET_PROFIT'].includes(type)))

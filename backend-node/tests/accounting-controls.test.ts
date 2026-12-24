@@ -112,6 +112,80 @@ describe('Accounting controls', () => {
     }
     await reconcile();
   });
+  it('rejects a pre-opening invoice on edit and rechecks legacy drafts before any stock or payment posts', async () => {
+    const productId = await product('2');
+    await receive(productId, '2', '2');
+    const draft = await ok('/sales', { clientKey: randomUUID(), locationId: shop, lines: [{ productId, quantity: '1' }] });
+    const path = '/sales/' + draft.id;
+    const invoiceDate = day(-5) + 'T12:00';
+    const edit = await api(path + '/invoice-date', { revision: 0, invoiceDate }, 'patch');
+    expect(edit.body.error.code).toBe('INVOICE_BEFORE_OPENING');
+    await db.sale.update({ where: { id: draft.id }, data: { invoiceDate: new Date(invoiceDate + 'Z') } });
+    const paid = await api(path + '/checkout', {
+      revision: 0, confirm: true, clientKey: randomUUID(), expectedTotal: draft.total,
+      payment: { method: 'CASH', received: draft.total },
+    });
+    expect(paid.body.error.code).toBe('INVOICE_BEFORE_OPENING');
+    expect(await db.salePayment.count({ where: { businessId, saleId: draft.id } })).toBe(0);
+    expect(await db.stockMovement.count({ where: { businessId, sourceId: draft.id } })).toBe(0);
+  });
+
+  it.each(['current', 'legacy'])('excludes a later drawer approval from an earlier snapshot (%s journal)', async (version) => {
+    const yesterday = day(-1);
+    const drawer = await ok('/workflows/cash', {
+      locationId: shop, day: yesterday, opening: '100', expected: '100', counted: '99',
+      reason: 'One short after recount', confirm: true,
+    });
+    const path = '/workflows/report-delivery';
+    await ok(path + '/settings', { revision: 0, enabled: false, reportTypes: ['EXPENSES', 'NET_PROFIT'], language: 'en' }, 'put');
+    const queue = () => ok(path + '/send', { clientKey: randomUUID(), from: yesterday, to: yesterday });
+    const earlier = await queue();
+    if (version === 'current') {
+      await ok('/workflows/cash/' + drawer.id + '/variance', {
+        currency: 'USD', variance: '-1', reason: 'Reviewed shortage after recount', confirm: true,
+      });
+    } else {
+      // Simulate approval on a database from before the recording timestamp was introduced.
+      await db.$transaction(async tx => {
+        await tx.chartAccount.create({ data: {
+          businessId, purpose: 'cashvariance', code: '6100', name: 'Cash over and short', category: 'expenses', nature: 'debit',
+        } });
+        const entry = await tx.journalEntry.create({ data: {
+          businessId, source: 'CASH_VARIANCE', sourceId: drawer.id, actorId: userId, locationId: shop,
+          reference: 'Legacy approval', day: yesterday, currency: 'USD', postedAt: new Date(yesterday + 'T12:00Z'), recordedAt: null,
+        } });
+        await tx.journalLine.createMany({ data: [
+          { businessId, entryNumber: entry.number, purpose: 'cash', amount: '-1' },
+          { businessId, entryNumber: entry.number, purpose: 'cashvariance', amount: '1' },
+        ] });
+        await tx.authAudit.create({ data: { businessId, userId, action: 'cash.variance.approved', targetId: drawer.id } });
+      });
+    }
+    const later = await queue();
+    await prepareReportBatch(db, auth.settings);
+    async function expenses(id: string) {
+      const snapshot = await ok(path + '/' + id);
+      return snapshot.sections[0].metrics.find((item: { key: string }) => item.key === 'expenses').value;
+    }
+    expect(await expenses(earlier.id)).toBe('$0.00');
+    expect(await expenses(later.id)).toBe('$1.00');
+    expect((await pnl(-1, 'profit')).expenses).toBe('1.0000');
+  });
+
+  it('includes a completed same-day sale even when the invoice hour is later than the request', async () => {
+    const id = await product('2');
+    await receive(id, '2', '2');
+    expect((await checkout(id, day() + 'T23:59')).status).toBe(200);
+    const path = '/workflows/report-delivery';
+    await ok(path + '/settings', { revision: 0, enabled: false, reportTypes: ['SALES'], language: 'en' }, 'put');
+    const queue = await ok(path + '/send', { clientKey: randomUUID(), from: day(), to: day() });
+    await sell(id, '1');
+    await prepareReportBatch(db, auth.settings);
+    const snapshot = await ok(path + '/' + queue.id);
+    expect(snapshot.sections[0].metrics.find((item: { key: string }) => item.key === 'saleCount').value).toBe('1');
+    expect((await pnl()).saleCount).toBe(2);
+  });
+
   it('A2 a future invoice cannot move a collected sale out of the current reporting day', async () => {
     const id = await product('2');
     await receive(id, '1', '2');

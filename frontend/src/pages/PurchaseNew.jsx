@@ -261,7 +261,7 @@ export default function PurchaseNew() {
                 </div>
                 <div>
                   <label htmlFor={`purchase-item-cost-${i}`} className="text-xs text-slate-500 mb-1 block">{t("unitCostLabel")}<RequiredMark/></label>
-                  <input id={`purchase-item-cost-${i}`} data-testid={`purchase-item-cost-${i}`} type="number" min="0" step="any" value={r.unit_cost} {...numericInput(value => setItem(i, "unit_cost", value))} className={`${inputCls} tabular`} required />
+                  <input id={`purchase-item-cost-${i}`} data-testid={`purchase-item-cost-${i}`} type="number" min="0" step="any" value={r.unit_cost} {...numericInput(value => setItem(i, "unit_cost", value), { keepEmpty: true })} className={`${inputCls} tabular`} required />
                 </div>
                 <div>
                   <label className="text-xs text-slate-500 mb-1 block">{t("lineTotal")}</label>

@@ -12,14 +12,14 @@ import {LoadingState} from '../page-layout/PageResults';
 import CustomerReturn from '../completion-v2/CustomerReturn';
 import { saleStaff } from './saleStaff';
 import { useLocalDraft, LocalDraftNotice } from '../../lib/localDraft';
-import { useEffect,useMemo,useRef,useState } from 'react';
+import { useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { Field } from '../auth-v2/Fields';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import { Feedback,Modal,Select,Pager,buttonClass,primaryClass,panelClass } from '../business-v2/UI';
 import { useResource } from '../business-v2/useBusinessApi';
 import Editor from './Editor';
 import Receipt,{money} from './Receipt';
-function SaleDetail({initialDetails,rememberDetails,canViewCustomers,canRedeem,doc,setDoc,path,api,c,lang,edit,close,onReturn,focusPayment=false}){
+function SaleDetail({initialDetails,rememberDetails,canViewCustomers,canRedeem,doc,setDoc,onDateSaved,path,api,c,lang,edit,close,onReturn,focusPayment=false}){
  const [method,setMethod]=useState('CASH'),[received,setReceived]=useState(doc.total),[reference,setReference]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[cancel,setCancel]=useState(null),key=useRef(crypto.randomUUID()),last=useRef(''),submitting=useRef(false);
  const [customerDetails,setCustomerDetails]=useState(initialDetails);
  const [linking,setLinking]=useState(false);
@@ -32,12 +32,32 @@ function SaleDetail({initialDetails,rememberDetails,canViewCustomers,canRedeem,d
   const parts=Object.fromEntries(formatter.formatToParts(new Date(value)).map(p=>[p.type,p.value]));
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
  }
- async function saveInvoiceDate(){if(futureDate||!dateValue||dateBusy)return;setDateBusy(true);setError('');try{setDoc(await api(`${path}/${doc.id}/invoice-date`,{method:'PATCH',body:{revision:doc.revision,invoiceDate:dateValue}}));setDateEditing(false);}catch(e){setError(e.message);}finally{setDateBusy(false);}}
+ const changedDate=useRef(false);
+ async function saveInvoiceDate(){
+  if(futureDate||!dateValue||dateBusy||busy)return;
+  setDateBusy(true);setError('');
+  try{
+   const updated=await api(`${path}/${doc.id}/invoice-date`,{method:'PATCH',body:{revision:doc.revision,invoiceDate:dateValue}});
+   draft.clear();
+   changedDate.current=true;
+   onDateSaved(updated);
+   setDateEditing(false);
+  }catch(e){setError(e.message);}finally{setDateBusy(false);}
+ }
  const details=customerDetails??{customerId:doc.customerId??null,customerName:doc.customerName??'',customerPhone:doc.customerPhone??'',notes:doc.notes??''};
  function changeDetails(patch){setCustomerDetails({...details,...patch});}
  function leave(action){rememberDetails(customerDetails);action();}
  const draft=useLocalDraft(`checkout:${doc.id}:${doc.revision}`,{method,received,reference,...(customerDetails&&{customerDetails}),clientKey:key.current,fingerprint:last.current},saved=>{if(saved.customerDetails)setCustomerDetails(saved.customerDetails);setMethod(saved.method);setReceived(saved.received);setReference(saved.reference);key.current=saved.clientKey;last.current=saved.fingerprint;});
- async function complete(e){e.preventDefault();if(busy||linking||submitting.current)return;submitting.current=true;setBusy(true);setError('');const content={revision:doc.revision,expectedTotal:doc.total,...(customerDetails&&{customerDetails}),confirm:true,payment:{method,received,reference}};const fingerprint=JSON.stringify(content);if(last.current!==fingerprint){key.current=crypto.randomUUID();last.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:last.current});
+ // A date-only edit changes the draft revision, not the payment or customer.
+ // Persist the entered fields under the new revision, without replaying an old checkout.
+ useLayoutEffect(()=>{
+  if(!changedDate.current)return;
+  changedDate.current=false;
+  key.current=crypto.randomUUID();
+  last.current='';
+  draft.checkpoint({clientKey:key.current,fingerprint:''});
+ },[draft]);
+ async function complete(e){e.preventDefault();if(busy||linking||dateBusy||submitting.current)return;submitting.current=true;setBusy(true);setError('');const content={revision:doc.revision,expectedTotal:doc.total,...(customerDetails&&{customerDetails}),confirm:true,payment:{method,received,reference}};const fingerprint=JSON.stringify(content);if(last.current!==fingerprint){key.current=crypto.randomUUID();last.current=fingerprint;}draft.checkpoint({clientKey:key.current,fingerprint:last.current});
  try{const result=await api(`${path}/${doc.id}/checkout`,{method:'POST',body:{...content,clientKey:key.current}});draft.clear();setDoc(result);}catch(e){setError(e.message);}finally{submitting.current=false;setBusy(false);}}
  async function cancelDraft(){setBusy(true);setError('');try{setDoc(await api(`${path}/${doc.id}/cancel`,{method:'POST',body:{revision:doc.revision,confirm:true}}));setCancel(null);}catch(e){setError(e.message);setCancel(null);}finally{setBusy(false);}}
  const titleKey=doc.status==='DELETED'?'saleDeletedReceipt':doc.status==='COMPLETED'?'saleReceipt':'saleQuote';
@@ -45,7 +65,7 @@ function SaleDetail({initialDetails,rememberDetails,canViewCustomers,canRedeem,d
  return <PageLayout as="div"><PageHeader title={c(titleKey)} accessory={<>{doc.status==='COMPLETED'&&onReturn&&doc.invoiceStatus!=='FULLY_RETURNED'&&<>
    <button type="button" className={buttonClass} onClick={()=>onReturn('partial')}>{lang==='ar'?'إرجاع منتجات':'Return items'}</button>
    <button type="button" data-action="cancel" className={buttonClass} onClick={()=>onReturn('full')}>{lang==='ar'?'إلغاء الفاتورة':'Cancel invoice'}</button>
-  </>}{doc.status==='COMPLETED'&&<button type="button" className={primaryClass} onClick={()=>window.print()}>{c('printReceipt')}</button>}<button className={buttonClass} disabled={busy||linking} onClick={()=>leave(close)}>{c('close')}</button></>}/>{!dateEditing&&<Feedback {...{c,error}}/>}<div className={`grid gap-5 items-start ${gridClass}`}><div className={`${panelClass} ${doc.capabilities.checkout?'order-2 lg:order-1':''}`} data-print-invoice={doc.status==='COMPLETED'?true:undefined}><Receipt doc={doc.capabilities.checkout?{...doc,...details,invoiceDate}: {...doc,invoiceDate}} {...{c,lang}} onEditInvoiceDate={doc.status==='DRAFT'&&doc.capabilities.edit?()=>{setError('');setDateValue(localDateTime(invoiceDate));setDateEditing(true);}:undefined}/></div><div className="space-y-5 order-1 lg:order-2">
+  </>}{doc.status==='COMPLETED'&&<button type="button" className={primaryClass} onClick={()=>window.print()}>{c('printReceipt')}</button>}<button className={buttonClass} disabled={busy||linking} onClick={()=>leave(close)}>{c('close')}</button></>}/>{!dateEditing&&<Feedback {...{c,error}}/>}<div className={`grid gap-5 items-start ${gridClass}`}><div className={`${panelClass} ${doc.capabilities.checkout?'order-2 lg:order-1':''}`} data-print-invoice={doc.status==='COMPLETED'?true:undefined}><Receipt doc={doc.capabilities.checkout?{...doc,...details,invoiceDate}: {...doc,invoiceDate}} {...{c,lang}} onEditInvoiceDate={!busy&&!linking&&doc.status==='DRAFT'&&doc.capabilities.edit?()=>{setError('');setDateValue(localDateTime(invoiceDate));setDateEditing(true);}:undefined}/></div><div className="space-y-5 order-1 lg:order-2">
  {!doc.capabilities.checkout&&canViewCustomers&&doc.customerId&&doc.status!=='DELETED'&&<Card {...{api,c,lang}} path={path+'/loyalty'} id={doc.customerId} locationId={canRedeem?doc.locationId:null} saleId={doc.id} completed={doc.status==='COMPLETED'}/>}
  {doc.capabilities.checkout&&<form onSubmit={complete} className={`${panelClass} space-y-4`}><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{lang==='ar'?'تحصيل الدفع':'Take payment'}</h3><strong className="text-lg text-emerald-700"><bdi>{money(doc.total,doc,lang)}</bdi></strong></div><LocalDraftNotice {...{draft,lang,busy}}/><fieldset disabled={busy} className="space-y-4"><Select id="sale-method" autoFocus={focusPayment} label={c('salePayment')} value={method} onChange={e=>{setMethod(e.target.value);setReceived(doc.total);}}>{['CASH','CARD','TRANSFER'].map(k=><option key={k} value={k}>{c(k)}</option>)}</Select><Field id="sale-received" label={`${c('saleReceived')} (${doc.currency})`} placeholder={c('saleReceivedPlaceholder')} value={received} onChange={e=>setReceived(e.target.value)} inputMode="decimal" required pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?"/>{method!=='CASH'&&<Field id="sale-payment-reference" label={c('salePaymentReference')} placeholder={c('salePaymentReferencePlaceholder')} value={reference} onChange={e=>setReference(e.target.value)} required maxLength={150}/>}<OptionalFields title={lang==='ar'?'العميل والملاحظات':'Customer and notes'} hasValue={Boolean(details.customerName||details.customerPhone||details.notes)}>
    {canViewCustomers ? <CustomerLink {...{api,c,lang}} path={path+'/loyalty'} linked={details.customerId} name={details.customerName} phone={details.customerPhone}
@@ -118,7 +138,7 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
  }
  async function open(id){setLoading(true);setOpenFailure(null);try{setDoc(await api(`${path}/${id}`));}catch(e){setDoc(null);setOpenFailure({id,message:e.message});}finally{setLoading(false);}}
  if(returning&&doc)return <CustomerReturn {...{context,api,c,lang}} initialSale={doc} fullReturn={returning==='full'} close={async()=>{await open(doc.id);setReturning(false);resource.reload();}}/>;
- const review = doc && <SaleDetail key={`${doc.id}-${doc.revision}`} {...{doc,path,api,c,lang}} close={editorStep==='payment'?()=>setEditorStep('basket'):close}
+ const review = doc && <SaleDetail key={`${doc.id}-${doc.status}`} onDateSaved={setDoc} {...{doc,path,api,c,lang}} close={editorStep==='payment'?()=>setEditorStep('basket'):close}
    initialDetails={reviewDetails} rememberDetails={setReviewDetails}
    canViewCustomers={context.permissions['customers.view']} canRedeem={context.permissions['loyalty.redeem']}
    focusPayment={editorStep==='payment'} edit={()=>setEditorStep('basket')}
@@ -150,7 +170,7 @@ export default function Sales({context,api,c,lang,initialAction,reload}){
     const timestamp=row.invoiceDate||row.completedAt||row.createdAt;
     const invoiceStatus=row.invoiceStatus||row.status;
     return <tr key={row.id}><td className="px-5 py-4"><bdi>{row.reference}</bdi></td>
-   <td className="px-5 py-4 whitespace-nowrap tabular-nums">{timestamp?<time dateTime={timestamp} dir="ltr">{displayDay(calendar.format(new Date(timestamp)), lang)}</time>:'—'}</td><td className="px-5 py-4">{row.locationName}</td><td className="px-5 py-4"><bdi>{row.customerName?.trim() || '—'}</bdi></td><td className="px-5 py-4"><bdi className="font-semibold text-emerald-700">{saleStaff(row,c).name}</bdi></td><td className="px-5 py-4"><TableStatus status={invoiceStatus}>{c(invoiceStatus)}</TableStatus></td><td className="px-5 py-4 whitespace-nowrap">{money(row.total,row,lang)}</td><td className="px-5 py-4"><div className="flex items-center gap-2 whitespace-nowrap">
+   <td className="px-5 py-4 whitespace-nowrap tabular-nums">{timestamp?<time dateTime={timestamp} dir="ltr">{displayDay(row.invoiceDay?.slice(0,10)||calendar.format(new Date(timestamp)), lang)}</time>:'—'}</td><td className="px-5 py-4">{row.locationName}</td><td className="px-5 py-4"><bdi>{row.customerName?.trim() || '—'}</bdi></td><td className="px-5 py-4"><bdi className="font-semibold text-emerald-700">{saleStaff(row,c).name}</bdi></td><td className="px-5 py-4"><TableStatus status={invoiceStatus}>{c(invoiceStatus)}</TableStatus></td><td className="px-5 py-4 whitespace-nowrap">{money(row.total,row,lang)}</td><td className="px-5 py-4"><div className="flex items-center gap-2 whitespace-nowrap">
     <button className={buttonClass} disabled={loading} onClick={()=>open(row.id)}>{c('openInvoice')}</button>
     {row.canDelete&&<button type="button" title={c('saleDelete')} aria-label={`${c('saleDelete')} · ${row.reference}`} disabled={loading}
       onClick={e=>{setOpenFailure(null);setDeleteError('');setDeleteTarget({row,trigger:e.currentTarget});}}

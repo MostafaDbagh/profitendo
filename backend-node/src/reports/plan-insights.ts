@@ -30,7 +30,7 @@ export async function planInsights(auth:AuthService, ctx:AuthContext, businessId
     const currency = access.business.baseCurrency;
     const digits = currencyDigits(currency);
     async function summarize(scope:Parameters<typeof summaryTotals>[3],recordMargin?:Parameters<typeof summaryTotals>[5]) {
-      const totals = await summaryTotals(tx,businessId,range!,scope,digits,recordMargin);
+      const totals = await summaryTotals(tx,businessId,{...range!,days:{from,to}},scope,digits,recordMargin);
       const currencies = new Set([...totals.salesCurrencies,...totals.expenseCurrencies,...totals.costCurrencies,
         ...(totals.hasTransferLosses?[currency]:[])]);
       if (currencies.size>1) return {mixedCurrencies:true};

@@ -78,7 +78,7 @@ export default function ProductForm({canEditCost=true, canDelete, product, cost,
             {missingUnit&&<option value={form.unit}>{form.unit}</option>}
           </Select>
         </div>
-        {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} {...numericInput(value=>setForm(f=>({...f,[k]:value})))} dir="ltr" inputMode="decimal" readOnly={k==='purchasePrice'&&!canEditCost} required={k==='purchasePrice'&&canEditCost} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
+        {['sellingPrice',...(cost?['purchasePrice']:[])].map(k=><Field key={k} id={`product-${k}`} label={c(k)} placeholder="0" value={form[k]} {...numericInput(value=>setForm(f=>({...f,[k]:value})),{keepEmpty:k==='purchasePrice'&&canEditCost})} dir="ltr" inputMode="decimal" readOnly={k==='purchasePrice'&&!canEditCost} required={k==='purchasePrice'&&canEditCost} pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" />)}
 
         <OptionalFields className="sm:col-span-2" hasValue={Boolean(form.category||form.brand||form.description||form.barcodes||Number(form.minimumStock)||(!product&&form.sku))}><div className="grid gap-4 sm:grid-cols-2">{!product&&<Field id="product-sku" label={c('sku')} placeholder="MILK-001" dir="ltr" value={form.sku} onChange={set('sku')} minLength={2} maxLength={60}/>}
         <Popover open={categoriesOpen} onOpenChange={setCategoriesOpen}>

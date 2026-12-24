@@ -291,7 +291,7 @@ export default function ProductForm() {
                     data-testid="form-product-cost-input"
                     type="number" min="0" step="any" required
                     value={form.product_cost}
-                    {...numericInput(value => set("product_cost", value))}
+                    {...numericInput(value => set("product_cost", value), { keepEmpty: true })}
                     placeholder="0"
                     className={moneyCls}
                   />

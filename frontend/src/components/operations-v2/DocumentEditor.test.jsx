@@ -82,9 +82,13 @@ test.each(['en','ar'])('edits a prefilled receipt cost without padding or losing
  expect(cost.value).toBe('11');
  act(()=>cost.focus());
  expect([cost.selectionStart,cost.selectionEnd]).toEqual([0,2]);
- act(()=>fill(cost,''));
+ act(()=>{fill(cost,'');cost.blur();});
+ expect(cost.value).toBe('');
  expect(cost.validity.valueMissing).toBe(true);
- act(()=>fill(cost,'8.'));
+ act(()=>{cost.focus();fill(cost,'0');cost.blur();});
+ expect(cost.value).toBe('0');
+ expect(cost.validity.valid).toBe(true);
+ act(()=>{cost.focus();fill(cost,'8.');});
  expect(cost.value).toBe('8.');
  act(()=>fill(cost,'8.7500'));
  expect(cost.value).toBe('8.7500');

@@ -1,8 +1,8 @@
 import {supplierActivity} from '../finance/supplier-balances.js';
-import {invoicePeriod} from '../sales/invoice-time.js';
+import {invoiceDays} from '../sales/invoice-time.js';
 import {reportTimezone} from '../businesses/date-range.js';
 import { invoiceDiscounts } from '../operations/invoice-discount.js';
-import { salesPage, saleTotals, receiptTotals, reportLocations, lowStockPage, layerTotals, type Margin } from './aggregates.js';
+import { salesPage, saleTotals, receiptTotals, reportLocations, lowStockPage, layerTotals, type Margin, type ReportRange } from './aggregates.js';
 import { purchaseReference, receiptAliases } from '../operations/purchase-reference.js';
 import { ownerPinStatus, requireOwnerPin } from '../businesses/access.js';
 import {catalogueValue} from '../operations/valuation.js';
@@ -52,12 +52,13 @@ export class ReportService{
   const timezone=q.view==='cash'?access.business.timezone:reportTimezone(access.business);
   const bounds=await tx.$queryRaw<{start:Date;end:Date}[]>`SELECT (${q.from}::date)::timestamp AT TIME ZONE ${timezone} AS start,(${q.to}::date+1)::timestamp AT TIME ZONE ${timezone} AS end`;
   const range={gte:bounds[0]!.start,lt:bounds[0]!.end};
+  const calendarRange={...range,days:{from:q.from,to:q.to}};
   const base={currency,currencyDigits:digits,from:q.from,to:q.to,timeBasis:timezone};
   const limit=10000;
   if (q.view === 'profit') {
    if (!cost || !access.permissions['payments.view']) fail('FORBIDDEN',403);
    if (!profitAllowed) fail('PLAN_FEATURE_REQUIRED',403);
-   const totals = await summaryTotals(tx,bid,range,scoped,digits);
+   const totals = await summaryTotals(tx,bid,calendarRange,scoped,digits);
    const { saleSubtotal, salesDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax, expenses, grossProfit, estimatedProfit, estimatedCost,
      damageCost, transferLossCost, supplierReturnAdjustment, inventoryAdjustment, purchaseDiscounts, countAdjustmentValue, unvaluedTransferLosses } = totals;
    const metrics = {saleSubtotal, salesDiscounts, negotiatedDiscounts:totals.negotiatedDiscounts, salesTax, sales, customerReturns, netTax, netSales, netSalesExTax,
@@ -75,7 +76,7 @@ export class ReportService{
    return {...metadata,...metrics,unvaluedTransferLosses};
   }
   if(q.view==='summary'){
-   const totals=await summaryTotals(tx,bid,range,{...(q.locationId?{locationId:q.locationId}:{}),...(where.location?{location:where.location}:{})},digits);
+   const totals=await summaryTotals(tx,bid,calendarRange,{...(q.locationId?{locationId:q.locationId}:{}),...(where.location?{location:where.location}:{})},digits);
    const {expenses,cashVarianceExpense,estimatedProfit,grossProfit,stockProfitImpact,transferLossCost,unvaluedTransferLosses,estimatedCost,damageCost,supplierReturnAdjustment,inventoryAdjustment,purchaseDiscounts,countAdjustmentValue,salesCurrencies,expenseCurrencies,costCurrencies,hasTransferLosses,...publicTotals}=totals;
    const received=purchase?await receiptTotals(tx,bid,range,scoped):null;
    const canSeeExpenses=financeVisible&&access.permissions['payments.view'];
@@ -127,14 +128,18 @@ export class ReportService{
      : r.carryingValue!==null?scaled(r.carryingValue.toFixed(4)):catalogueValue(scaled(r.onHand.toFixed(4)),scaled(r.product.purchasePrice.toFixed(4)),digits))}:{}),
    }));
   }else if(q.view==='sales'){
-   const where={...scoped,status:'COMPLETED' as const,...invoicePeriod(range)};
+   const where={...scoped,status:'COMPLETED' as const,invoiceDay:invoiceDays(q)};
    if(!q.export)pagedTotal=await tx.sale.count({where});
    else if(await tx.sale.count({where,take:limit+1})>limit)fail('REPORT_TOO_LARGE',422);
-   const invoices=await salesPage(tx,bid,range,scoped,paging);
+   const invoices=await salesPage(tx,bid,calendarRange,scoped,paging);
    // Spreadsheets otherwise see the UTC day when local midnight falls on the preceding UTC date.
    if(q.export&&q.format!=='rows'){
-    const day=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'});
-    rows=invoices.map(row=>({...row,date:day.format(new Date(row.date))}));
+    const calendars=new Map<string,Intl.DateTimeFormat>();
+    rows=invoices.map(row=>{
+     const zone=row.invoiceTimezone;
+     if(!calendars.has(zone))calendars.set(zone,new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}));
+     return {...row,date:calendars.get(zone)!.format(new Date(row.date))};
+    });
    }else rows=invoices;
   }else if(q.view==='returns'){
    const where={...scoped,status:'COMPLETED',completedAt:range,kind:{in:purchase?['CUSTOMER_RETURN','SUPPLIER_RETURN']:['CUSTOMER_RETURN']}};
@@ -183,19 +188,22 @@ export class ReportService{
     }else rows.push({reference:purchaseReference(r),supplier:r.supplierName,location:r.locationName,date:r.completedAt?.toISOString(),total:fixed(total),currency:r.currency});}
   }
   if(rows.length>limit)fail('REPORT_TOO_LARGE',422);
-  if(q.export)return exportReport(tx,bid,ctx.user.id,q,base,Object.keys(rows[0]??{}),rows);
-  return {...base,headers:Object.keys(rows[0]??{}),page:q.page,pageSize:25,total:pagedTotal??rows.length,items:pagedTotal===undefined?rows.slice((q.page-1)*25,q.page*25):rows};
+  const headers=Object.keys(rows[0]??{}).filter(name=>name!=='invoiceTimezone');
+  if(q.export)return exportReport(tx,bid,ctx.user.id,q,base,headers,rows);
+  return {...base,headers,page:q.page,pageSize:25,total:pagedTotal??rows.length,items:pagedTotal===undefined?rows.slice((q.page-1)*25,q.page*25):rows};
  });}
 }
 
 // These adjustments exist only in the journal. Ordinary expense payments
 // (including manually entered bank fees) are already counted from money entries.
 async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:Date},
-  locations:string[]|null) {
+  locations:string[]|null, asOf?:Date) {
   const lines = await tx.journalLine.findMany({
     where:{
       businessId,
-      entry:{postedAt:range, locationId:locations ? {in:locations} : undefined},
+      entry:{postedAt:range, locationId:locations ? {in:locations} : undefined,
+        // Older entries predate the recording clock. New approvals cannot change an earlier snapshot.
+        ...(asOf && {OR:[{recordedAt:null},{recordedAt:{lt:asOf}}]})},
       OR:[
         {purpose:{in:['cost','purchasediscount']}, entry:{source:'PURCHASE_DISCOUNT'}},
         {purpose:'cashvariance', entry:{source:'CASH_VARIANCE'}},
@@ -206,9 +214,16 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
         {purpose:'variance', entry:{source:{not:'COUNT'}}},
       ],
     },
-    select:{purpose:true, amount:true, entry:{select:{currency:true,source:true,sourceId:true}}}, take:10001,
+    select:{purpose:true, amount:true, entry:{select:{currency:true,source:true,sourceId:true,recordedAt:true}}}, take:10001,
   });
   if(lines.length>10000) fail('REPORT_TOO_LARGE',422);
+  // A queued request may straddle the migration. The original approval audit
+  // is still available for old cash variances with no journal recording time.
+  const legacy = asOf ? lines.filter(l=>l.purpose==='cashvariance' && !l.entry.recordedAt).map(l=>l.entry.sourceId) : [];
+  const lateApprovals = new Set(legacy.length ? (await tx.authAudit.findMany({
+    where:{businessId,action:'cash.variance.approved',targetId:{in:legacy},createdAt:{gte:asOf}},
+    select:{targetId:true},
+  })).map(row=>row.targetId) : []);
   // Use the expense side of the approved posting. A shortage is a debit
   // and a surplus is a credit. Both enter profit only through expenses.
   let purchaseDiscounts=0n,discountCost=0n,cashVarianceExpense=0n, additionalExpenses=0n, inventoryAdjustment=0n;
@@ -238,18 +253,20 @@ async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:D
       else inventoryAdjustment-=amount;
       continue;
     }
-    if(line.purpose==='cashvariance') cashVarianceExpense+=amount;
-    else additionalExpenses+=amount;
+    if(line.purpose==='cashvariance'){
+      if(lateApprovals.has(line.entry.sourceId))continue;
+      cashVarianceExpense+=amount;
+    }else additionalExpenses+=amount;
     currencies.add(line.entry.currency);
   }
   return {purchaseDiscounts,discountCost,cashVarianceExpense,additionalExpenses,currencies,inventoryAdjustment,supplierReturns,capitalReversals,costCurrencies};
 }
 
 // Product rankings consume exactly the same scoped sale and return lines as the statement.
-export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number,recordMargin?:Margin,asOf?:Date){
+export async function summaryTotals(tx:Tx,bid:string,{days,...range}:ReportRange,scope:{locationId?:string;location?:Prisma.LocationWhereInput},digits:number,recordMargin?:Margin,asOf?:Date){
    const scoped={...scope,businessId:bid},limit=10000;
    const locations=await reportLocations(tx,bid,scope);
-   const sales=await saleTotals(tx,bid,{...range,asOf},locations,recordMargin);
+   const sales=await saleTotals(tx,bid,{...range,days,asOf},locations,recordMargin);
    const {sold,collectedTax,saleCost,saleSubtotal,salesDiscounts,negotiated}=sales;
    const returns=await tx.adjustment.findMany({
      where:{...scoped,status:'COMPLETED',completedAt:range,kind:{in:['CUSTOMER_RETURN','SUPPLIER_RETURN','DAMAGE','COUNT']}},
@@ -263,7 +280,7 @@ export async function summaryTotals(tx:Tx,bid:string,range:{gte:Date;lt:Date},sc
      select:{lines:{select:{quantity:true,unitCost:true,costAmount:true}}},take:limit+1,
    });
    if(returns.length>limit||losses.length>limit)fail('REPORT_TOO_LARGE',422);
-   const adjustments=await journalAdjustments(tx,bid,range,locations);
+   const adjustments=await journalAdjustments(tx,bid,range,locations,asOf);
    if(recordMargin){
      // A rebate can raise one product's margin and lower another's even
      // when the net cost adjustment for the journal entry is zero.

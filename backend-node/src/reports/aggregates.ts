@@ -1,11 +1,12 @@
-import {invoicePeriod, invoiceTimeSql} from '../sales/invoice-time.js';
+import {invoiceDays, invoicePeriod, invoiceTimeSql} from '../sales/invoice-time.js';
 import { invoiceDiscountSql } from '../operations/invoice-discount.js';
 import type { Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { scaled } from '../operations/decimal.js';
 import { checked, currencyDigits } from '../sales/money.js';
 
-type Range = { gte: Date; lt: Date; asOf?: Date };
+export type ReportRange = { gte: Date; lt: Date; days?: {from:string; to:string} };
+type Range = ReportRange & { asOf?: Date };
 type Scope = { locationId?: string; location?: Prisma.LocationWhereInput };
 export type Margin = (productId: string, currency: string, profit: bigint) => void;
 
@@ -25,8 +26,11 @@ const filterLocations = (locations: string[] | null) =>
 // Match the invoice period before pagination. A queued snapshot must also exclude
 // sales completed after its cutoff, including those backdated into the period.
 function saleScope(businessId:string, range:Range, locations:string[]|null) {
+  const period=range.days
+    ? Prisma.sql`d.invoice_day BETWEEN ${range.days.from}::date AND ${range.days.to}::date`
+    : Prisma.sql`${invoiceTimeSql} >= ${range.gte} AND ${invoiceTimeSql} < ${range.lt}`;
   return Prisma.sql`d.business_id=${businessId}::uuid AND d.status='COMPLETED'
-    AND ${invoiceTimeSql} >= ${range.gte} AND ${invoiceTimeSql} < ${range.lt}
+    AND ${period}
     ${range.asOf ? Prisma.sql`AND d.completed_at < ${range.asOf}` : Prisma.empty}
     ${filterLocations(locations)}`;
 }
@@ -35,15 +39,15 @@ export async function salesPage(tx:Tx, businessId:string, range:Range, scope:Sco
   const locations=await reportLocations(tx,businessId,scope);
   const filter=saleScope(businessId,range,locations);
   const rows=await tx.$queryRaw<{
-    reference:string;location:string;date:Date;customer:string;subtotal:Prisma.Decimal;
+    reference:string;location:string;date:Date;invoiceTimezone:string;customer:string;subtotal:Prisma.Decimal;
     discount:Prisma.Decimal;tax:Prisma.Decimal;total:Prisma.Decimal;currency:string;digits:number;
   }[]>`
-    SELECT d.reference, d.location_name AS location, ${invoiceTimeSql} AS date,
+    SELECT d.reference, d.location_name AS location, ${invoiceTimeSql} AS date, d.timezone AS "invoiceTimezone",
       d.customer_name AS customer, d.subtotal, d.discount, d.tax, d.total, d.currency, d.currency_digits AS digits
     FROM sales d WHERE ${filter}
     ORDER BY ${invoiceTimeSql} DESC, d.id LIMIT ${page.take} OFFSET ${page.skip}`;
-  return rows.map(({digits,date,subtotal,discount,tax,total,reference,location,customer,currency})=>({
-    reference,location,date:date.toISOString(),customer,subtotal:subtotal.toFixed(digits),
+  return rows.map(({digits,date,invoiceTimezone,subtotal,discount,tax,total,reference,location,customer,currency})=>({
+    reference,location,date:date.toISOString(),invoiceTimezone,customer,subtotal:subtotal.toFixed(digits),
     discount:discount.toFixed(digits),tax:tax.toFixed(digits),total:total.toFixed(digits),currency,
   }));
 }
@@ -55,7 +59,7 @@ export async function saleTotals(
 ) {
   const headers = await tx.sale.groupBy({
     by: ['currency'],
-    where: { businessId, status: 'COMPLETED', ...invoicePeriod({gte:range.gte,lt:range.lt}),
+    where: { businessId, status: 'COMPLETED', ...(range.days ? {invoiceDay:invoiceDays(range.days)} : invoicePeriod({gte:range.gte,lt:range.lt})),
       ...(range.asOf && {completedAt:{lt:range.asOf}}), ...(locations && { locationId: { in: locations } }) },
     _count: true, _sum: { total: true, tax: true, subtotal: true, discount: true },
   });

@@ -24,6 +24,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
  const ar=lang==='ar';
  const location=returns?context.activeLocation:chosen;
  const full=!!source?.full;
+ const complete=rows.length>0 && (returns ? rows.some(r=>r.quantity!=='') : rows.every(r=>r.quantity!==''));
  const [invoicePage,setInvoicePage]=useState(1);
  const [invoiceFilters,setInvoiceFilters]=useState({from:'',to:'',reference:''});
  const draftKey=`adjustment:${kind}:${initialSupplier?.id||'all'}`+(returns?':'+location?.id:'');
@@ -50,7 +51,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
  async function addProduct(p){if(rows.some(r=>r.productId===p.id))return;setBusy(true);try{const snapshot=kind==='COUNT'?await api(`${root}/workflows/snapshot?locationId=${location.id}&productId=${p.id}`):{};setRows(old=>[...old,{productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'',condition:'RESTOCK',...snapshot}]);}catch(e){setError(e.message);}finally{setBusy(false);}}
  async function save(e){
   e.preventDefault();
-  if(!location||busy||!rows.length)return;
+  if(!location||busy||!complete)return;
   setError('');
   setBusy(true);
   const body={
@@ -101,7 +102,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
   {location&&<ProductSearch {...{api,root,c,lang,context}} disabled={busy} onSelect={addProduct}/>}
  </>}</div>
  {(!returns||rows.length>0)&&
- <form onSubmit={save} className="space-y-4"><fieldset disabled={busy} className="space-y-4 min-w-0">{!full&&rows.map((r,i)=><div key={r.sourceLineId||r.productId} className={`${panelClass} space-y-3`}><h3 className="font-semibold break-words">{r.name} <CopyableCode className="text-xs text-slate-500">{r.sku}</CopyableCode></h3><p className="text-sm text-slate-500">{c('unit')}: {unitLabel(r.unit,c)}{returns&&<> · {c('returnRemaining')}: <bdi>{formatQuantity(r.remaining)}</bdi></>}{kind==='COUNT'&&<> · {c('countExpected')}: <bdi>{formatQuantity(r.expected)}</bdi></>}</p><div className="grid sm:grid-cols-2 gap-4"><Field id={`adjust-quantity-${i}`} label={c(kind==='COUNT'?'countedQuantity':'quantity')} value={r.quantity} {...numericInput(value=>setRows(old=>old.map((x,j)=>i===j?{...x,quantity:value}:x)), {selectAll:true,keepEmpty:returns})} placeholder={kind==='COUNT'?'0':c('quantityExample')} inputMode="decimal" pattern={decimalPattern} required={!returns}/></div>{!returns&&<button type="button" className={buttonClass} onClick={()=>setRows(old=>old.filter((_,j)=>j!==i))}>{c('saleRemove')}</button>}</div>)}<Field id="adjust-reason" label={c('recordReason')} value={reason} onChange={e=>setReason(e.target.value)} placeholder={c('recordReasonExample')} required minLength={5} maxLength={2000}/></fieldset><button className={primaryClass} disabled={busy||!location||!rows.some(r=>r.quantity!=='')}>{c(busy?'saving':'saveDraft')}</button></form>}</PageLayout>;
+ <form onSubmit={save} className="space-y-4"><fieldset disabled={busy} className="space-y-4 min-w-0">{!full&&rows.map((r,i)=><div key={r.sourceLineId||r.productId} className={`${panelClass} space-y-3`}><h3 className="font-semibold break-words">{r.name} <CopyableCode className="text-xs text-slate-500">{r.sku}</CopyableCode></h3><p className="text-sm text-slate-500">{c('unit')}: {unitLabel(r.unit,c)}{returns&&<> · {c('returnRemaining')}: <bdi>{formatQuantity(r.remaining)}</bdi></>}{kind==='COUNT'&&<> · {c('countExpected')}: <bdi>{formatQuantity(r.expected)}</bdi></>}</p><div className="grid sm:grid-cols-2 gap-4"><Field id={`adjust-quantity-${i}`} label={c(kind==='COUNT'?'countedQuantity':'quantity')} value={r.quantity} {...numericInput(value=>setRows(old=>old.map((x,j)=>i===j?{...x,quantity:value}:x)), {selectAll:true,keepEmpty:returns||kind==='COUNT'})} placeholder={kind==='COUNT'?'0':c('quantityExample')} inputMode="decimal" pattern={decimalPattern} required={!returns}/></div>{!returns&&<button type="button" className={buttonClass} onClick={()=>setRows(old=>old.filter((_,j)=>j!==i))}>{c('saleRemove')}</button>}</div>)}<Field id="adjust-reason" label={c('recordReason')} value={reason} onChange={e=>setReason(e.target.value)} placeholder={c('recordReasonExample')} required minLength={5} maxLength={2000}/></fieldset><button className={primaryClass} disabled={busy||!location||!complete}>{c(busy?'saving':'saveDraft')}</button></form>}</PageLayout>;
 }
 export default function Adjustments({context,api,c,lang,mode='returns',initialSupplier,initialAction}){
  const options=initialSupplier?['SUPPLIER_RETURN']:mode==='counts'?['COUNT']:mode==='damage'?['DAMAGE']:[...(context.permissions['sales.view']?['CUSTOMER_RETURN']:[]),...(context.permissions['purchasing.view']?['SUPPLIER_RETURN']:[])],available=options.length?options:['CUSTOMER_RETURN'];const requestedKind = initialAction === 'customer' ? 'CUSTOMER_RETURN' : initialAction === 'supplier' ? 'SUPPLIER_RETURN' : null;

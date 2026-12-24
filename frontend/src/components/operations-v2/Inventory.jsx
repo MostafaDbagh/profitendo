@@ -47,7 +47,7 @@ function EditUnitCost({row,api,context,c,lang,currency,close,returnFocus,reload}
  const conflict=error==='REVISION_CONFLICT';
  async function save(event){
   event.preventDefault();
-  if(submitting.current||conflict)return;
+  if(submitting.current||conflict||value==='')return;
   submitting.current=true;
   setBusy(true);
   setError('');
@@ -67,11 +67,17 @@ function EditUnitCost({row,api,context,c,lang,currency,close,returnFocus,reload}
   <form onSubmit={save} className="space-y-4">
    <Feedback c={c} error={error} retry={conflict?()=>{close();reload();}:undefined}/>
    <Field id="stock-unit-cost" label={`${c('stockUnitCost')} (${currency})`} value={value}
-    {...numericInput(setValue)} required dir="ltr" inputMode="decimal"
+    {...numericInput(setValue,{keepEmpty:true})} required dir="ltr" inputMode="decimal"
     pattern="(0|[1-9][0-9]{0,13})(\.[0-9]{1,4})?" disabled={busy||conflict}/>
+   {/^0(?:\.0{1,4})?$/.test(value)&&Number(row.stockValue)>0&&
+    <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+     {lang==='ar'?'قيمة هذا الصنف في الموقع المحدد بعد التأكيد':'Stock value for this item at the selected location after confirmation'}
+     {' · '}<bdi>{currencyFormatter(lang,{style:'currency',currency}).format(row.stockValue)}</bdi>
+     {' '}{lang==='ar'?'إلى':'to'}{' '}<bdi>{currencyFormatter(lang,{style:'currency',currency}).format(0)}</bdi>
+    </p>}
    <div className="flex flex-wrap justify-end gap-2 rtl:justify-start">
     {lang!=='ar'&&cancelButton}
-    <button className={primaryClass} disabled={busy||conflict||Number(value)===Number(row.unitCost)}>{busy?c('saving'):lang==='ar'?'تأكيد تعديل التكلفة':'Confirm cost change'}</button>
+    <button className={primaryClass} disabled={busy||conflict||value===''||Number(value)===Number(row.unitCost)}>{busy?c('saving'):lang==='ar'?'تأكيد تعديل التكلفة':'Confirm cost change'}</button>
     {lang==='ar'&&cancelButton}
    </div>
   </form>

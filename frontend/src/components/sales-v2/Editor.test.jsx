@@ -26,6 +26,25 @@ async function searchProducts(){
  }finally{jest.useRealTimers();}
 }
 async function render(lang,c=k=>k){localStorage.setItem('profitlens_lang',lang);await act(async()=>root.render(<LanguageProvider><Editor context={{business:{id:'b',baseCurrency:'USD'},permissions:{}}} {...{api,done,lang,c}} close={()=>{}}/></LanguageProvider>));}
+test('local-only basket rows wait for fresh availability, including a failed request and retry',async()=>{
+ const shop={id:'shop',name:'Shop'};
+ const context={business:{id:'b',baseCurrency:'USD'},membershipId:'member',permissions:{},activeLocation:shop,locationOptions:{items:[shop]}};
+ const key='profitendo:entry:v1:'+JSON.stringify(['b','member',{},'sale:new:0']);
+ localStorage.setItem(key,JSON.stringify({version:1,values:{
+  shop,rows:[{...product,productId:'p',key:'row',quantity:'2',unitPrice:'2',discountPercent:'0',discountReason:''}],
+  customer:'',notes:'',barcode:'',clientKey:'saved',fingerprint:null,
+ }}));
+ api.mockRejectedValueOnce(new Error('NETWORK_ERROR')).mockResolvedValueOnce({items:[{productId:'p',available:'1.0000'}]});
+ await act(async()=>root.render(<LanguageProvider><DraftScope.Provider value={context}><Editor {...{context,api,done}} lang="en" c={k=>k} close={()=>{}}/></DraftScope.Provider></LanguageProvider>));
+ const button=label=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
+ expect(button('reviewSale').disabled).toBe(true);
+ await act(async()=>button('retry').click());
+ expect(api).toHaveBeenLastCalledWith('/businesses/b/sales/availability',{method:'POST',body:{locationId:'shop',productIds:['p']}});
+ expect(host.querySelector('#sale-quantity-0').value).toBe('2');
+ expect(button('reviewSale').disabled).toBe(true);
+ act(()=>fill(host.querySelector('#sale-quantity-0'),'1'));
+ expect(button('reviewSale').disabled).toBe(false);
+});
 test('a restored sale cannot use a location removed from the current assignment',async()=>{
  const context={business:{id:'b',baseCurrency:'USD'},membershipId:'member',permissions:{}};
  const key='profitendo:entry:v1:'+JSON.stringify(['b','member',{},'sale:new:0']);

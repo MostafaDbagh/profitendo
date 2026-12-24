@@ -20,6 +20,7 @@
     "db:status": "prisma migrate status",
     "mail:send-once": "tsx src/auth/mail-worker.ts",
     "admin:bootstrap": "tsx src/auth/bootstrap-admin.ts",
+    "test:browser:accounting-guards": "vitest run scripts/accounting-guards.browser.test.ts",
     "test:browser:amendments": "vitest run scripts/amendments.browser.test.ts",
     "test:browser": "tsx scripts/auth-browser.ts",
     "test:browser:retail": "tsx scripts/retail-browser.ts",

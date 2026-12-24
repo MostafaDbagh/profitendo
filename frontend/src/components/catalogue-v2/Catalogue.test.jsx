@@ -248,7 +248,11 @@ test('saves normalized costs and stock without changing barcode zeros or price p
   expect(cost.value).toBe('');
   expect(cost.validity.valueMissing).toBe(true);
   act(() => cost.blur());
+  expect(cost.value).toBe('');
+  expect(price.form.checkValidity()).toBe(false);
+  act(() => {cost.focus();fill(cost, '0');cost.blur();});
   expect(cost.value).toBe('0');
+  expect(price.form.checkValidity()).toBe(true);
   await act(async () => price.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   expect(api).toHaveBeenCalledWith('/products/milk',{method:'PATCH',body:expect.objectContaining({
     sellingPrice:'0.0500',purchasePrice:'0',minimumStock:'50',barcodes:milk.barcodes,

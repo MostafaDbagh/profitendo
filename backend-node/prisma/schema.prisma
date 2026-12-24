@@ -790,6 +790,8 @@ model Sale {
   completedRole String? @map("completed_role")
   completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
   invoiceDate DateTime? @map("invoice_date") @db.Timestamptz(3)
+  // Read-only PostgreSQL generated column. Never supply it on a write.
+  invoiceDay DateTime? @default(dbgenerated()) @map("invoice_day") @db.Date
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   location Location @relation(fields:[businessId,locationId],references:[businessId,id],onDelete:Restrict)
@@ -801,6 +803,7 @@ model Sale {
   @@unique([businessId,checkoutKey])
   @@unique([businessId,reference])
   @@index([businessId,locationId,status,createdAt])
+  @@index([businessId,invoiceDay,locationId], map:"sales_business_invoice_day")
   @@map("sales")
 }
 view SaleReturnState {
@@ -1290,6 +1293,7 @@ model JournalEntry {
   locationId String? @map("location_id") @db.Uuid
   actorId String @map("actor_id") @db.Uuid
   postedAt DateTime @default(now()) @map("posted_at") @db.Timestamptz(3)
+  recordedAt DateTime? @default(now()) @map("recorded_at") @db.Timestamptz(3)
   reverses Int?
   original JournalEntry? @relation("reversal",fields:[businessId,reverses],references:[businessId,number],onDelete:NoAction,onUpdate:NoAction)
   reversedBy JournalEntry[] @relation("reversal")

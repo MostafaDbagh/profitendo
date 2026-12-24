@@ -8,13 +8,22 @@ export function deliveryZone(business: Clocks, types: readonly string[]) {
   return types.length === 1 && types[0] === 'CASH' ? business.timezone : reportTimezone(business);
 }
 
-// Mixed reports must wait until the date has finished on both clocks.
-export function latestCompleteDay(business: Clocks, types: readonly string[], now: Date) {
-  const today = businessDay(now, deliveryZone(business, types));
-  const ledgerDay = types.includes('CASH') ? businessDay(now, business.timezone) : today;
-  const previous = new Date(ledgerDay < today ? ledgerDay : today);
+function previousDay(day: string) {
+  const previous = new Date(day);
   previous.setUTCDate(previous.getUTCDate() - 1);
   return previous.toISOString().slice(0, 10);
+}
+
+// Period locks and mixed reports must wait for the day to end on both clocks.
+export function latestCloseDay(business: Clocks, now: Date) {
+  const reporting = businessDay(now, reportTimezone(business));
+  const ledger = businessDay(now, business.timezone);
+  return previousDay(ledger < reporting ? ledger : reporting);
+}
+
+export function latestCompleteDay(business: Clocks, types: readonly string[], now: Date) {
+  if (types.length > 1 && types.includes('CASH')) return latestCloseDay(business, now);
+  return previousDay(businessDay(now, deliveryZone(business, types)));
 }
 
 export async function deliveryPeriod(

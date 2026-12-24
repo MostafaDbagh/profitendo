@@ -73,7 +73,34 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const shopMismatch=!doc&&rows.length>0&&requestedShop&&requestedShop.id!==activeShop?.id;
  const shop=doc?{id:doc.locationId,name:doc.locationName}:shopMismatch?null:activeShop;
  const scanner=useRef(null),queue=useRef(Promise.resolve()),key=useRef(crypto.randomUUID()),request=useRef(null);
- const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop??shop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{setShop(saved.shop);setPriceEditing(saved.rows.some(hasManualPrice));setRows(saved.rows.map(row=>percentageRow({...row,quantity:formatQuantity(row.quantity)})));setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
+ const [restoreStock,setRestoreStock]=useState(null),[stockError,setStockError]=useState('');
+ const stockLocationId=shop?.id;
+ const draft=useLocalDraft(reviewing?null:`sale:${doc?.id||'new'}:${doc?.revision||0}`,{shop:requestedShop??shop,rows:enteredRows,customer,...(linked!== (doc?.customerId??null)?{linked}:{}),...(customerPhone!== (doc?.customerPhone||'')?{customerPhone}:{}),notes,barcode,clientKey:key.current,fingerprint:request.current},saved=>{
+  setShop(saved.shop);
+  setPriceEditing(saved.rows.some(hasManualPrice));
+  const current=new Map(doc?.lines?.map(line=>[line.productId,line.available]));
+  const missing=new Set();
+  setRows(saved.rows.map(row=>{
+   // Local edits own the quantity, never the available stock.
+   const available=current.get(row.productId);
+   if(available==null)missing.add(row.productId);
+   return percentageRow({...row,available,quantity:formatQuantity(row.quantity)});
+  }));
+  if(missing.size)setRestoreStock([...missing]);
+  setLinked('linked' in saved?saved.linked:doc?.customerId??null);setCustomer(saved.customer);setCustomerPhone(saved.customerPhone??doc?.customerPhone??'');setNotes(saved.notes);setBarcode(saved.barcode);key.current=saved.clientKey;request.current=saved.fingerprint;});
+ useEffect(()=>{
+  if(!restoreStock||!stockLocationId||reviewing)return;
+  setStockError('');
+  let cancelled=false;
+  api(`${path}/availability`,{method:'POST',body:{locationId:stockLocationId,productIds:restoreStock}})
+   .then(({items})=>{
+    if(cancelled)return;
+    const current=new Map(items.map(item=>[item.productId,item.available]));
+    setRows(rows=>rows.map(row=>current.has(row.productId)?{...row,available:current.get(row.productId)}:row));
+    setRestoreStock(null);
+   }).catch(e=>{if(!cancelled)setStockError(e.message);});
+  return ()=>{cancelled=true;};
+ },[api,path,restoreStock,stockLocationId,reviewing]);
  const change=(id,patch)=>setRows(old=>old.map(r=>r.key===id?{...r,...patch,...(['discountPercent','quantity','unitPrice','packId'].some(k=>k in patch)?{legacyDiscount:undefined}:{})}:r));
  const firstPriceInput=useRef(null),firstMeasureInput=useRef(null);
  const [addedProduct,setAddedProduct]=useState(null);
@@ -155,7 +182,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
  const belowMinimumPrice=row=>!cashier&&!context.permissions['sales.discount']&&row.catalogueUnitPrice!=null&&pricePattern.test(row.unitPrice)&&scale(String(row.unitPrice))<scale(String(row.catalogueUnitPrice));
  const invalidPrice=rows.some(row=>!pricePattern.test(row.unitPrice)||belowMinimumPrice(row));
  const total=basketTotal(rows,context.business);
- const cannotReview=!shop||!rows.length||busy||pending>0||insufficientStock||invalidQuantity||invalidPrice||rows.some(invalidDiscount)||total===null;
+ const cannotReview=!shop||!!restoreStock||!rows.length||busy||pending>0||insufficientStock||invalidQuantity||invalidPrice||rows.some(invalidDiscount)||total===null;
  async function save(e){e.preventDefault();if(cannotReview||reviewing||saving.current)return;saving.current=true;setBusy(true);setError('');const content={...(linked||doc?.customerId?{customerId:linked}:{}),customerName:customer,...(customerPhone||doc?.customerPhone?{customerPhone}:{}),notes,lines:rows.map(r=>({
   productId:r.productId,packId:r.packId,quantity:r.quantity,unit:r.unit,...discountPayload(r),discountReason:r.discountReason,
   ...(priceChanged(r)?{unitPriceOverride:r.unitPrice}:{}),
@@ -191,6 +218,7 @@ export default function Editor({context,api,c,lang,doc,done,close,checkout}){
   <button type="button" className={`${buttonClass} shrink-0 !border-slate-300 !bg-white !text-slate-700 hover:!bg-slate-50`} disabled={busy||pending>0} onClick={close}><X aria-hidden="true"/>{c('close')}</button>
   </div>
  </header><Feedback {...{c,error}}/>
+   {restoreStock&&stockError&&<Feedback error={stockError} c={c} retry={()=>setRestoreStock([...restoreStock])}/>}
    {!doc&&<Feedback error={shops.error} c={c} retry={shops.reload}/>}
    {!doc&&shops.loading&&<LoadingState className="text-sm text-slate-500">{c('loading')}</LoadingState>}
    {!doc&&!shops.loading&&!shops.error&&!shops.items.length&&<p className="text-sm text-slate-500">{lang==='ar'?'لا توجد مواقع متاحة للبيع.':'No locations are available for sales.'}</p>}

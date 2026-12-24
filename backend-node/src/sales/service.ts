@@ -1,4 +1,4 @@
-import {invoicePeriod} from './invoice-time.js';
+import {invoiceDays} from './invoice-time.js';
 import {postSale} from '../books/post.js';
 import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
 import { exclusiveTax } from './tax.js';
@@ -26,6 +26,7 @@ function checkInvoiceDay(business: Access['business'], invoiceDate: Date, now: D
  const day=businessDay(invoiceDate,zone);
  if(day>businessDay(now,zone))fail('FUTURE_INVOICE_DATE',422);
  if(business.booksClosedThrough && day<=business.booksClosedThrough)fail('PERIOD_CLOSED');
+ if(day<businessDay(business.booksStartedAt,business.timezone))fail('INVOICE_BEFORE_OPENING',422);
  return day;
 }
 const returnState={select:{fullyReturned:true}} as const;
@@ -54,7 +55,7 @@ function invoiceStatusFilter(status:string):Prisma.SaleWhereInput{
 function present(doc:Sale,access:Access){
  const {requestHash,clientKey,checkoutKey,checkoutHash,returnState,...data}=doc;
  const edit=doc.status==='DRAFT'&&mayManageSale(doc.actorId,access);
- return {...data,timezone:reportTimezone(access.business),invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
+ return {...data,timezone:doc.status==='DRAFT'?reportTimezone(access.business):doc.timezone,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
 }
 async function customerFields(tx:Tx,businessId:string,input:Pick<SalePatch,'customerId'|'customerName'|'customerPhone'>) {
  if(!input.customerId)return {customerName:input.customerName,...(input.customerPhone!==undefined?{customerPhone:input.customerPhone}:{}),...(input.customerId===null?{customerId:null}:{})};
@@ -119,6 +120,15 @@ export class SalesService{
   }
   return {lines,taxRate,tax:checked(tax),subtotal:checked(subtotal),discount:checked(discount),total:checked(subtotal-discount+tax),currency:access.business.baseCurrency,currencyDigits:digits,expiresAt:new Date(Date.now()+15*60*1000)};
  }
+ async availability(ctx:AuthContext,bid:string,locationId:string,ids:string[]){
+  return this.auth.transaction(async tx=>{
+   await requireLocation(this.auth,tx,ctx,bid,locationId,'sales.create');
+   await entitled(tx,bid);
+   const productIds=[...new Set(ids.map(id=>id.toLowerCase()))];
+   const stock=await availableStock(tx,bid,locationId,productIds);
+   return {items:productIds.map(productId=>({productId,available:fixed(stock.get(productId)??0n)}))};
+  });
+ }
  async products(ctx:AuthContext,bid:string,q:{locationId:string;page:number;search:string;barcode?:string}){
   return this.auth.transaction(async tx=>{
    await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.create');
@@ -134,8 +144,12 @@ export class SalesService{
    const where:Prisma.SaleWhereInput={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
    if(q.invoiceStatus)where.AND=invoiceStatusFilter(q.invoiceStatus);
    const range=await businessDateRange(tx,reportTimezone(access.business),q);
-   if(range)Object.assign(where,invoicePeriod(range));
-   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true,invoiceDate:true}});
+   if(range)where.OR=[
+    {status:'COMPLETED',invoiceDay:invoiceDays(q)},
+    {status:{not:'COMPLETED'},invoiceDate:range},
+    {status:{not:'COMPLETED'},invoiceDate:null,createdAt:range},
+   ];
+   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true,invoiceDate:true,invoiceDay:true}});
    const items=rows.map(({actorId,returnState,...row})=>({...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
    const totals=await tx.sale.groupBy({
     by:['currency'],where:{AND:[where,{status:'COMPLETED'}]},orderBy:{currency:'asc'},
@@ -248,7 +262,7 @@ export class SalesService{
   const program=programOf(access.business.loyaltyProgram);
   const day=customerId&&program.enabled?businessDay(postedAt,access.business.timezone):null;
   if(customerId&&day)await recordVisit(tx,bid,customerId,id,day,program);
-  await tx.sale.update({where:{id},data:{...metadata,loyaltyDay:day,status:'COMPLETED',revision:{increment:1},checkoutKey:input.clientKey,checkoutHash:requestHash,completedBy:ctx.user.id,completedName:access.user.name,completedRole:access.membership.role,completedAt:postedAt}});
+  await tx.sale.update({where:{id},data:{...metadata,timezone:reportTimezone(access.business),loyaltyDay:day,status:'COMPLETED',revision:{increment:1},checkoutKey:input.clientKey,checkoutHash:requestHash,completedBy:ctx.user.id,completedName:access.user.name,completedRole:access.membership.role,completedAt:postedAt}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.completed',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  }).catch(error=>{if((error as {code?:string}).code==='P2002')fail('IDEMPOTENCY_CONFLICT');throw error;});}
 }

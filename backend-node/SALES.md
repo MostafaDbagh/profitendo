@@ -30,14 +30,29 @@ currency precision. Returns use the original line's base quantity.
 3. Review a server-priced draft. The catalogue supplies the base-unit price.
    The server checks price changes against the cashier policy and permissions.
    Manual discounts require the discount permission. The reason is optional.
-   Drafts expire after 15 minutes and do not reserve stock.
+   Drafts expire after 15 minutes and do not reserve stock. Reopening restores
+   entered quantities and refreshes stock at the authorized shop. Local-only
+   items use `POST /sales/availability` with the location and up to 100 product
+   IDs. A failed refresh blocks review until a successful retry.
 4. Record money already received: cash, card through an external terminal, or
    bank transfer. This module does not charge a processor. Noncash payment must
    equal the sale total and include a reference. Cash may exceed the total;
    change is calculated by the server. Only one full payment is supported.
 5. Sale completion, payment record, stock deductions and audit entry commit
    together. Completed receipts can be viewed and printed on an authenticated
-   route. They cannot be edited or cancelled; returns belong to Service 13.
+   route. They cannot be edited or cancelled. Returns belong to Service 13.
+
+Saving only the invoice date retains the payment method, amount, reference and
+customer details under the new draft revision. Completed invoices keep their
+checkout timezone when reprinted or reported. See the
+[closing and migration notes](COMPLETION_SERVICES.md#december-24-close-and-reporting-controls).
+
+Run `npm run test:browser:accounting-guards` against a disposable migrated
+`TEST_DATABASE_URL` ending in `_test`. Set `PURCHASE_BUILD_DIR` to the frontend
+build made with `REACT_APP_AUTH_API_URL=http://localhost:3000` and
+`REACT_APP_B2B_PRIMARY=true`. This Chrome suite exercises count entry, cost
+edits, date changes, payment recovery and stale draft stock at mobile and
+desktop widths in English and Arabic.
 
 ## Authorization and consistency
 

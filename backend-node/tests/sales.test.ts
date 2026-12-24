@@ -87,13 +87,24 @@ it('quotes idempotently without stock and restricts edits to creator or manager'
  expect((await get('?invoiceStatus=FULLY_RETURNED')).body.items).not.toContainEqual(expect.objectContaining({id:d.id}));
  expect(await stock(source)).toBe(before);
 });
+it('refreshes stock only at authorized shops and discloses no cost data',async()=>{
+ const productId=await funded('5');
+ const data={locationId:source,productIds:[productId,productId]};
+ const response=await write('/availability',data,cashier);
+ expect(response.status,response.text).toBe(200);
+ expect(response.body).toEqual({items:[{productId,available:'5.0000'}]});
+ expect((await write('/availability',{...data,locationId:destination},cashier)).status).toBe(404);
+ expect((await write('/availability',{...data,locationId:foreignLocation},owner)).status).toBe(404);
+ expect((await write('/availability',data,foreign)).status).toBe(403);
+ expect((await write('/availability',{...data,productIds:[]},owner)).status).toBe(422);
+});
 it('filters and paginates invoice dates in the business timezone together with status and location access',async()=>{
- const template=await db.sale.findUniqueOrThrow({where:{id:(await draft()).id}});
+ const {invoiceDay:_day,...template}=await db.sale.findUniqueOrThrow({where:{id:(await draft()).id}});
  const original=await db.business.findUniqueOrThrow({where:{id:business},select:{timezone:true}});
  const localDay='2025-03-09'; // New York switches to daylight saving time on this day.
  const start=new Date('2025-03-09T05:00:00.000Z'),end=new Date('2025-03-10T04:00:00.000Z');
  function sale(at:Date, locationId=source){
-  return {...template,id:randomUUID(),reference:randomUUID(),clientKey:randomUUID(),locationId,createdAt:at};
+  return {...template,timezone:'America/New_York',id:randomUUID(),reference:randomUUID(),clientKey:randomUUID(),locationId,createdAt:at};
  }
  const before=sale(new Date(+start-1)),after=sale(end),last=sale(new Date(+end-1));
  const completed={...sale(before.createdAt),status:'COMPLETED',completedAt:start,completedBy:owner.user.id,checkoutKey:randomUUID(),checkoutHash:'test'};
@@ -126,14 +137,14 @@ it('filters and paginates invoice dates in the business timezone together with s
  }finally{await db.business.update({where:{id:business},data:original});}
 });
 it('filters edited drafts and paid invoices across the 25-hour New York business day',async()=>{
- const original=await db.business.findUniqueOrThrow({where:{id:business},select:{timezone:true}});
+ const original=await db.business.findUniqueOrThrow({where:{id:business},select:{timezone:true,booksStartedAt:true}});
  async function datedDraft(invoiceDate:string){
   const doc=await draft();
   const response=await write('/'+doc.id+'/invoice-date',{revision:doc.revision,invoiceDate},owner,'patch');
   expect(response.status,response.text).toBe(200);
   return response.body;
  }
- await db.business.update({where:{id:business},data:{timezone:'America/New_York'}});
+ await db.business.update({where:{id:business},data:{timezone:'America/New_York',booksStartedAt:new Date('2025-01-01T00:00:00Z')}});
  try{
   const start=await datedDraft('2025-11-02T00:00:00-04:00');
   const last=await datedDraft('2025-11-02T23:59:59.999-05:00');
@@ -321,7 +332,9 @@ it('supports three-decimal currencies and rejects fractional pack stock',async()
 it('replays completed sales after expiry but still requires live location authorization',async()=>{
  const d=await draft({},cashier),input=checkoutBody(d);expect((await checkout(d,input,cashier)).status).toBe(200);
  await db.businessSubscription.update({where:{businessId:business},data:{trialStartedAt:new Date(0),trialEndsAt:new Date(1)}});
- try{expect((await checkout(d,input,cashier)).status).toBe(200);const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:cashier.user.id}}});await db.locationAssignment.deleteMany({where:{membershipId:member.id}});try{expect((await checkout(d,input,cashier)).status).toBe(404);}finally{await db.locationAssignment.create({data:{businessId:business,membershipId:member.id,locationId:source}});}}
+ try{
+  expect((await write('/availability',{locationId:source,productIds:[product]},cashier)).body.error.code).toBe('SUBSCRIPTION_REQUIRED');
+  expect((await checkout(d,input,cashier)).status).toBe(200);const member=await db.membership.findUniqueOrThrow({where:{businessId_userId:{businessId:business,userId:cashier.user.id}}});await db.locationAssignment.deleteMany({where:{membershipId:member.id}});try{expect((await checkout(d,input,cashier)).status).toBe(404);}finally{await db.locationAssignment.create({data:{businessId:business,membershipId:member.id,locationId:source}});}}
  finally{await db.businessSubscription.update({where:{businessId:business},data:{trialEndsAt:new Date(Date.now()+86400000)}});}
 });
 it('rolls back payment, sale status and stock when the final audit write fails',async()=>{
@@ -408,7 +421,7 @@ it('uses business-local day boundaries and drops revoked location access from pe
   await db.business.update({where:{id:business},data:{timezone}});
   const day=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const bounds=await db.$queryRaw<{start:Date;end:Date}[]>`SELECT (${day}::date)::timestamp AT TIME ZONE ${timezone} AS start,(${day}::date+1)::timestamp AT TIME ZONE ${timezone} AS end`;
-  const template=await draft({},who),raw=await db.sale.findUniqueOrThrow({where:{id:template.id}});
+  const template=await draft({},who),{invoiceDay:_day,...raw}=await db.sale.findUniqueOrThrow({where:{id:template.id}});
   const instants=[new Date(bounds[0]!.start.getTime()-1),bounds[0]!.start,new Date(bounds[0]!.end.getTime()-1),bounds[0]!.end];
   for(let i=0;i<instants.length;i++){
    const id=randomUUID(),amount=String((i+1)*10);await db.sale.create({data:{...raw,id,clientKey:randomUUID(),reference:'DAY-'+id,status:'COMPLETED',checkoutKey:randomUUID(),checkoutHash:randomUUID(),completedBy:who.user.id,completedName:who.user.name,completedAt:instants[i],subtotal:amount,discount:'0',tax:'0',total:amount}});
@@ -559,7 +572,7 @@ it('links a normalized customer, counts distinct local days and delivers each ea
  const start=new Date(today+'T20:05:00Z').getTime()-10*86400000;
  await db.businessSubscription.update({where:{businessId:business},data:{trialStartedAt:new Date(start-86400000),trialEndsAt:new Date(start+15*86400000)}});
  const customerPhone='٠٩١٢ ٣٤٥ ٦٧٨';
- const b=await db.business.update({where:{id:business},data:{countryCode:'SY',timezone:zone}});
+ const b=await db.business.update({where:{id:business},data:{countryCode:'SY',timezone:zone,booksStartedAt:new Date(start-86400000)}});
  const program={enabled:true,length:10,repeat:true,stages:[{step:5,name:'Fifth gift',productId:product},{step:10,name:'Final gift',productId:null}]};
  const configure=await request(app).put(`/api/businesses/${business}/sales/loyalty/program`).set('Cookie',cookie(owner)).set('Origin',settings.appOrigin).set('X-CSRF-Token',csrfFor(settings.key,owner.token)).send({revision:b.revision,program});
  expect(configure.status,configure.text).toBe(200);

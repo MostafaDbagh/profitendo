@@ -100,6 +100,82 @@ it.each([
   }
 });
 
+it('waits for the slower reporting clock and keeps subsequent sales and expenses out of November', async () => {
+  const id = await stock();
+  expect((await setZone('America/New_York')).status).toBe(200);
+  await midnight();
+  expect(await ok('/books?closing=1')).toMatchObject({ today: december, latestCloseDay: '2026-11-29' });
+  expect((await lock()).body.error.code).toBe('INVALID_PERIOD');
+  await sell(id, '1');
+  await advanceTo(december + 'T05:10:00Z');
+  expect((await ok('/books?closing=1')).latestCloseDay).toBe(november);
+  expect((await lock()).status).toBe(200);
+  await sell(id, '1');
+  await ok('/workflows/payments', {
+    kind: 'EXPENSE', expenseCategory: 'transport', amount: '5', clientKey: randomUUID(), locationId: shop,
+    method: 'CASH', reason: 'Delivery charge', confirm: true,
+  });
+  expect((await profit(november)).estimatedProfit).toBe('8.0000');
+  expect((await statement(november)).metrics.profit).toBe('8.0000');
+  expect((await profit(december)).estimatedProfit).toBe('3.0000');
+});
+
+it('preserves a paid invoice day across a reporting zone change in an open month', async () => {
+  const id = await stock();
+  const sale = await sell(id, '1');
+  expect((await setZone('Asia/Dubai')).status).toBe(200);
+  expect(await ok('/sales/' + sale.id)).toMatchObject({ timezone: 'UTC', completedAt: sale.completedAt });
+  await midnight();
+  await drawer(shop, november, '10');
+  expect((await lock()).status).toBe(200);
+  const period = '?from=' + november + '&to=' + november;
+  expect(await ok('/sales' + period)).toMatchObject({ total: 1, items: [{ id: sale.id }] });
+  const url = '/workflows/reports' + period + '&view=sales';
+  const report = await ok(url);
+  expect(report).toMatchObject({ total: 1, items: [{ invoiceTimezone: 'UTC', date: sale.completedAt }] });
+  expect(report.headers).not.toContain('invoiceTimezone');
+  expect((await ok(url + '&export=true')).csv).toContain(november);
+  expect((await statement(november)).metrics.profit).toBe('8.0000');
+  expect((await profit(november)).estimatedProfit).toBe('8.0000');
+  expect((await profit(december)).estimatedProfit).toBe('0.0000');
+});
+
+it('freezes the checkout timezone even if a draft began in a different zone', async () => {
+  const productId = await stock();
+  const draft = await ok('/sales', { clientKey: randomUUID(), locationId: shop, lines: [{ productId, quantity: '1' }] });
+  expect(draft.timezone).toBe('UTC');
+  expect((await setZone('Asia/Dubai')).status).toBe(200);
+  const sale = await ok('/sales/' + draft.id + '/checkout', {
+    revision: 0, confirm: true, clientKey: randomUUID(), expectedTotal: draft.total,
+    payment: { method: 'CARD', received: draft.total, reference: 'Card payment' },
+  });
+  expect(sale.timezone).toBe('Asia/Dubai');
+  expect((await setZone(null)).status).toBe(200);
+  expect((await ok('/sales/' + draft.id)).timezone).toBe('Asia/Dubai');
+  expect((await profit(november)).sales).toBe('0.0000');
+  expect((await profit(december)).sales).toBe('10.0000');
+  expect((await statement(december)).metrics.sales).toBe('10.0000');
+});
+
+it('blocks a negative closing inventory account until the receipt is included', async () => {
+  await midnight();
+  const productId = await stock();
+  const draft = await ok('/sales', { clientKey: randomUUID(), locationId: shop, lines: [{ productId, quantity: '1' }] });
+  const path = '/sales/' + draft.id;
+  const edit = await ok(path + '/invoice-date', { revision: 0, invoiceDate: november + 'T15:30' }, 'patch');
+  await ok(path + '/checkout', {
+    revision: edit.revision, clientKey: randomUUID(), confirm: true, expectedTotal: draft.total,
+    payment: { method: 'CARD', received: draft.total, reference: 'Card payment' },
+  });
+  const books = await statement(november);
+  expect(balance(books, 'inventory')).toBe('-2.0000');
+  expect(books.stockReview).toBe(true);
+  expect((await lock()).body.error.code).toBe('NEGATIVE_INVENTORY');
+  expect((await statement(november)).closedThrough).toBeNull();
+  await advanceTo('2026-12-02T08:00:00Z');
+  expect((await lock(december)).status).toBe(200);
+});
+
 it('preserves a closed month across timezone edits and allows unrelated changes and a full reopen', async () => {
   const id = await stock();
   await sell(id, '1');

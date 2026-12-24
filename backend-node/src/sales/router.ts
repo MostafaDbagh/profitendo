@@ -22,6 +22,9 @@ export function salesRouter(auth:AuthService){
  }).strict().refine(orderedDateRange);
  router.use('/loyalty',loyaltyRouter(auth));
  router.get('/my-day',async(req,res)=>{if(Object.keys(req.query).length)throw new ApiError(422,'VALIDATION_ERROR','No filters are accepted');res.json(await mySalesDay(auth,ctx(res),bid(req)));});
+ router.post('/availability',validateBody(z.object({locationId:z.uuid(),productIds:z.array(z.uuid()).min(1).max(100)}).strict()),async(req,res)=>{
+  res.json(await service.availability(ctx(res),bid(req),req.body.locationId,req.body.productIds));
+ });
  router.get('/products',async(req,res)=>{const q=z.object({locationId:z.uuid(),page,search:z.string().trim().max(128).default(''),barcode:z.string().min(1).max(128).optional()}).strict().safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid search');res.json(await service.products(ctx(res),bid(req),q.data));});
  router.get('/',async(req,res)=>{const q=listFilters.safeParse(req.query);if(!q.success)throw new ApiError(422,'VALIDATION_ERROR','Invalid filters');res.json(await service.list(ctx(res),bid(req),q.data));});
  router.get('/:id',async(req,res)=>res.json(await service.read(ctx(res),bid(req),id(req))));

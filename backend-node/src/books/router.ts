@@ -1,3 +1,4 @@
+import { latestCloseDay } from '../reports/period.js';
 import { firstOpenDrawer } from './cash-close.js';
 import { journalSource } from './source.js';
 import { Router } from 'express';
@@ -110,7 +111,8 @@ export function booksRouter(auth: AuthService) {
     res.json(
       await auth.transaction(async (tx) => {
         const { business: b, features } = await access(auth, tx, ctx(res), businessId);
-        const today = businessDay(new Date(), b.timezone);
+        const now = new Date();
+        const today = businessDay(now, b.timezone);
         const currencies = [
           ...new Set([
             b.baseCurrency,
@@ -168,7 +170,7 @@ export function booksRouter(auth: AuthService) {
           needsOpening: b.booksNeedsOpening,
           canOpen: !initialized,
           closedThrough: b.booksClosedThrough,
-          ...(q.closing && { pendingCashClose: await firstOpenDrawer(tx, b, today) }),
+          ...(q.closing && { latestCloseDay: latestCloseDay(b, now), pendingCashClose: await firstOpenDrawer(tx, b, today) }),
         };
       }),
     );
@@ -231,7 +233,7 @@ export function booksRouter(auth: AuthService) {
           } else if (input.action === 'close') {
             if (
               b.booksNeedsOpening ||
-              input.day >= today ||
+              input.day > latestCloseDay(b, now) ||
               input.day < businessDay(b.booksStartedAt, b.timezone) ||
               input.day <= (b.booksClosedThrough ?? '')
             )
@@ -248,6 +250,14 @@ export function booksRouter(auth: AuthService) {
             // Recheck under the same serializable transaction as the lock.
             const until = new Date(Date.parse(input.day) + 86400000).toISOString().slice(0, 10);
             if (await firstOpenDrawer(tx, b, until)) fail('CASH_CLOSE_REQUIRED');
+            // Backdated invoices can precede their receipts. Check the cumulative
+            // inventory account through the requested day in each currency.
+            const negative = await tx.$queryRaw<{ currency: string }[]>`
+              SELECT e.currency FROM journal_entries e
+              JOIN journal_lines l ON l.business_id=e.business_id AND l.entry_number=e.number
+              WHERE e.business_id=${businessId}::uuid AND e.day<=${input.day} AND l.purpose='inventory'
+              GROUP BY e.currency HAVING SUM(l.amount)<0 LIMIT 1`;
+            if (negative.length) fail('NEGATIVE_INVENTORY');
             await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: input.day } });
           } else if (input.action === 'reopen') {
             if (input.day !== b.booksClosedThrough) fail('REVISION_CONFLICT');

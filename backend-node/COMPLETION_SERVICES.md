@@ -89,11 +89,12 @@ Reports include scoped stock, low-stock filtering, completed sales, receiving,
 returns, payment entries, supplier outstanding/refund balances and customer refund
 balances. The overview shows sales after discounts, return credits, net sales,
 expenses and cost-gated estimated profit. Sales reports, summary, profit and
-product margins use the invoice timestamp, falling back to completion and then
-creation. Revenue and sale-line costs use the same period. The sales CSV shows
-the local invoice day. The rows API returns the ISO timestamp and time basis.
-Cash collection and journal postings retain the actual checkout date.
-Backdating into a closed period is rejected both when editing and at checkout.
+product margins use the invoice day saved at checkout. Revenue and sale-line
+costs use the same period. The sales CSV shows the local invoice day. Each
+sales row includes the ISO timestamp and its original `invoiceTimezone`.
+The report screen and printable export identify a different invoice timezone
+when the business has since changed its reporting clock. Payment collection
+and the journal posting timestamp retain the actual checkout instant.
 
 The owner selects a time zone in business settings. After posting activity the
 cash and ledger clock remains fixed. The optional reporting time zone then
@@ -327,7 +328,8 @@ Migration `20261112140000_payment_reversals` is applied to isolated test and gua
 Both invoice-date edits and checkout check the effective sale date in the
 business reporting timezone. Checkout defaults to its actual posting instant.
 A day after today fails with `FUTURE_INVOICE_DATE`. Both manual and default
-dates must be after `booksClosedThrough`. Signed decimal amounts remain numeric
+dates must be after `booksClosedThrough`. A date before the opening ledger day
+fails with `INVOICE_BEFORE_OPENING`. Signed decimal amounts remain numeric
 in CSV exports while text fields retain spreadsheet formula protection.
 
 For new checkouts the `SALE` journal day follows the effective invoice day in
@@ -366,6 +368,43 @@ Cash-only and close-triggered reports use the ledger clock. A daily report with
 cash and other sections waits until both days have ended. The cash section names
 its timezone when the two clocks differ. The daily request key still prevents
 duplicate delivery for the same business, owner and date.
+
+### December 24 close and reporting controls
+
+`GET /books?closing=1` supplies `latestCloseDay`, the last day that has ended
+on both the ledger and reporting clocks. The server rechecks that limit on
+close. An earlier invoice can precede a receipt while the books remain open.
+Closing fails with `NEGATIVE_INVENTORY` if cumulative inventory through the
+requested date is negative in any currency across the business. This check
+covers the inventory account. It does not reconstruct historical quantities
+for individual products or locations.
+
+A queued report includes sales on the selected invoice days that were completed
+by the request cutoff. A later time on the same invoice day is allowed. Later
+checkouts stay out even if backdated. Journal adjustments must have been
+recorded by the cutoff. For older drawer variances the worker consults the
+approval audit when available. Already prepared snapshots remain unchanged.
+
+Apply `202612240001_invoice_day_and_journal_cutoff` before deploying the
+API and jobs worker. Regenerate Prisma Client for both. Schedule a maintenance
+window. PostgreSQL rewrites and locks `sales` to populate the stored day and
+build its index. Rehearse with a recent backup to estimate duration and disk
+usage. The migration uses each paid invoice's saved timezone and explicit
+invoice timestamp, falling back to its completion time. Existing journal
+entries retain a null `recorded_at` and remain immutable.
+
+Before rollout, compare historical invoice days with existing sale entries
+for the authorized business. Bind its UUID as `$1` in the query below.
+Review discrepancies with the business owner, especially invoices whose
+draft and checkout spanned a timezone change. The migration never reposts
+an existing entry.
+
+```sql
+SELECT count(*) AS historical_day_differences
+FROM sales s JOIN journal_entries j
+  ON j.business_id = s.business_id AND j.source = 'SALE' AND j.source_id = s.id
+WHERE s.business_id = $1::uuid AND s.status = 'COMPLETED' AND j.day::date <> s.invoice_day;
+```
 
 The integration suite includes `tests/accounting-controls.test.ts`. It uses a
 disposable database and checks prepared snapshots without sending email.
