@@ -52,7 +52,7 @@ beforeAll(async () => {
 // Each describe block can choose a different starting day. Only the application
 // Date is controlled. PostgreSQL and all I/O timers continue to run normally.
 export function setupRetail(
-  options: { start?: string; unit?: 'LITRE' | 'PIECE'; trialDays?: number; booksOffset?: number } = {},
+  options: { start?: string; unit?: 'LITRE' | 'PIECE' | 'KG'; trialDays?: number; booksOffset?: number } = {},
 ) {
   beforeEach(async () => {
     // Keep the real request budget for each simulation. An unrelated test may
@@ -152,7 +152,7 @@ afterAll(async () => {
 function api(
   path: string,
   body?: object,
-  method: 'get' | 'post' | 'put' | 'patch' = body ? 'post' : 'get',
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete' = body ? 'post' : 'get',
   who = owner,
   tenantId = businessId,
 ) {
