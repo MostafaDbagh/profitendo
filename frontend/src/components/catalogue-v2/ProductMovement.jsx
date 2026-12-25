@@ -1,14 +1,17 @@
-import { useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, History, RotateCcw } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, History, RotateCcw } from 'lucide-react';
 import { displayDay, displayTimestamp } from '../../lib/displayDate';
 import { formatMoneyAmount, unitPriceFormatter } from '../../lib/currencyFormat';
 import { formatQuantity } from '../../lib/quantity';
+import { generatedSkuPrefix } from '../../lib/productSku';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, LoadingState, Modal, Pager, Select, Table } from '../business-v2/UI';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import { EmptyState } from '../page-layout/PageResults';
 import { focusRing, rowButtonClass } from '../page-layout/tokens';
 import { unitLabel } from './units';
+
+const MovementSource = lazy(() => import('./MovementSource'));
 
 const types = [
   'OPENING_BALANCE','PURCHASE','SALE','SALE_RETURN','PURCHASE_RETURN','SALE_CANCEL','PURCHASE_CANCEL',
@@ -134,8 +137,16 @@ function OpeningRow({data,c,ar,from}) {
   </tr>;
 }
 
-function MovementRow({row,c,lang,stamp,pinLocked,allLocations,balanceUnit}) {
+function MovementRow({row,c,lang,stamp,pinLocked,allLocations,balanceUnit,open}) {
   const ar=lang==='ar';
+  const trigger=useRef(null);
+  const linked=Boolean(row.sourceId && !pinLocked);
+  const original=Boolean(row.invoiceId && !pinLocked);
+  const label=(ar?'فتح المستند':'Open document')+' · '+c(row.type)+' · '+(row.reference||row.document_date);
+  function activate(event){
+    if(event.target.closest('button, a, details') || window.getSelection()?.type==='Range')return;
+    open(row, trigger.current);
+  }
   const change=formatQuantity(row.change);
   const neutral=change==='0';
   const color=neutral?'text-slate-600':change.startsWith('-')?'text-red-700':'text-emerald-700';
@@ -148,9 +159,14 @@ function MovementRow({row,c,lang,stamp,pinLocked,allLocations,balanceUnit}) {
     row.confirmedBy && [c('approvedBy'),row.confirmedBy],
     row.notes && [c('notes'),row.notes==='Opening stock'?c('OPENING_BALANCE'):row.notes],
   ].filter(Boolean);
-  return <tr className="max-md:grid max-md:grid-cols-2 max-md:gap-x-2 max-md:gap-y-2 max-md:p-3">
+  return <tr onClick={linked?activate:undefined}
+    className={`max-md:grid max-md:grid-cols-2 max-md:gap-x-2 max-md:gap-y-2 max-md:p-3 ${linked?'cursor-pointer hover:bg-emerald-50/60 focus-within:bg-emerald-50/60':''}`}>
     <td className="min-w-0 max-md:col-span-2 md:px-4 md:py-3">
-      <strong className="font-semibold">{c(row.type)}</strong>
+      {linked ? <button type="button" aria-haspopup="dialog" aria-label={label} ref={trigger}
+        className={`inline-flex items-center gap-1 rounded-sm text-start font-semibold text-emerald-700 hover:underline ${focusRing}`}
+        onClick={event=>open(row,event.currentTarget)}>
+        {c(row.type)}<ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0 rtl:-scale-x-100"/>
+      </button> : <strong className="font-semibold">{c(row.type)}</strong>}
       <time dateTime={row.document_date} className="block text-xs text-slate-600"><bdi>{displayDay(row.document_date,lang)}</bdi></time>
       {neutral&&<span className="block text-xs text-slate-600">
         <Quantity value={row.quantity} unit={row.unit} c={c}/> · {row.type==='SALE_RETURN'?c('DAMAGED'):ar?'دون تغيير الرصيد':'No stock change'}
@@ -172,8 +188,12 @@ function MovementRow({row,c,lang,stamp,pinLocked,allLocations,balanceUnit}) {
       <Quantity value={row.running_balance} unit={balanceUnit} c={c}/>
     </td>
     <td className="min-w-0 max-md:col-span-2 md:w-1/4 md:px-4 md:py-3">
-      <bdi className="text-xs font-semibold">{row.reference||'—'}</bdi>
-      {row.sourceReference&&<span className="block text-xs text-slate-600">
+      <bdi className={`text-xs font-semibold ${linked?'text-emerald-700 underline underline-offset-2':''}`}>{row.reference||'—'}</bdi>
+      {original ? <button type="button" aria-haspopup="dialog"
+        className={`block rounded-sm py-1 text-start text-xs font-semibold text-emerald-700 hover:underline ${focusRing}`}
+        onClick={event=>open({type:row.type.startsWith('SALE_')?'SALE':'PURCHASE',sourceId:row.invoiceId,reference:row.sourceReference},event.currentTarget)}>
+        {ar?'الفاتورة الأصلية':'Original invoice'} · <bdi>{row.sourceReference}</bdi>
+      </button> : row.sourceReference&&<span className="block text-xs text-slate-600">
         {ar?'الفاتورة الأصلية':'Original invoice'} · <bdi>{row.sourceReference}</bdi>
       </span>}
       {amount&&<div className="text-xs text-slate-700">
@@ -190,9 +210,19 @@ function MovementRow({row,c,lang,stamp,pinLocked,allLocations,balanceUnit}) {
   </tr>;
 }
 
-export function MovementReport({context,api,product,c,lang,pinLocked,initialLocationId=''}) {
+export function MovementReport({context,api,product,c,lang,pinLocked,onPinStatus,initialLocationId=''}) {
   const ar=lang==='ar';
   const [page,setPage]=useState(1);
+  const [source,setSource]=useState(null);
+  const changed=useRef(false);
+  function open(row,trigger){
+    changed.current=false;
+    setSource({row,trigger});
+  }
+  function close(){
+    setSource(null);
+    if(changed.current)reload();
+  }
   const [showFilters,setShowFilters]=useState(false);
   const [filters,setFilters]=useState({locationId:initialLocationId,from:'',to:'',type:''});
   const {locationId,from,to,type}=filters;
@@ -201,6 +231,18 @@ export function MovementReport({context,api,product,c,lang,pinLocked,initialLoca
   for(const [key,value] of Object.entries(filters))if(value)query.set(key==='from'||key==='to'?'date_'+key:key,value);
   const path=`/businesses/${context.business.id}/products/${product.id}/movements?${query}`;
   const {data,error,reload}=useResource(api,invalid?null:path);
+  const wasLocked=useRef(pinLocked);
+  useEffect(()=>{
+    if(pinLocked)setSource(null);
+    if(wasLocked.current&&!pinLocked)reload();
+    wasLocked.current=pinLocked;
+  },[pinLocked,reload]);
+  useEffect(()=>{
+    // A correction can move the last row on the last page out of the date range.
+    if(data&&page>1&&data.total<=(page-1)*data.pageSize){
+      setPage(Math.max(1,Math.ceil(data.total/data.pageSize)));
+    }
+  },[data,page]);
   if(data?.reconciliation.matches===null)return <NoMovementLocations ar={ar}/>;
   const locations=data?.locations??context.locationOptions?.items??[];
   const allLocations=ar?'كل المواقع المتاحة':'All accessible locations';
@@ -251,13 +293,21 @@ export function MovementReport({context,api,product,c,lang,pinLocked,initialLoca
         <Table tools={false} c={c} headers={['movement','movementLocation','stockChange','runningBalance','reference']}
           numericHeaders={['stockChange','runningBalance']} tableClassName="max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block">
           {page===1&&<OpeningRow {...{data,c,ar,from}}/>}
-          {data.items.map(row=><MovementRow key={row.id} allLocations={!locationId} balanceUnit={data.product.unit} {...{row,c,lang,stamp,pinLocked}}/>)}
+          {data.items.map(row=><MovementRow key={row.id} allLocations={!locationId} balanceUnit={data.product.unit} {...{row,c,lang,stamp,pinLocked,open}}/>)}
         </Table>
         {!data.items.length&&<EmptyState className="py-6">
           {from||to||type ? (ar?'لا توجد حركات تطابق الفلاتر.':'No movements match these filters.') :
             (ar?'لم تُسجّل أي حركة لهذه المادة في المواقع المحددة.':'No movements recorded for this product at the selected locations.')}
         </EmptyState>}
       </>}
+      {source&&!pinLocked&&<Modal wide {...{c,lang,close}} returnFocus={source.trigger}
+        title={<span className="break-words">{c(source.row.type)} · <bdi>{source.row.reference}</bdi></span>}>
+        <div className="min-w-0 max-w-full">
+          <Suspense fallback={<LoadingState>{c('loading')}</LoadingState>}>
+            <MovementSource {...{context,api,c,lang,close,onPinStatus}} row={source.row} onChanged={()=>{changed.current=true;}}/>
+          </Suspense>
+        </div>
+      </Modal>}
     </div>;
 }
 
@@ -265,6 +315,11 @@ export function canViewMovements(context) {
   const access=context.subscriptionAccess;
   return access?.active && access.features?.growth && context.permissions['catalogue.view'] &&
     context.permissions['locations.view'] && context.permissions['inventory.view'];
+}
+
+export function MovementSku({sku,className}) {
+  const prefix=generatedSkuPrefix(sku);
+  return <bdi dir="ltr" className={className} title={prefix?sku:undefined}>{prefix?`${prefix}…`:sku}</bdi>;
 }
 
 export function InventoryDiscrepancies(props) {
@@ -282,7 +337,7 @@ export function InventoryDiscrepancies(props) {
     </h3>
     <ul className="divide-y divide-red-100">
       {data.items.map(product=><li key={product.id} className="flex flex-wrap items-center justify-between gap-x-4 py-1">
-        <span className="min-w-0 [overflow-wrap:anywhere]"><bdi>{product.name}</bdi> · <bdi>{product.sku}</bdi></span>
+        <span className="min-w-0 [overflow-wrap:anywhere]"><bdi>{product.name}</bdi> · <MovementSku sku={product.sku}/></span>
         <span className="font-semibold">{ar?'الفرق':'Difference'} <Quantity signed value={product.difference} unit={product.unit} c={c}/></span>
         <ProductMovement {...props} product={product}/>
       </li>)}
@@ -301,7 +356,7 @@ export default function ProductMovement(props) {
       className={`flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-md text-xs font-semibold text-emerald-700 hover:underline ${focusRing}`}
       onClick={()=>onSelect?onSelect(product):setOpen(true)}><History aria-hidden="true" className="h-4 w-4"/>{c('productMovement')}</button>
     {open&&<Modal wide title={<span className="break-words">{c('productMovement')} · <bdi>{product.name}</bdi></span>}
-      description={<bdi>{product.sku}</bdi>} {...{c,lang}} returnFocus={trigger.current} close={()=>setOpen(false)}>
+      description={<MovementSku sku={product.sku}/>} {...{c,lang}} returnFocus={trigger.current} close={()=>setOpen(false)}>
       <MovementReport {...props}/>
     </Modal>}
   </>;

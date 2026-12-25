@@ -645,3 +645,114 @@ test.each(['en','ar'])('invoice editor blocks future days on the reporting clock
   expect(save.disabled).toBe(false);
  }finally{jest.useRealTimers();}
 });
+
+async function openCompletedReceipt(lang='en',options={}){
+ localStorage.setItem('profitlens_lang',lang);
+ const doc={id:'s',reference:'SALE-42',status:'COMPLETED',timezone:'Asia/Dubai',completedAt:'2025-03-05T22:15:00Z',
+   invoiceDay:'2025-03-06',revision:4,currency:'USD',total:'8',subtotal:'8',locationName:'Shop',lines:[],
+   capabilities:{editInvoiceDate:true},...options};
+ const context={business:{id:'b',timezone:'UTC'},permissions:{'sales.view':true}};
+ api.mockImplementation(async path=>path.endsWith('/s')?doc:{items:[doc],page:1,pageSize:25,total:1});
+ const url=window.location.href;
+ window.history.replaceState(null,'','/business-v2');
+ try{
+  await act(async()=>root.render(<LanguageProvider><DraftScope.Provider value={{...context,membershipId:'m'}}>
+   <Sales {...{api,context,lang}} c={key=>businessCopy[lang][key]}/>
+  </DraftScope.Provider></LanguageProvider>));
+ }finally{window.history.replaceState(null,'',url);}
+ await act(async()=>host.querySelector('tbody tr button').click());
+ return doc;
+}
+const dateButton=()=>host.querySelector('article button');
+const invoiceField=()=>host.querySelector('input[type="datetime-local"]');
+const dateReason=()=>host.querySelector('#sale-date-reason');
+const saveDate=()=>dateReason().form.querySelector('button[type=submit]');
+
+test.each(['ar','en'])('corrects a paid receipt twice with the new revision and reloads the list (%s)',async lang=>{
+ const doc=await openCompletedReceipt(lang);
+ const stamp=()=>host.querySelector('article time').dateTime;
+ expect(host.querySelector('#sale-method')).toBeNull();
+ expect(dateButton().classList.contains('print:hidden')).toBe(true);
+ act(()=>dateButton().click());
+ expect(invoiceField().value).toBe('2025-03-06T02:15');
+ act(()=>fill(dateReason(),'Correct date'));
+ expect(saveDate().disabled).toBe(true);
+ act(()=>fill(invoiceField(),'2025-03-03T08:30'));
+ act(()=>fill(dateReason(),' a '));
+ expect(saveDate().disabled).toBe(true);
+ act(()=>fill(dateReason(),'  Correct date  '));
+ const corrected={...doc,invoiceDate:'2025-03-03T04:30:00Z',invoiceDay:'2025-03-03',revision:5};
+ api.mockResolvedValueOnce(corrected);
+ await act(async()=>saveDate().click());
+ expect(api).toHaveBeenLastCalledWith('/businesses/b/sales/s/invoice-date',{
+   method:'PATCH',body:{revision:4,invoiceDate:'2025-03-03T08:30',reason:'Correct date',confirm:true},
+ });
+ expect(stamp()).toBe(corrected.invoiceDate);
+ act(()=>dateButton().click());
+ expect(invoiceField().value).toBe('2025-03-03T08:30');
+ expect(dateReason().value).toBe('');
+ act(()=>fill(invoiceField(),'2025-03-04T00:30'));
+ act(()=>fill(dateReason(),'Correct once more'));
+ const final={...corrected,invoiceDate:'2025-03-03T20:30:00Z',invoiceDay:'2025-03-04',revision:6};
+ api.mockResolvedValueOnce(final);
+ await act(async()=>saveDate().click());
+ expect(api.mock.calls.at(-1)[1].body).toMatchObject({revision:5,invoiceDate:'2025-03-04T00:30'});
+ expect(stamp()).toBe(final.invoiceDate);
+ expect(Object.keys(localStorage).some(k=>k.includes('checkout:'))).toBe(false);
+ api.mockResolvedValueOnce({items:[final],page:1,pageSize:25,total:1});
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===businessCopy[lang].close).click());
+ expect(api.mock.calls.at(-1)[0]).toMatch(/^\/businesses\/b\/sales\?/);
+ expect(host.querySelector('tbody time').dateTime).toBe(final.invoiceDate);
+});
+
+test('paid receipt editing requires the dedicated capability',async()=>{
+ await openCompletedReceipt('en',{capabilities:{editInvoiceDate:false}});
+ expect(dateButton()).toBeNull();
+ expect(host.querySelector('article time')).not.toBeNull();
+});
+
+test('retains a correction through owner PIN unlock and a closed period, then reloads on conflict',async()=>{
+ const doc=await openCompletedReceipt();
+ act(()=>dateButton().click());
+ act(()=>fill(invoiceField(),'2025-03-03T08:30'));
+ act(()=>fill(dateReason(),'Correct date'));
+ api.mockRejectedValueOnce(Error('OWNER_PIN_REQUIRED'));
+ await act(async()=>saveDate().click());
+ const pin=host.querySelector('#owner-pin-unlock');
+ api.mockResolvedValueOnce({enabled:true});
+ await act(async()=>fill(pin,'123456'));
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/b/owner-pin/unlock');
+ expect(invoiceField().value).toBe('2025-03-03T08:30');
+ expect(dateReason().value).toBe('Correct date');
+ api.mockRejectedValueOnce(Error('PERIOD_CLOSED'));
+ await act(async()=>saveDate().click());
+ expect(host.querySelector('[role=alert]').textContent).toContain('accounting period is closed');
+ expect(host.querySelector('article time').dateTime).toBe(doc.completedAt);
+ act(()=>fill(invoiceField(),'2025-03-04T08:30'));
+ api.mockRejectedValueOnce(Error('REVISION_CONFLICT'));
+ await act(async()=>saveDate().click());
+ expect(invoiceField().disabled).toBe(true);
+ const reload=()=>[...host.querySelectorAll('button')].find(b=>b.textContent===businessCopy.en.reload).click();
+ api.mockRejectedValueOnce(Error('NETWORK_ERROR'));
+ await act(async()=>reload());
+ expect(invoiceField().disabled).toBe(true);
+ const current={...doc,revision:5,invoiceDate:'2025-03-04T09:30:00Z'};
+ api.mockResolvedValueOnce(current);
+ await act(async()=>reload());
+ expect(api).toHaveBeenLastCalledWith('/businesses/b/sales/s');
+ expect(host.querySelector('article time').dateTime).toBe(current.invoiceDate);
+});
+
+test.each(['en','ar'])('explains date limits without changing a paid receipt on rejection (%s)',async lang=>{
+ const doc=await openCompletedReceipt(lang);
+ act(()=>dateButton().click());
+ act(()=>fill(invoiceField(),'2025-03-03T08:30'));
+ act(()=>fill(dateReason(),'Correct date'));
+ for(const code of ['INVOICE_BEFORE_OPENING','INVOICE_AFTER_RETURN','INVOICE_UNCHANGED']){
+  api.mockRejectedValueOnce(Error(code));
+  await act(async()=>saveDate().click());
+  const key=code==='INVOICE_BEFORE_OPENING'?'CORRECTION_BEFORE_OPENING':code;
+  expect(host.querySelector('[role=alert]').textContent).toContain(businessCopy[lang][key]);
+  expect(host.querySelector('article time').dateTime).toBe(doc.completedAt);
+ }
+});

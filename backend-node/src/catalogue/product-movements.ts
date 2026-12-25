@@ -123,6 +123,25 @@ function eventsSql(access: Access, productId: string, locationIds: string[], fal
       AND t.source_id=ANY(${locationIds}::uuid[]) AND e.kind='LOSS'`;
 }
 
+function adjustmentKind(type: string, permissions: Access['permissions']) {
+  switch (type) {
+    case 'SALE_RETURN':
+    case 'SALE_CANCEL':
+      return permissions['returns.view'] && permissions['sales.view'] && 'CUSTOMER_RETURN';
+    case 'PURCHASE_RETURN':
+    case 'PURCHASE_CANCEL':
+      return permissions['returns.view'] && permissions['purchasing.view'] && 'SUPPLIER_RETURN';
+    case 'ADJUSTMENT_IN':
+    case 'ADJUSTMENT_OUT':
+    case 'COUNT':
+      return permissions['counts.view'] && 'COUNT';
+    case 'DAMAGE':
+      return permissions['damage.view'] && 'DAMAGE';
+    case 'OPENING_BALANCE':
+      return permissions['migration.manage'] && 'OPENING';
+  }
+}
+
 // Fetch document details only for the visible page. Stock access alone does
 // not grant access to invoice amounts, customer names or purchase costs.
 async function describePage(tx: Tx, access: Access, productId: string, rows: Movement[], names: Map<string,string>) {
@@ -130,41 +149,57 @@ async function describePage(tx: Tx, access: Access, productId: string, rows: Mov
   const pin = ownerPinStatus(access);
   const unlocked = !pin.enabled || (pin.unlockedUntil?.getTime() ?? 0) > Date.now();
   const showCost = unlocked && permissions['catalogue.cost'];
-  const ids = (type: string) => rows.filter(r => r.type === type).map(r => r.lineId);
   const locationId = { in: [...names.keys()] };
+  // An adjustment has its own document. Verify its original invoice separately,
+  // even when only the reversal is visible on this page.
+  const adjustmentIds = rows.filter(r => adjustmentKind(r.type, permissions)).map(r => r.lineId);
+  const adjustments = adjustmentIds.length ? await tx.adjustmentLine.findMany({
+    where: { businessId, productId, id: { in: adjustmentIds }, document: { locationId, status: 'COMPLETED' } },
+    select: { id: true, sourceLineId: true, document: { select: {
+      id: true, locationId: true, kind: true, sourceId: true, sourceReference: true, completedName: true,
+    } } },
+  }) : [];
+  const ids = (type: string, kind: string) => [
+    ...rows.filter(r => r.type === type).map(r => r.lineId),
+    ...adjustments.flatMap(l => l.document.kind === kind && l.sourceLineId ? [l.sourceLineId] : []),
+  ];
   const sales = permissions['sales.view'] ? await tx.saleLine.findMany({
-    where: { businessId, productId, id: { in: ids('SALE') }, sale: { locationId, status: 'COMPLETED' } },
+    where: { businessId, productId, id: { in: ids('SALE', 'CUSTOMER_RETURN') }, sale: { locationId, status: 'COMPLETED' } },
     select: { id: true, saleId: true, total: unlocked, unitPrice: unlocked, packName: true, quantity: true,
       sale: { select: { locationId: true, invoiceDay: true, currency: true, currencyDigits: true, completedName: true,
         customerName: permissions['customers.view'] } } },
   }) : [];
   const purchases = permissions['purchasing.view'] ? await tx.purchaseLine.findMany({
-    where: { businessId, productId, id: { in: ids('PURCHASE') }, document: { locationId, status: 'COMPLETED', kind: 'RECEIPT' } },
+    where: { businessId, productId, id: { in: ids('PURCHASE', 'SUPPLIER_RETURN') }, document: { locationId, status: 'COMPLETED', kind: 'RECEIPT' } },
     select: { id: true, documentId: true, quantity: true, packName: true, baseQuantity: true, unitCost: showCost, netAmount: showCost,
       document: { select: { locationId: true, documentDate: true, currency: true, completedName: true,
         supplierName: permissions['suppliers.view'] } } },
   }) : [];
   const transfers = permissions['transfers.view'] ? await tx.stockTransfer.findMany({
     where: { businessId, id: { in: rows.filter(r => r.type.startsWith('TRANSFER_')).map(r => r.sourceId) },
+      lines: { some: { productId } },
       OR: [{sourceId: locationId}, {destinationId: locationId}] },
     select: { id: true, sourceId: true, destinationId: true },
   }) : [];
-  const reversals = permissions['returns.view'] ? await tx.adjustment.findMany({
-    where: { businessId, locationId, status: 'COMPLETED', id: { in: rows.filter(r =>
-      (permissions['sales.view'] && ['SALE_RETURN','SALE_CANCEL'].includes(r.type)) ||
-      (permissions['purchasing.view'] && ['PURCHASE_RETURN','PURCHASE_CANCEL'].includes(r.type))
-    ).map(r=>r.sourceId) } },
-    select: { id: true, sourceReference: true, completedName: true },
-  }) : [];
+  const rewardIds = rows.filter(r => r.type === 'LOYALTY_GIFT').map(r => r.sourceId);
+  const rewards = rewardIds.length && unlocked && permissions['customers.view'] && permissions['loyalty.redeem']
+    ? await tx.loyaltyReward.findMany({
+      where: { businessId, productId, id: { in: rewardIds }, redeemedAt: { not: null } },
+      select: { id: true, customerId: true },
+    }) : [];
   const aliases = await receiptAliases(tx, businessId, [
-    ...rows.filter(r => r.type === 'PURCHASE').map(r => r.reference), ...reversals.map(r=>r.sourceReference),
+    ...rows.filter(r => r.type === 'PURCHASE').map(r => r.reference), ...adjustments.map(l => l.document.sourceReference),
   ]);
+  // The full invoice screens include the counterparty. Do not offer a link
+  // from a redacted stock card to data that the reader may not inspect.
+  const linkSale = unlocked && permissions['customers.view'];
+  const linkPurchase = unlocked && permissions['suppliers.view'];
   return rows.map(({ lineId, sourceId, locationId, notes, ...row }) => {
     const item = { ...row, location: names.get(locationId), quantity_delta: row.change, created_at: row.createdAt };
     const sale = row.type === 'SALE' && sales.find(l => l.id === lineId && l.saleId === sourceId && l.sale.locationId === locationId);
     if (sale) {
       const doc = sale.sale;
-      return { ...item, notes, party: doc.customerName, confirmedBy: doc.completedName,
+      return { ...item, ...(linkSale && { sourceId }), notes, party: doc.customerName, confirmedBy: doc.completedName,
         invoiceDay: doc.invoiceDay?.toISOString().slice(0,10),
         ...(sale.packName && { pack: sale.packName, packs: sale.quantity.toFixed(4) }),
         ...(unlocked && { amount: sale.total.toFixed(4), price: sale.unitPrice.toFixed(4), currency: doc.currency, digits: doc.currencyDigits }) };
@@ -174,22 +209,33 @@ async function describePage(tx: Tx, access: Access, productId: string, rows: Mov
       const line = purchases.find(l => l.id === lineId && l.documentId === sourceId && l.document.locationId === locationId);
       if (!line) return receipt;
       const doc = line.document, digits = currencyDigits(doc.currency);
-      return { ...receipt, notes, party: doc.supplierName, confirmedBy: doc.completedName,
+      return { ...receipt, ...(linkPurchase && { sourceId }), notes, party: doc.supplierName, confirmedBy: doc.completedName,
         invoiceDay: doc.documentDate.toISOString().slice(0,10),
         ...(line.packName && { pack: line.packName, packs: line.quantity.toFixed(4) }),
         ...(showCost && { currency: doc.currency, digits, price: line.unitCost.toFixed(4),
           amount: line.netAmount?.toFixed(4) ?? lineGross(line.baseQuantity.toFixed(4), line.unitCost.toFixed(4), digits) }) };
     }
-    const transfer = row.type.startsWith('TRANSFER_') && transfers.find(t => t.id === sourceId);
-    if (transfer) return { ...item, notes,
+    const transfer = row.type.startsWith('TRANSFER_') && transfers.find(t => t.id === sourceId &&
+      (row.type === 'TRANSFER_IN' ? t.destinationId : t.sourceId) === locationId);
+    if (transfer) return { ...item, ...(unlocked && { sourceId }), notes,
       otherLocation: names.get(transfer.sourceId === locationId ? transfer.destinationId : transfer.sourceId) };
-    const reversal = reversals.find(d => d.id === sourceId);
-    if (reversal) return { ...item, notes, confirmedBy: reversal.completedName,
-      sourceReference: aliases.get(reversal.sourceReference) ?? reversal.sourceReference };
-    const canReadNotes = ['COUNT','ADJUSTMENT_IN','ADJUSTMENT_OUT'].includes(row.type) ? permissions['counts.view'] :
-      row.type === 'DAMAGE' ? permissions['damage.view'] :
-      row.type === 'OPENING_BALANCE' && permissions['migration.manage'];
-    return { ...item, ...(canReadNotes && { notes }) };
+    const reward = row.type === 'LOYALTY_GIFT' && rewards.find(r => r.id === sourceId);
+    if (reward) return { ...item, sourceId, customerId: reward.customerId };
+    const kind = adjustmentKind(row.type, permissions);
+    const adjustment = kind && adjustments.find(l => l.id === lineId && l.document.id === sourceId &&
+      l.document.locationId === locationId && l.document.kind === kind);
+    if (!adjustment) {
+      // Some legacy postings keep notes but have no document to open.
+      return kind === 'OPENING' || kind === 'COUNT' || kind === 'DAMAGE' ? { ...item, notes } : item;
+    }
+    const { document: doc, sourceLineId } = adjustment;
+    const invoice = kind === 'CUSTOMER_RETURN'
+      ? linkSale && sales.some(l => l.id === sourceLineId && l.saleId === doc.sourceId && l.sale.locationId === locationId)
+      : kind === 'SUPPLIER_RETURN' && linkPurchase && purchases.some(l => l.id === sourceLineId &&
+          l.documentId === doc.sourceId && l.document.locationId === locationId);
+    return { ...item, notes, ...(unlocked && { sourceId }), ...(invoice && { invoiceId: doc.sourceId }),
+      ...(doc.sourceReference && { sourceReference: aliases.get(doc.sourceReference) ?? doc.sourceReference }),
+      confirmedBy: doc.completedName };
   });
 }
 

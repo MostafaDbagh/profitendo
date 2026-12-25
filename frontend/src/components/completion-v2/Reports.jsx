@@ -2,7 +2,7 @@ import { displayTimestamp, displayDay } from '../../lib/displayDate';
 import useBusinessDay from '../business-v2/useBusinessDay';
 import ProfitBreakdown, {profitRows} from '../business-v2/ProfitBreakdown';
 import CashVarianceNote from '../business-v2/CashVarianceNote';
-import {PageActions, PageHeader, PageLayout} from '../page-layout/PageLayout';
+import {PageActions, PageLayout} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
 import Disclosure from '../business-v2/Disclosure';
 import { OwnerPinUnlock } from '../business-v2/OwnerPin';
@@ -144,27 +144,16 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   }
 
   return <PageLayout>
-    <PageHeader title={c('reports')}/>
-    <div className={`${panelClass} flex flex-wrap items-center justify-between gap-4`}>
-      <div className="min-w-0 space-y-1">
-        <h3 className="font-semibold text-slate-900">{reportTitle}</h3>
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-slate-600">
-          <span>{c('reportPeriod')}</span>
-          {!snapshotView&&<bdi className="text-xs">{data?.timeBasis||timezone}</bdi>}
-          <bdi dir={snapshotView?undefined:'ltr'} className="font-semibold tabular-nums text-slate-900">{period}</bdi>
-        </p>
+    <header>
+      <h2 className="sr-only">{c('reports')}</h2>
+      <h3 className="sr-only">{reportTitle}</h3>
+      <div className="flex w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground" role="group" aria-label={c('reportView')}>
+        {primary.map(key => <button key={key} type="button" aria-pressed={view === key}
+          className={`min-h-12 shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === key ? "bg-primary text-primary-foreground shadow-sm" : "hover:text-foreground"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
       </div>
-      <PageActions items={[
-        {id:'pdf',icon:FileText,label:c('exportPdf'),disabled:!enabled||busy,onClick:()=>exportRows('pdf')},
-        {id:'csv',icon:Download,label:c('exportCsv'),disabled:!enabled||busy,onClick:()=>exportRows('csv')},
-      ]}/>
-    </div>
-    <div className="flex w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground" role="group" aria-label={c('reportView')}>
-      {primary.map(key => <button key={key} type="button" aria-pressed={view === key}
-        className={`min-h-12 shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === key ? "bg-primary text-primary-foreground shadow-sm" : "hover:text-foreground"}`} onClick={() => changeView(key)}>{c(`report_${key}`)}</button>)}
-    </div>
+    </header>
     <div className={`${panelClass} flex flex-wrap items-end gap-4`}>
-      <div className="grid w-full min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
+      <div className={`grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] ${snapshotView ? 'grow basis-[38rem]' : 'w-full'}`}>
         {!snapshotView && <Select id="report-period" label={c('reportPeriod')} value={preset}
           onChange={event => changePreset(event.target.value)}>
           {presets.map(key => <option key={key} value={key}>{c(`reportRange_${key}`)}</option>)}
@@ -179,13 +168,22 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
           <input type="checkbox" checked={low} onChange={event => {setLow(event.target.checked);setPage(1);setError('');}} />{c('lowStockOnly')}
         </label>}
       </div>
-      {!snapshotView && <div className="basis-full space-y-2">
-      <form className="grid max-w-2xl grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => {
+      {!snapshotView && <form className="grid min-w-0 max-w-2xl flex-1 basis-[22rem] grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" onSubmit={event => {
         event.preventDefault(); applyRange(draft);
       }}>
         <DateRangeFields id="report" {...draft} c={c} onChange={changeDate} required />
-        <button className={primaryClass} disabled={!draft.from || !draft.to || draft.from > draft.to}>{c('applyFilters')}</button>
-      </form></div>}
+        <button className={`${primaryClass} col-span-full sm:col-auto`} disabled={!draft.from || !draft.to || draft.from > draft.to}>{c('applyFilters')}</button>
+      </form>}
+      <div className="flex min-w-0 flex-auto flex-wrap items-center justify-between gap-2 sm:ms-auto sm:flex-none sm:flex-col sm:items-end max-[370px]:[&_svg]:hidden">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-600">
+          {!snapshotView && <bdi>{data?.timeBasis || timezone}</bdi>}
+          <bdi dir={snapshotView ? undefined : 'ltr'} className="font-semibold tabular-nums">{period}</bdi>
+        </p>
+        <PageActions items={[
+          {id:'pdf',icon:FileText,label:c('exportPdf'),disabled:!enabled||busy,onClick:()=>exportRows('pdf')},
+          {id:'csv',icon:Download,label:c('exportCsv'),disabled:!enabled||busy,onClick:()=>exportRows('csv')},
+        ]}/>
+      </div>
     </div>
     <Feedback c={c} error={error || (mixedCurrencies?'':loadError)} retry={reload} />
     {mixedCurrencies && <p role="status" className={`${panelClass} text-sm text-slate-700`}>{c('REPORT_MIXED_CURRENCY')}</p>}

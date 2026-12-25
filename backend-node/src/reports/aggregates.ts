@@ -1,4 +1,4 @@
-import {invoiceDays, invoicePeriod, invoiceTimeSql} from '../sales/invoice-time.js';
+import {invoiceTimeSql} from '../sales/invoice-time.js';
 import { invoiceDiscountSql } from '../operations/invoice-discount.js';
 import type { Tx } from '../auth/service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -26,9 +26,17 @@ const filterLocations = (locations: string[] | null) =>
 // Match the invoice period before pagination. A queued snapshot must also exclude
 // sales completed after its cutoff, including those backdated into the period.
 function saleScope(businessId:string, range:Range, locations:string[]|null) {
+  // A delivery queued before a correction keeps the invoice date that was
+  // current when requested, even if the receipt has been corrected again.
+  const timestamp = range.asOf ? Prisma.sql`COALESCE((
+    SELECT c.previous_date FROM sale_date_corrections c
+    WHERE c.business_id=d.business_id AND c.sale_id=d.id AND c.created_at >= ${range.asOf}
+    ORDER BY c.revision LIMIT 1
+  ), ${invoiceTimeSql})` : invoiceTimeSql;
+  const day = range.asOf ? Prisma.sql`(${timestamp} AT TIME ZONE d.timezone)::date` : Prisma.sql`d.invoice_day`;
   const period=range.days
-    ? Prisma.sql`d.invoice_day BETWEEN ${range.days.from}::date AND ${range.days.to}::date`
-    : Prisma.sql`${invoiceTimeSql} >= ${range.gte} AND ${invoiceTimeSql} < ${range.lt}`;
+    ? Prisma.sql`${day} BETWEEN ${range.days.from}::date AND ${range.days.to}::date`
+    : Prisma.sql`${timestamp} >= ${range.gte} AND ${timestamp} < ${range.lt}`;
   return Prisma.sql`d.business_id=${businessId}::uuid AND d.status='COMPLETED'
     AND ${period}
     ${range.asOf ? Prisma.sql`AND d.completed_at < ${range.asOf}` : Prisma.empty}
@@ -57,19 +65,20 @@ export async function salesPage(tx:Tx, businessId:string, range:Range, scope:Sco
 export async function saleTotals(
   tx: Tx, businessId: string, range: Range, locations: string[] | null, recordMargin?: Margin,
 ) {
-  const headers = await tx.sale.groupBy({
-    by: ['currency'],
-    where: { businessId, status: 'COMPLETED', ...(range.days ? {invoiceDay:invoiceDays(range.days)} : invoicePeriod({gte:range.gte,lt:range.lt})),
-      ...(range.asOf && {completedAt:{lt:range.asOf}}), ...(locations && { locationId: { in: locations } }) },
-    _count: true, _sum: { total: true, tax: true, subtotal: true, discount: true },
-  });
+  const filter=saleScope(businessId,range,locations);
+  const headers = await tx.$queryRaw<{
+    currency:string; count:number; total:string; tax:string; subtotal:string; discount:string;
+  }[]>`
+    SELECT d.currency, count(*)::int AS count, sum(d.total)::text AS total, sum(d.tax)::text AS tax,
+      sum(d.subtotal)::text AS subtotal, sum(d.discount)::text AS discount
+    FROM sales d WHERE ${filter} GROUP BY d.currency`;
   let count = 0, sold = 0n, collectedTax = 0n, subtotal = 0n, discounts = 0n;
   for (const header of headers) {
-    count += header._count;
-    sold += scaled(header._sum.total!.toFixed(4));
-    collectedTax += scaled(header._sum.tax!.toFixed(4));
-    subtotal += scaled(header._sum.subtotal!.toFixed(4));
-    discounts += scaled(header._sum.discount!.toFixed(4));
+    count += header.count;
+    sold += scaled(header.total);
+    collectedTax += scaled(header.tax);
+    subtotal += scaled(header.subtotal);
+    discounts += scaled(header.discount);
   }
 
   // NUMERIC round on each line matches lineGross, including on old sales
@@ -93,7 +102,7 @@ export async function saleTotals(
         SELECT product_id, total, tax, gross, cost_amount, base_quantity, unit_cost, catalogue_unit_price, unit_price
         FROM sale_lines WHERE business_id = d.business_id AND sale_id = d.id OFFSET 0
       ) l
-      WHERE ${saleScope(businessId,range,locations)}
+      WHERE ${filter}
     )
     SELECT currency, product, sum(cost)::text AS cost, sum(total - tax - cost)::text AS margin,
       coalesce(sum(list_price - agreed_price), 0)::text AS negotiated,

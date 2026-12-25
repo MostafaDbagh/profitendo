@@ -30,7 +30,7 @@ export function salesRouter(auth:AuthService){
  router.get('/:id',async(req,res)=>res.json(await service.read(ctx(res),bid(req),id(req))));
  router.post('/',validateBody(saleSchema),async(req,res)=>res.status(201).json(await service.create(ctx(res),bid(req),req.body)));
  router.patch('/:id',validateBody(salePatch),async(req,res)=>res.json(await service.update(ctx(res),bid(req),id(req),req.body)));
- router.patch('/:id/invoice-date',validateBody(invoiceDateSchema),async(req,res)=>res.json(await service.updateInvoiceDate(ctx(res),bid(req),id(req),req.body.revision,req.body.invoiceDate)));
+ router.patch('/:id/invoice-date',validateBody(invoiceDateSchema),async(req,res)=>res.json(await service.updateInvoiceDate(ctx(res),bid(req),id(req),req.body)));
  router.post('/:id/cancel',validateBody(cancelSchema),async(req,res)=>res.json(await service.closeDraft(ctx(res),bid(req),id(req),req.body.revision,'CANCELLED')));
  router.post('/:id/delete',validateBody(cancelSchema),async(req,res)=>res.json(await service.closeDraft(ctx(res),bid(req),id(req),req.body.revision,'DELETED')));
  router.post('/:id/checkout',validateBody(checkoutSchema),async(req,res)=>res.json(await service.checkout(ctx(res),bid(req),id(req),req.body)));

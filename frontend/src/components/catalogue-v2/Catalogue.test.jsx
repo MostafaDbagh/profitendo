@@ -721,6 +721,80 @@ test('movement pagination carries balances, restores the opening row after filte
  expect(host.querySelector('tbody').rows[0].textContent).toContain('Balance brought forward');
  expect(host.querySelector('tbody').rows[1].cells[3].textContent).toContain('9 '+c('PIECE'));
  expect(host.textContent).not.toContain('12.50');
+ await show(false);
+ expect(api).toHaveBeenCalledTimes(4);
+ expect(host.textContent).toContain('12.50 USD');
+});
+
+test('movement history returns to the last available page if a corrected invoice leaves the period',async()=>{
+ const context={business:{id:'shop'}}, c=k=>businessCopy.en[k]??k;
+ const renderHistory=total=>{
+  const api=jest.fn(async path=>{
+   const page=Number(new URL(path,'https://app.example.test').searchParams.get('page'));
+   const row={id:String(page),type:'SALE',createdAt:'2026-11-02T12:00:00Z',document_date:'2026-11-02',
+     location:'Shop',unit:'PIECE',quantity:'1',change:'-1',balance:'9',running_balance:'9',reference:'SALE-'+page};
+   return {page,pageSize:1,total,items:page<=total?[row]:[],product:{...milk,createdAt:row.createdAt},
+     locations:[{id:'main',name:'Shop'}],opening_balance:'10',closing_balance:'9',total_in:'0',total_out:'1',
+     onHand:'9',reserved:'0',reconciliation:{matches:true,inventory_at_end:'9',net_after_period:'0',mismatches:[]}};
+  });
+  return act(async()=>root.render(<LanguageProvider>
+    <MovementReport product={milk} lang="en" initialLocationId="main" {...{api,context,c}}/>
+  </LanguageProvider>));
+ };
+ await renderHistory(2);
+ await act(async()=>fill(host.querySelector('#product-movement-to'),'2026-11-02'));
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent===c('next')).click());
+ expect(host.textContent).toContain('SALE-2');
+ await renderHistory(1);
+ expect(host.textContent).toContain('SALE-1');
+ expect(host.querySelector('#product-movement-to').value).toBe('2026-11-02');
+ expect(host.querySelector('#product-movement-location').value).toBe('main');
+});
+
+test('a movement opens the exact source or original invoice without losing filters or activating details',async()=>{
+ const context={business:{id:'shop',timezone:'UTC'},permissions:{}}, c=k=>businessCopy.en[k]??k;
+ const row={id:'movement',sourceId:'return-id',invoiceId:'paid-id',reference:'RET-1',sourceReference:'SALE-2',
+   createdAt:'2026-12-01T12:00:00Z',document_date:'2026-12-01',location:'Shop',unit:'PIECE',
+   type:'SALE_RETURN',quantity:'1',change:'1',balance:'1',running_balance:'1'};
+ const api=jest.fn(async path=>{
+   if(path.includes('/movements?'))return {
+     page:1,pageSize:25,total:1,product:{...milk,createdAt:row.createdAt},locations:[{id:'main',name:'Shop'}],
+     items:[row],opening_balance:'0',closing_balance:'1',total_in:'1',total_out:'0',onHand:'1',reserved:'0',
+     reconciliation:{matches:true,inventory_at_end:'1',net_after_period:'0',mismatches:[]},
+   };
+   const common={status:'COMPLETED',locationName:'Shop',lines:[],capabilities:{},currency:'USD',currencyDigits:2,total:'10'};
+   if(path==='/businesses/shop/workflows/adjustments/return-id')return {...common,id:'return-id',kind:'CUSTOMER_RETURN',
+     reason:'Accepted return',reference:row.reference,sourceReference:row.sourceReference};
+   if(path==='/businesses/shop/sales/paid-id')return {...common,id:'paid-id',reference:'SALE-2',completedAt:row.createdAt,
+     subtotal:'10',discount:'0',timezone:'UTC',actorName:'Cashier'};
+   throw new Error('Wrong source '+path);
+ });
+ const renderReport=pinLocked=>act(async()=>root.render(<LanguageProvider>
+   <MovementReport product={milk} initialLocationId="main" lang="en" {...{context,api,c,pinLocked}}/>
+ </LanguageProvider>));
+ await renderReport(false);
+ const rows=host.querySelector('tbody').rows;
+ await act(async()=>{rows[0].click();rows[1].querySelector('summary').click();});
+ expect(api).toHaveBeenCalledTimes(1);
+ await act(async()=>rows[1].cells[2].click());
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/shop/workflows/adjustments/return-id');
+ const dialog=()=>host.querySelector('[role=dialog]');
+ const close=label=>act(async()=>[...dialog().querySelectorAll('button')].find(b=>b.textContent===c(label)).click());
+ await close('back');
+ await act(async()=>rows[1].cells[4].querySelector('button').click());
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/shop/sales/paid-id');
+ expect(dialog().querySelector('[data-testid="sale-receipt"]').textContent).toContain('SALE-2');
+ await close('close');
+ expect(dialog()).toBeNull();
+ expect(host.querySelector('#product-movement-location').value).toBe('main');
+ expect(rows[1].querySelector('details').open).toBe(true);
+ await renderReport(true);
+ await act(async()=>rows[1].cells[2].click());
+ expect(rows[1].querySelector('button')).toBeNull();
+ expect(api).toHaveBeenCalledTimes(3);
+ await renderReport(false);
+ expect(api.mock.calls.at(-1)[0]).toContain('/movements?page=1&locationId=main');
+ expect(host.querySelector('tbody').rows[1].querySelector('button')).not.toBeNull();
 });
 
 test.each([[true,false,true],[false,true,true],[true,true,false]])('product movement respects plan and stock access (%s, %s, %s)',async(active,growth,inventory)=>{

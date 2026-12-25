@@ -293,6 +293,13 @@ existing saved orders. Members can move or hide it. Search by name, SKU or
 barcode, then select a product to open the report at the active location.
 Catalogue and Inventory shortcuts use the same report.
 
+- A movement with a verified, accessible source includes `sourceId` for the
+  document viewer. Returns and cancellations can also include `invoiceId`
+  for the original invoice. A redeemed gift links to the authorized customer's
+  history using `customerId`. Display references are never used as lookup keys.
+  Opening summary rows and legacy postings without a source have no link.
+  The movement picker and header abbreviate generated product codes for
+  display. Full codes stay available for lookup.
 - `GET /api/businesses/:businessId/products/movements/search` accepts `search`,
   `page` and `state`. The default `all` includes active and inactive products,
   and `deleted` searches removed items separately. Items contain only `id`,

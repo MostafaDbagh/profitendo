@@ -77,6 +77,8 @@ const labels = {
   INITIAL: ['Opening balances', 'الأرصدة الافتتاحية'],
   SALE: ['Sale', 'بيع'],
   SALE_PAYMENT: ['Sale payment', 'تحصيل فاتورة بيع'],
+  SALE_DATE_OUT: ['Reverse sale on previous date', 'عكس البيع في التاريخ السابق'],
+  SALE_DATE_IN: ['Record sale on corrected date', 'إثبات البيع في التاريخ المصحح'],
   PURCHASE_DISCOUNT: ['Purchase discount', 'خصم مشتريات'],
   RECEIPT: ['Goods received', 'استلام بضاعة'],
   LOSS: ['Transfer loss', 'فاقد تحويل'],

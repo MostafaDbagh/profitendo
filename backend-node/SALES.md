@@ -40,7 +40,8 @@ currency precision. Returns use the original line's base quantity.
    change is calculated by the server. Only one full payment is supported.
 5. Sale completion, payment record, stock deductions and audit entry commit
    together. Completed receipts can be viewed and printed on an authenticated
-   route. They cannot be edited or cancelled. Returns belong to Service 13.
+   route. Owners can correct a completed invoice's date as described below.
+   Returns and cancellations use separate documents in Service 13.
 
 Saving only the invoice date retains the payment method, amount, reference and
 customer details under the new draft revision. Completed invoices keep their
@@ -51,8 +52,8 @@ Run `npm run test:browser:accounting-guards` against a disposable migrated
 `TEST_DATABASE_URL` ending in `_test`. Set `PURCHASE_BUILD_DIR` to the frontend
 build made with `REACT_APP_AUTH_API_URL=http://localhost:3000` and
 `REACT_APP_B2B_PRIMARY=true`. This Chrome suite exercises count entry, cost
-edits, date changes, payment recovery and stale draft stock at mobile and
-desktop widths in English and Arabic.
+edits, draft and completed invoice dates, product movement links, payment
+recovery and stale draft stock at mobile and desktop widths in English and Arabic.
 
 ## Authorization and consistency
 
@@ -80,8 +81,9 @@ desktop widths in English and Arabic.
   discounts are subtracted. Totals are summed from rounded lines. Discounts and
   payment inputs must already match currency precision. Numeric limits and
   conversions requiring more than four stock decimals are rejected.
-- Completed sale headers/lines and payment updates/deletions are blocked by
-  database triggers. Receipts snapshot business/shop, product/unit/pack, prices,
+- Database triggers protect completed receipts, their lines and payment records.
+  Completed header changes require a recorded date correction at the next
+  revision. Receipts snapshot business/shop, product/unit/pack, prices,
   customer text, cashier, currency precision and timezone. Internal cost
   snapshots are never returned from POS routes.
 - Active sale drafts block shop archiving. Expired drafts cannot check out until
@@ -92,7 +94,10 @@ desktop widths in English and Arabic.
 All paths below are under `/api/businesses/:businessId/sales`, require an
 authenticated session, and send no-store headers. Writes require CSRF/origin checks.
 
-- `GET /`: paginated history, optional status and location filters.
+- `GET /` returns paginated history with optional status, location, `from` and
+  `to` filters. Either date bound orders the whole selection by local invoice
+  day ascending before pagination. Within a day and for unfiltered dates,
+  the most recently created records come first.
 - `GET /products`: paginated active product lookup scoped to `locationId`, with
   search or exact barcode. Includes selling price, packs and available stock.
 - `GET /:id`: authorized draft or receipt, including allowed actions.
@@ -102,6 +107,13 @@ authenticated session, and send no-store headers. Writes require CSRF/origin che
   baskets. Earlier clients can omit it. Edits then retain the saved unit for
   existing items, and checkout always compares the draft to the current product.
 - `PATCH /:id`: revise/reprice a draft with its current revision and line content.
+- `PATCH /:id/invoice-date` accepts `revision` and `invoiceDate` (local date
+  and time to the minute, or an ISO timestamp with offset). For a completed
+  receipt it also requires `confirm: true` and a `reason` of 3–500 characters.
+  Only the owner with sales management access, an active subscription and an
+  unlocked owner PIN if configured can correct a completed receipt. Both days
+  must be open and on or after the first ledger day. The new day cannot be in
+  the future or after an approved return. The original receipt timezone applies.
 - `POST /:id/cancel`: cancel a draft with revision and explicit confirmation.
 - `POST /:id/checkout`: client key, revision, expected total, explicit confirmation
   and payment `{method, received, reference}`.

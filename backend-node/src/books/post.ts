@@ -58,6 +58,42 @@ export async function postSale(
   }
 }
 
+// Shift only the invoice side. On receipts originally posted as one entry,
+// customers bridges the two dates the same way as a split checkout. Cash,
+// card, bank, stock movements and bank matches retain their actual dates.
+export async function moveSaleRecognition(
+  tx: Tx, event: Omit<Event, 'source' | 'reverses'>, saleId: string,
+  previousDay: string, day: string, firstCorrection: boolean,
+) {
+  const { businessId } = event;
+  const original = await tx.journalEntry.findFirst({
+    where: { businessId, source: 'SALE', sourceId: saleId },
+    include: { lines: true },
+  });
+  // Pre-ledger and zero-value sales may have no financial posting.
+  if (!original) return;
+  // Before invoice-day posting was introduced, the original entry may
+  // have been posted on the checkout day instead of the invoice day.
+  const from = firstCorrection ? original.day : previousDay;
+  if (from === day) return;
+  const { booksClosedThrough } = await tx.business.findUniqueOrThrow({
+    where: { id: businessId }, select: { booksClosedThrough: true },
+  });
+  if (booksClosedThrough && (from <= booksClosedThrough || day <= booksClosedThrough)) fail('PERIOD_CLOSED');
+  const amounts: Record<string, bigint> = {};
+  let customer = 0n;
+  for (const line of original.lines) {
+    if (['cash','card','bank','customers'].includes(line.purpose)) continue;
+    const amount = scaled(line.amount.toFixed(4));
+    amounts[line.purpose] = amount;
+    customer -= amount;
+  }
+  amounts.customers = customer;
+  await writeEntry(tx, { ...event, source: 'SALE_DATE_OUT' }, from,
+    Object.fromEntries(Object.entries(amounts).map(([k, value]) => [k, -value])));
+  await writeEntry(tx, { ...event, source: 'SALE_DATE_IN' }, day, amounts);
+}
+
 // An owner can finalize a year that was already locked with an ordinary
 // period close. Only year-end entries may use that day without unlocking it.
 export function postYearEnd(

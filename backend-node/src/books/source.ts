@@ -11,6 +11,13 @@ export async function journalSource(tx: Tx, businessId: string, number: number) 
   const where = { businessId, id: entry.sourceId };
   const lines = { select: { sku: true, name: true, quantity: true, unit: true } };
   switch (entry.source) {
+    case 'SALE_DATE_OUT':
+    case 'SALE_DATE_IN': {
+      const correction = await tx.saleDateCorrection.findFirstOrThrow({
+        where, select: { actorName: true, reason: true, sale: { select: { lines } } },
+      });
+      return { actor: correction.actorName, items: correction.sale.lines, detail: correction.reason };
+    }
     case 'YEAR_CLOSE':
     case 'YEAR_REOPEN':
       return { detail: entry.reference, currency: entry.currency };

@@ -29,14 +29,14 @@ export default function Receipt({doc,c,lang,renderLineDetails,onEditInvoiceDate}
    {customerName&&<div className="flex items-baseline gap-2"><dt className="text-slate-500">{ar?'اسم العميل':'Customer name'}</dt><dd className="font-medium text-end"><bdi>{customerName}</bdi></dd></div>}
    <div className="flex items-baseline gap-2"><dt className="text-slate-500">{saleStaff(doc,c).label}</dt><dd className="text-end"><bdi className="font-semibold text-emerald-700">{saleStaff(doc,c).name}</bdi></dd></div>
    {date&&<div className="basis-full flex flex-wrap items-baseline gap-2"><dt className="text-slate-500">{ar?'تاريخ الفاتورة':'Invoice date'}</dt>
-    <dd className="flex items-center gap-2"><bdi><time dateTime={date}>{dateFormatter(lang,{timeZone:doc.timezone,dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi>
-     {onEditInvoiceDate&&<button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600" aria-label={ar?'تعديل تاريخ الفاتورة':'Edit invoice date'} onClick={onEditInvoiceDate}><Pencil aria-hidden="true" className="h-4 w-4"/></button>}
+    <dd className="flex flex-wrap items-center gap-2"><bdi><time dateTime={date}>{dateFormatter(lang,{timeZone:doc.timezone,dateStyle:'medium',timeStyle:'short'}).format(new Date(date))}</time></bdi>
+     {onEditInvoiceDate&&<button type="button" className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-2 font-semibold text-emerald-700 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600 print:hidden" aria-label={ar?'تعديل تاريخ الفاتورة':'Edit invoice date'} onClick={onEditInvoiceDate}><Pencil aria-hidden="true" className="h-4 w-4"/>{doc.status==='COMPLETED'&&(ar?'تعديل التاريخ':'Edit date')}</button>}
     </dd>
    </div>}
   </dl>
   <table className="w-full table-fixed text-start text-xs sm:text-sm">
-   <colgroup><col/><col className="w-16 sm:w-20"/><col className="w-24 sm:w-28"/></colgroup>
-   <thead className="bg-slate-50 text-slate-500"><tr><th scope="col" className="p-2 text-start font-medium">{ar?'الصنف':'Item'}</th><th scope="col" className="p-2 text-center font-medium">{c('quantity')}</th><th scope="col" className="p-2 text-end font-medium">{ar?'الإجمالي':'Total'}</th></tr></thead>
+   <colgroup><col/><col className="w-14 min-[360px]:w-16 sm:w-20"/><col className="w-20 min-[360px]:w-24 sm:w-28"/></colgroup>
+   <thead className="bg-slate-50 text-slate-500"><tr><th scope="col" className="p-2 text-start font-medium">{ar?'الصنف':'Item'}</th><th scope="col" className="px-1 py-2 text-center font-medium min-[360px]:px-2">{c('quantity')}</th><th scope="col" className="p-2 text-end font-medium">{ar?'الإجمالي':'Total'}</th></tr></thead>
    <tbody className="divide-y divide-slate-100">{doc.lines.map((l,index)=><Fragment key={l.id}><tr className="align-top break-inside-avoid">
     <td className="px-2 py-2"><span className="block break-words font-medium">{l.name}</span>
       {l.priceDiscountPercent!=null&&<span className="text-xs text-slate-600">{ar?'خصم':'Discount'} <bdi dir="ltr">{formatQuantity(l.priceDiscountPercent)}%</bdi></span>}</td>

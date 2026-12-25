@@ -1,14 +1,14 @@
-import {invoiceDays} from './invoice-time.js';
-import {postSale} from '../books/post.js';
-import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
+import {invoiceTimeSql} from './invoice-time.js';
+import {moveSaleRecognition,postSale} from '../books/post.js';
+import {reportTimezone} from '../businesses/date-range.js';
 import { exclusiveTax } from './tax.js';
 import {recordVisit,programOf} from '../loyalty/service.js';
 import { businessDay,lockCash } from '../finance/cash.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { requireAssignedLocation, requireLocation } from '../locations/access.js';
-import { requireBusiness } from '../businesses/access.js';
+import { requireBusiness, requireOwnerPin } from '../businesses/access.js';
 import { billingState } from '../billing/entitlements.js';
 import { ApiError } from '../errors.js';
 import { postSaleStock } from './sale-stock.js';
@@ -16,13 +16,12 @@ import { fixed, scaled } from '../operations/decimal.js';
 import { pageTotal, productFilter } from '../catalogue/product-search.js';
 import { convertPack } from '../catalogue/packs.js';
 import { checked, exactMoney, lineGross, currencyDigits, priceDiscountPercent } from './money.js';
-import type { SaleInput, SalePatch, Checkout } from './contracts.js';
+import type { SaleInput, SalePatch, Checkout, InvoiceDateInput } from './contracts.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function fail(code:string,status=409):never{throw new ApiError(status,code,code);}
 // The reporting day determines when revenue and COGS appear. The journal
 // separately checks the ledger day of the actual payment in postSale().
-function checkInvoiceDay(business: Access['business'], invoiceDate: Date, now: Date) {
- const zone=reportTimezone(business);
+function checkInvoiceDay(business: Access['business'], invoiceDate: Date, now: Date, zone=reportTimezone(business)) {
  const day=businessDay(invoiceDate,zone);
  if(day>businessDay(now,zone))fail('FUTURE_INVOICE_DATE',422);
  if(business.booksClosedThrough && day<=business.booksClosedThrough)fail('PERIOD_CLOSED');
@@ -45,17 +44,23 @@ function invoiceStatus(status:string,returns:{fullyReturned:boolean}|null){
  if(status!=='COMPLETED'||!returns)return status;
  return returns.fullyReturned?'FULLY_RETURNED':'PARTIALLY_RETURNED';
 }
-function invoiceStatusFilter(status:string):Prisma.SaleWhereInput{
- if(status==='COMPLETED')return {status,returnState:null};
+function invoiceStatusFilter(status:string){
+ const returns=Prisma.sql`SELECT 1 FROM sale_return_states r WHERE r.business_id=d.business_id AND r.sale_id=d.id`;
+ if(status==='COMPLETED')return Prisma.sql`d.status='COMPLETED' AND NOT EXISTS (${returns})`;
  if(status==='PARTIALLY_RETURNED'||status==='FULLY_RETURNED'){
-  return {status:'COMPLETED',returnState:{is:{fullyReturned:status==='FULLY_RETURNED'}}};
+  return Prisma.sql`d.status='COMPLETED' AND EXISTS (${returns} AND r.fully_returned=${status==='FULLY_RETURNED'})`;
  }
- return {status};
+ return Prisma.sql`d.status=${status}`;
+}
+function canCorrectDate(access:Access){
+ return access.membership.role==='OWNER' && access.permissions['sales.manage'];
 }
 function present(doc:Sale,access:Access){
  const {requestHash,clientKey,checkoutKey,checkoutHash,returnState,...data}=doc;
  const edit=doc.status==='DRAFT'&&mayManageSale(doc.actorId,access);
- return {...data,timezone:doc.status==='DRAFT'?reportTimezone(access.business):doc.timezone,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit}};
+ return {...data,timezone:doc.status==='DRAFT'?reportTimezone(access.business):doc.timezone,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),
+   capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit,
+     ...(doc.status==='COMPLETED'&&{editInvoiceDate:canCorrectDate(access)&&!access.location.archivedAt})}};
 }
 async function customerFields(tx:Tx,businessId:string,input:Pick<SalePatch,'customerId'|'customerName'|'customerPhone'>) {
  if(!input.customerId)return {customerName:input.customerName,...(input.customerPhone!==undefined?{customerPhone:input.customerPhone}:{}),...(input.customerId===null?{customerId:null}:{})};
@@ -141,28 +146,47 @@ export class SalesService{
   return this.auth.transaction(async tx=>{
    const access=await requireBusiness(this.auth,tx,ctx,bid,'sales.view');if(!access.permissions['locations.view'])fail('FORBIDDEN',403);
    if(q.locationId)await requireLocation(this.auth,tx,ctx,bid,q.locationId,'sales.view',false);
-   const where:Prisma.SaleWhereInput={businessId:bid,...(q.locationId?{locationId:q.locationId}:{}),...(q.status?{status:q.status}:{}),...(access.permissions['locations.all']?{}:{location:{assignments:{some:{businessId:bid,membershipId:access.membership.id}}}})};
-   if(q.invoiceStatus)where.AND=invoiceStatusFilter(q.invoiceStatus);
-   const range=await businessDateRange(tx,reportTimezone(access.business),q);
-   if(range)where.OR=[
-    {status:'COMPLETED',invoiceDay:invoiceDays(q)},
-    {status:{not:'COMPLETED'},invoiceDate:range},
-    {status:{not:'COMPLETED'},invoiceDate:null,createdAt:range},
-   ];
-   const rows=await tx.sale.findMany({where,skip:(q.page-1)*25,take:25,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true,invoiceDate:true,invoiceDay:true}});
-   const items=rows.map(({actorId,returnState,...row})=>({...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)}));
-   const totals=await tx.sale.groupBy({
-    by:['currency'],where:{AND:[where,{status:'COMPLETED'}]},orderBy:{currency:'asc'},
-    _sum:{total:true},_max:{currencyDigits:true},
+   // Paid invoices retain their local day. Other rows use the current reporting
+   // zone, exactly as in the table. Sort the full selection before paginating.
+   const localDay=Prisma.sql`(${invoiceTimeSql} AT TIME ZONE ${reportTimezone(access.business)})::date`;
+   const inRange=(day:Prisma.Sql)=>q.from&&q.to
+    ?Prisma.sql`${day} BETWEEN ${q.from}::date AND ${q.to}::date`
+    :q.from?Prisma.sql`${day} >= ${q.from}::date`:Prisma.sql`${day} <= ${q.to}::date`;
+   // Keep the stored day directly searchable via sales_business_invoice_day.
+   const dates=q.from||q.to?Prisma.sql`AND (${inRange(Prisma.sql`d.invoice_day`)}
+     OR (d.invoice_day IS NULL AND ${inRange(localDay)}))`:Prisma.empty;
+   const scope=Prisma.sql`FROM sales d WHERE d.business_id=${bid}::uuid
+     ${access.permissions['locations.all']?Prisma.empty:Prisma.sql`AND EXISTS (
+       SELECT 1 FROM location_assignments a WHERE a.business_id=d.business_id
+         AND a.location_id=d.location_id AND a.membership_id=${access.membership.id}::uuid)`}
+     ${q.locationId?Prisma.sql`AND d.location_id=${q.locationId}::uuid`:Prisma.empty}
+     ${q.status?Prisma.sql`AND d.status=${q.status}`:Prisma.empty}
+     ${q.invoiceStatus?Prisma.sql`AND ${invoiceStatusFilter(q.invoiceStatus)}`:Prisma.empty}
+     ${dates}`;
+   // Keep newest entries first within a day and when no dates are selected.
+   const page=await tx.$queryRaw<{id:string}[]>`
+     SELECT d.id ${scope}
+     ORDER BY ${q.from||q.to?Prisma.sql`COALESCE(d.invoice_day, ${localDay}) ASC,`:Prisma.empty} d.created_at DESC, d.id DESC
+     LIMIT 25 OFFSET ${(q.page-1)*25}`;
+   const rows=await tx.sale.findMany({where:{businessId:bid,id:{in:page.map(r=>r.id)}},select:{id:true,reference:true,status:true,returnState,revision:true,locationName:true,customerName:true,total:true,currency:true,currencyDigits:true,actorId:true,actorName:true,actorRole:true,completedName:true,completedRole:true,createdAt:true,completedAt:true,invoiceDate:true,invoiceDay:true}});
+   const byId=new Map(rows.map(row=>[row.id,row]));
+   const items=page.map(({id})=>{
+    const {actorId,returnState,...row}=byId.get(id)!;
+    return {...row,invoiceStatus:invoiceStatus(row.status,returnState),canDelete:row.status==='DRAFT'&&access.permissions['sales.delete']&&mayManageSale(actorId,access)};
    });
-   const salesTotals=totals.map(row=>({
-    currency:row.currency,currencyDigits:row._max.currencyDigits??currencyDigits(row.currency),value:row._sum.total?.toFixed()??'0',
-   }));
+   const totals=await tx.$queryRaw<{currency:string;digits:number|null;value:Prisma.Decimal|null;count:number}[]>`
+     SELECT d.currency, COUNT(*)::int AS count,
+       MAX(d.currency_digits) FILTER (WHERE d.status='COMPLETED') AS digits,
+       SUM(d.total) FILTER (WHERE d.status='COMPLETED') AS value
+     ${scope} GROUP BY d.currency ORDER BY d.currency`;
+   const salesTotals=totals.flatMap(row=>row.value===null?[]:[{
+    currency:row.currency,currencyDigits:row.digits??currencyDigits(row.currency),value:row.value.toFixed(),
+   }]);
    if(!salesTotals.length){
     const currency=access.business.baseCurrency;
     salesTotals.push({currency,currencyDigits:currencyDigits(currency),value:'0'});
    }
-   return {items,page:q.page,pageSize:25,total:await tx.sale.count({where}),salesTotals};
+   return {items,page:q.page,pageSize:25,total:totals.reduce((sum,row)=>sum+row.count,0),salesTotals};
   });
  }
  async read(ctx:AuthContext,bid:string,id:string){return this.auth.transaction(async tx=>{
@@ -200,9 +224,19 @@ export class SalesService{
   await tx.sale.update({where:{id},data:{...pricing,...await customerFields(tx,bid,{...input,customerId:input.customerId===undefined?doc.customerId:input.customerId}),notes:input.notes,pricedBy:ctx.user.id,pricedName:ctx.user.name,revision:{increment:1}}});
   await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.repriced',targetId:id,changes:{}}});return present(await tx.sale.findUniqueOrThrow({where:{id},include}),access);
  });}
- async updateInvoiceDate(ctx:AuthContext,bid:string,id:string,revision:number,input:string){return this.auth.transaction(async tx=>{
-  const {doc,access}=await this.document(tx,ctx,bid,id,true);this.edit(doc,access,revision);
-  const zone=reportTimezone(access.business);
+ async updateInvoiceDate(ctx:AuthContext,bid:string,id:string,change:InvoiceDateInput){return this.auth.postingTransaction(bid,async tx=>{
+  const {revision,invoiceDate:input}=change;
+  const {doc,access}=await this.document(tx,ctx,bid,id,true);
+  const completed=doc.status==='COMPLETED';
+  if(completed){
+   if(!canCorrectDate(access))fail('FORBIDDEN',403);
+   requireOwnerPin(access);
+   if(access.location.archivedAt)fail('LOCATION_ARCHIVED');
+   if(!change.confirm||!change.reason)fail('VALIDATION_ERROR',422);
+   if(doc.revision!==revision)fail('REVISION_CONFLICT');
+   await entitled(tx,bid);
+  }else this.edit(doc,access,revision);
+  const zone=completed ? doc.timezone : reportTimezone(access.business);
   // datetime-local is wall time in the business zone, even on a travelling cashier's device.
   let invoiceDate:Date;
   if(input.length===16){
@@ -212,9 +246,34 @@ export class SalesService{
    if(!local?.valid)fail('VALIDATION_ERROR',422);
    invoiceDate=local.instant;
   }else invoiceDate=new Date(input);
-  checkInvoiceDay(access.business,invoiceDate,new Date());
+  const now=new Date();
+  const day=checkInvoiceDay(access.business,invoiceDate,now,zone);
+  const previousDate=doc.invoiceDate??doc.completedAt;
+  if(completed){
+   if(!previousDate||!doc.invoiceDay)fail('SALE_STATE');
+   const previousDay=doc.invoiceDay.toISOString().slice(0,10);
+   const {booksClosedThrough,booksStartedAt,timezone}=access.business;
+   if(booksClosedThrough && previousDay<=booksClosedThrough)fail('PERIOD_CLOSED');
+   if(previousDay<businessDay(booksStartedAt,timezone))fail('INVOICE_BEFORE_OPENING',422);
+   if(previousDate.getTime()===invoiceDate.getTime())fail('INVOICE_UNCHANGED',422);
+   const firstReturn=await tx.adjustment.findFirst({
+    where:{businessId:bid,sourceId:id,kind:'CUSTOMER_RETURN',status:'COMPLETED'},
+    orderBy:{completedAt:'asc'},select:{completedAt:true},
+   });
+   if(firstReturn?.completedAt && day>businessDay(firstReturn.completedAt,zone))fail('INVOICE_AFTER_RETURN',422);
+   const prior=await tx.saleDateCorrection.findFirst({where:{businessId:bid,saleId:id},select:{id:true}});
+   const correction=await tx.saleDateCorrection.create({data:{
+    businessId:bid,saleId:id,revision:revision+1,previousDate,invoiceDate,
+    actorId:ctx.user.id,actorName:access.user.name,reason:change.reason!,createdAt:now,
+   }});
+   await moveSaleRecognition(tx,{
+    businessId:bid,sourceId:correction.id,reference:doc.reference,currency:doc.currency,
+    locationId:doc.locationId,actorId:ctx.user.id,postedAt:now,
+   },id,previousDay,day,!prior);
+  }
   const updated=await tx.sale.update({where:{id},data:{invoiceDate,revision:{increment:1}},include});
-  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.invoice_date_changed',targetId:id,changes:{invoiceDate:invoiceDate.toISOString()}}});
+  await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'sale.invoice_date_changed',targetId:id,
+   changes:{invoiceDate:invoiceDate.toISOString(),...(completed&&{previousDate:previousDate!.toISOString(),revision:updated.revision})}}});
   return present(updated,access);
  });}
  async closeDraft(ctx:AuthContext,bid:string,id:string,revision:number,status:'CANCELLED'|'DELETED'){

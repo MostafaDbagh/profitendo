@@ -183,8 +183,14 @@ input[type="button"]:disabled {
   }
   [data-print-report] th { background: #ecfdf5; print-color-adjust: exact; }
 
+  /* A receipt opened from product movements sits in a portal beside the app. */
+  body:has([data-print-invoice]) > :not(:has([data-print-invoice])):not([data-print-invoice]),
   body:has([data-print-invoice]) :has([data-print-invoice]) > :not(:has([data-print-invoice])):not([data-print-invoice]) {
     display: none !important;
+  }
+  [role="dialog"]:has([data-print-invoice]) {
+    max-height: none !important;
+    transform: none !important;
   }
   body:has([data-print-invoice]),
   body :has([data-print-invoice]),

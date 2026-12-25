@@ -325,7 +325,7 @@ Migration `20261112140000_payment_reversals` is applied to isolated test and gua
 
 ### Invoice dates, reporting clocks and queued deliveries
 
-Both invoice-date edits and checkout check the effective sale date in the
+Draft invoice-date edits and checkout check the effective sale date in the
 business reporting timezone. Checkout defaults to its actual posting instant.
 A day after today fails with `FUTURE_INVOICE_DATE`. Both manual and default
 dates must be after `booksClosedThrough`. A date before the opening ledger day
@@ -341,6 +341,16 @@ collection day. Both entries identify the same sale and keep the actual checkout
 timestamp in `postedAt`. Only the collection appears for bank matching. There
 is one payment and one stock withdrawal. The transaction fails if either day is
 closed. Previously posted journal entries remain untouched.
+
+Apply `202612250001_sale_date_corrections` with `npm run db:migrate` before
+starting the updated API and report worker. Regenerate Prisma Client for both
+with `npm run db:generate`. A [completed receipt correction](SALES.md#api)
+records the actor, old and new invoice timestamps, reason and revision.
+When the recognition day changes, `SALE_DATE_OUT` reverses the invoice side
+on the previous posting day and `SALE_DATE_IN` posts it on the corrected day.
+The customers account bridges the dates. The collection, bank match, payment
+and stock withdrawal stay intact. Reports queued before a correction use the
+invoice timestamp in effect at their cutoff.
 
 Changing the effective reporting timezone while any period is closed fails
 with `REPORT_TIMEZONE_LOCKED`, including attempts to clear a custom setting.

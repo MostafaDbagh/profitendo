@@ -14,7 +14,7 @@ import { purchaseDiscountSummary } from './receiptDiscount';
 import { useRef, useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Table, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
-export default function DocumentDetail({id,context,api,c,lang,close,edit,receive,notice,initialAmendment}){
+export default function DocumentDetail({id,context,api,c,lang,close,edit,receive,notice,initialAmendment,onChanged}){
  const path=`/businesses/${context.business.id}/operations/purchases/${id}`,{data:doc,error,reload}=useResource(api,path);
  const [initialMode,setInitialMode]=useState(initialAmendment);
  const [action,setAction]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState(''),[message,setMessage]=useState(notice||''),trigger=useRef(null),changing=useRef(false);
@@ -45,7 +45,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  ]} accessory={<>
  {context.role==='OWNER'&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED'&&
   <ReceiptAmendment {...{doc,context,api,path,c,lang,reload}} initial={initialMode}
-    saved={()=>{setInitialMode('');setMessage('amendSaved');reload();}}/>}
+    saved={()=>{setInitialMode('');setMessage('amendSaved');reload();onChanged?.();}}/>}
  {manage&&doc.status==='DRAFT'&&<><button className={buttonClass} disabled={busy} onClick={()=>edit(doc)}>{c('editDocument')}</button><button className={primaryClass} disabled={busy||needsSupplier} onClick={e=>doc.kind==='ORDER'?ask(e,'submit'):canConfirm?ask(e,'receive'):change('submit')}>{c(busy?'saving':doc.kind==='ORDER'?'releaseOrder':canConfirm?'receiveNow':'sendForApproval')}</button></>}{doc.kind==='RECEIPT'&&doc.status==='PENDING'&&<>{canConfirm&&<button className={primaryClass} disabled={busy||needsSupplier} onClick={e=>ask(e,'confirm')}>{c('receiveNow')}</button>}{manage&&<button className={buttonClass} disabled={busy} onClick={e=>ask(e,'reopen')}>{c('reopenDraft')}</button>}</>}{doc.kind==='ORDER'&&['OPEN','PARTIAL'].includes(doc.status)&&context.permissions['receiving.create']&&<button className={primaryClass} onClick={()=>receive(doc)}>{c('receiveRemaining')}</button>}{manage&&active&&context.permissions[doc.kind==='ORDER'?'purchasing.delete':'receiving.delete']&&<button data-action="cancel" className={buttonClass} disabled={busy} onClick={e=>ask(e,'cancel')}>{c('cancelDocument')}</button>}</>}/>
  {doc.status==='COMPLETED'&&doc.kind==='RECEIPT'&&(!cash||doc.unassignedBalance)&&!doc.supplierId&&<p role="note" className="text-sm text-amber-800">{c('missingCreditSupplier')}</p>}
  {needsSupplier&&<p role="status" className="text-sm text-amber-800">{c('CREDIT_SUPPLIER_REQUIRED')}</p>}

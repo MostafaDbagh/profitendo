@@ -799,6 +799,7 @@ model Sale {
   lines SaleLine[]
   payment SalePayment?
   returnState SaleReturnState?
+  dateCorrections SaleDateCorrection[]
   @@unique([businessId,id])
   @@unique([businessId,clientKey])
   @@unique([businessId,checkoutKey])
@@ -806,6 +807,22 @@ model Sale {
   @@index([businessId,locationId,status,createdAt])
   @@index([businessId,invoiceDay,locationId], map:"sales_business_invoice_day")
   @@map("sales")
+}
+model SaleDateCorrection {
+  id String @id @default(uuid()) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  saleId String @map("sale_id") @db.Uuid
+  revision Int
+  previousDate DateTime @map("previous_date") @db.Timestamptz(3)
+  invoiceDate DateTime @map("invoice_date") @db.Timestamptz(3)
+  actorId String @map("actor_id") @db.Uuid
+  actorName String @map("actor_name")
+  reason String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  sale Sale @relation(fields:[businessId,saleId],references:[businessId,id],onDelete:Cascade,onUpdate:Restrict)
+  @@unique([businessId,saleId,revision])
+  @@index([businessId,createdAt])
+  @@map("sale_date_corrections")
 }
 view SaleReturnState {
   businessId String @map("business_id") @db.Uuid

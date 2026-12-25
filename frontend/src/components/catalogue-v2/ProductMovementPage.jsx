@@ -5,10 +5,10 @@ import { useLiveSearch, useResource } from '../business-v2/useBusinessApi';
 import { PageLayout } from '../page-layout/PageLayout';
 import { EmptyState } from '../page-layout/PageResults';
 import { focusRing, panelClass } from '../page-layout/tokens';
-import { canViewMovements, InventoryDiscrepancies, MovementReport, NoMovementLocations } from './ProductMovement';
+import { canViewMovements, InventoryDiscrepancies, MovementReport, MovementSku, NoMovementLocations } from './ProductMovement';
 import { unitLabel } from './units';
 
-export default function ProductMovementPage({context,api,c,lang,pinLocked}) {
+export default function ProductMovementPage({context,api,c,lang,pinLocked,onPinStatus}) {
   const ar=lang==='ar';
   const [product,setProduct]=useState(null);
   const [page,setPage]=useState(1);
@@ -31,13 +31,13 @@ export default function ProductMovementPage({context,api,c,lang,pinLocked}) {
     {locations?.error?<Feedback error={locations.error} retry={locations.reload} c={c}/>:
       locations?.loading?<LoadingState>{c('loading')}</LoadingState>:<NoMovementLocations ar={ar}/>}
   </PageLayout>;
-  const shared={context,api,c,lang,pinLocked,initialLocationId:location};
+  const shared={context,api,c,lang,pinLocked,onPinStatus,initialLocationId:location};
   if(product)return <PageLayout title={title} actions={[{
     id:'change',label:ar?'تغيير المادة':'Change product',icon:Search,onClick:()=>setProduct(null),
   }]}>
     <div className={panelClass+' space-y-4'}>
       <h3 tabIndex={-1} ref={heading} className="flex flex-wrap items-baseline gap-x-3 font-semibold outline-none [overflow-wrap:anywhere]">
-        <bdi>{product.name}</bdi><bdi className="text-sm font-medium text-slate-600">{product.sku}</bdi>
+        <bdi>{product.name}</bdi><MovementSku className="text-sm font-medium text-slate-600" sku={product.sku}/>
       </h3>
       <MovementReport key={location} {...shared} product={product}/>
     </div>
@@ -65,7 +65,7 @@ export default function ProductMovementPage({context,api,c,lang,pinLocked}) {
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <strong className="block font-semibold"><bdi>{row.name}</bdi></strong>
               <span className="block text-xs text-slate-600">
-                <bdi>{row.sku}</bdi> · {unitLabel(row.unit,c)}{!row.active&&state==='all'&&' · '+c('inactive')}
+                <MovementSku sku={row.sku}/> · {unitLabel(row.unit,c)}{!row.active&&state==='all'&&' · '+c('inactive')}
               </span>
             </span>
             <span className="text-sm font-semibold text-emerald-700">{ar?'عرض الحركة':'View history'}</span>

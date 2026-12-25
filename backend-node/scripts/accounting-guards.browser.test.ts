@@ -15,7 +15,7 @@ it.each([['en', 1440], ['ar', 390], ['en', 390], ['ar', 1440]] as const)(
     const item = await ok('/products', {
       sku: 'TEST-RICE', name: 'Test rice', unit: 'KG', purchasePrice: '12', sellingPrice: '15',
     });
-    await receive(item.id, '25', '12');
+    const purchase = await receive(item.id, '25', '12');
     const { browser, server } = await startPurchaseBrowser(auth);
     try {
       const page = await browser.newPage({ viewport: { width, height: 950 } });
@@ -96,6 +96,34 @@ it.each([['en', 1440], ['ar', 390], ['en', 390], ['ar', 1440]] as const)(
       await button(ar ? 'طباعة الفاتورة' : 'Print invoice').waitFor();
       const paid = await db.sale.findFirstOrThrow({ where: { businessId, id: order.id }, include: { payment: true } });
       expect.soft(paid).toMatchObject({ customerName: 'Test buyer', payment: { method: 'CARD', reference: 'TEST-12345' } });
+
+      // Follow the posted stock event to its receipt and change the invoice day.
+      await open('productMovement');
+      await page.getByRole('button', { name: /Test rice/ }).click();
+      const purchaseRequest = page.waitForResponse(r => r.url().endsWith('/operations/purchases/' + purchase.id));
+      await page.getByRole('button', { name: /RCV-/ }).click();
+      expect((await purchaseRequest).status()).toBe(200);
+      await page.getByRole('dialog').getByText('Test rice', { exact: true }).first().waitFor();
+      await shot('purchase-source');
+      await page.keyboard.press('Escape');
+      await modal.waitFor({ state: 'hidden' });
+      const movement = page.getByRole('button', { name: new RegExp(order.reference) });
+      await movement.click();
+      await button(ar ? 'تعديل تاريخ الفاتورة' : 'Edit invoice date').click();
+      const editor = page.getByRole('dialog', { name: ar ? 'تعديل تاريخ الفاتورة' : 'Edit invoice date' });
+      await editor.locator('input[type=datetime-local]').fill(day() + 'T09:30');
+      await editor.locator('#sale-date-reason').fill('Correct day from signed receipt');
+      await shot('receipt-date');
+      await editor.getByRole('button', { name: ar ? 'حفظ' : 'Save', exact: true }).click();
+      await editor.waitFor({ state: 'hidden' });
+      await page.getByTestId('sale-receipt').locator('time[datetime^="' + day() + '"]').waitFor();
+      await page.keyboard.press('Escape');
+      await movement.locator('xpath=..').locator('time[datetime="' + day() + '"]').waitFor();
+      await shot('movement-corrected');
+      const corrected = await db.sale.findUniqueOrThrow({ where: { id: order.id }, include: { payment: true } });
+      expect(corrected.payment).toEqual(paid.payment);
+      expect(corrected.completedAt).toEqual(paid.completedAt);
+      expect(corrected.revision).toBe(paid.revision + 1);
 
       const basket = await create();
       const edit = async () => {

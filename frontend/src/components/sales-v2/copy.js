@@ -7,3 +7,17 @@ Object.assign(salesCopy.en,{FULLY_RETURNED:'Fully returned',PARTIALLY_RETURNED:'
 Object.assign(salesCopy.ar,{FULLY_RETURNED:'مرتجع كامل',PARTIALLY_RETURNED:'مرتجع جزئي',saleStaff:'منفذ البيع',saleAdmin:'المدير'});
 Object.assign(salesCopy.en,{DELETED:'Deleted',saleDelete:'Delete order',saleDeleteHint:'This order will be marked as deleted in sales history.',saleDeletedReceipt:'Deleted order', 'sale.deleted':'Order deleted'});
 Object.assign(salesCopy.ar,{DELETED:'محذوف',saleDelete:'حذف الطلب',saleDeleteHint:'سيبقى الطلب في سجل المبيعات بحالة «محذوف».',saleDeletedReceipt:'طلب محذوف', 'sale.deleted':'حُذف الطلب'});
+Object.assign(salesCopy.en,{
+ CORRECTION_BEFORE_OPENING:'Both the original and new invoice dates must be on or after the opening day of the books.',
+ INVOICE_AFTER_RETURN:'Choose a sale date on or before its first return.',
+ INVOICE_UNCHANGED:'Choose a different invoice date or time.',
+ OWNER_PIN_REQUIRED:'Unlock with the owner PIN to change this invoice date.',
+ 'sale.invoice_date_changed':'Invoice date changed',
+});
+Object.assign(salesCopy.ar,{
+ CORRECTION_BEFORE_OPENING:'يجب أن يوافق تاريخ الفاتورة الأصلي والتاريخ الجديد يوم افتتاح الدفاتر أو أن يأتيا بعده.',
+ INVOICE_AFTER_RETURN:'اختر تاريخ بيع يوافق أول مرتجع للفاتورة أو يسبقه.',
+ INVOICE_UNCHANGED:'اختر تاريخاً أو وقتاً مختلفاً للفاتورة.',
+ OWNER_PIN_REQUIRED:'أدخل رمز المالك لتعديل تاريخ الفاتورة.',
+ 'sale.invoice_date_changed':'تعديل تاريخ الفاتورة',
+});
