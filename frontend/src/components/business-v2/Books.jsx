@@ -53,6 +53,11 @@ const labels = {
     'The closed period changed. Review the latest dates and entries before confirming again.',
     'تغيّرت الفترة المقفلة. راجع التواريخ والقيود المحدّثة قبل التأكيد مجدداً.',
   ],
+  CLOSE_DATE_UNAVAILABLE: [
+    'This closing date is no longer available. Check the latest closed period before choosing another date.',
+    'لم يعد تاريخ الإقفال المحدد متاحاً. راجع آخر فترة مقفلة قبل اختيار تاريخ آخر.',
+  ],
+  reload: ['Refresh records', 'تحديث السجلات'],
   REOPEN_PREVIEW_REQUIRED: [
     'Refresh the period details before reopening.',
     'حدّث تفاصيل الفترة قبل إعادة فتحها.',
@@ -409,8 +414,12 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
       reload({ discard: view === 'setup' });
     } catch (e) {
       const conflict = e.message === 'REVISION_CONFLICT' || e.message === 'YEAR_CLOSE_CHANGED';
-      setError(conflict && fields.action === 'reopen' ? 'CLOSE_PERIOD_CHANGED' : e.message);
-      if (view === 'setup' && (conflict || e.message === 'CASH_CLOSE_REQUIRED' || e.message === 'SAVE_UNCONFIRMED')) {
+      // A close in another session can invalidate the selected day without a revision conflict.
+      let message = e.message;
+      if (conflict && fields.action === 'reopen') message = 'CLOSE_PERIOD_CHANGED';
+      if (e.message === 'INVALID_PERIOD' && fields.action === 'close') message = 'CLOSE_DATE_UNAVAILABLE';
+      setError(message);
+      if (view === 'setup' && (conflict || ['INVALID_PERIOD', 'CASH_CLOSE_REQUIRED', 'SAVE_UNCONFIRMED'].includes(e.message))) {
         reload({ discard: true });
       }
     } finally {
@@ -427,7 +436,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
   return (
     <section className="space-y-4 min-w-0">
       <h3 className="text-lg font-bold">{title}</h3>
-      <Feedback error={loadError || error} notice={notice} c={t} retry={loadError ? reload : undefined} />
+      <Feedback error={error} loadError={loadError} notice={notice} c={t} retry={loadError ? reload : undefined} />
       {view !== 'setup' && loadError !== 'PLAN_FEATURE_REQUIRED' && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {view !== 'balance' && (

@@ -198,12 +198,13 @@ export class ReportService{
 // (including manually entered bank fees) are already counted from money entries.
 async function journalAdjustments(tx:Tx, businessId:string, {days,...range}:ReportRange,
   locations:string[]|null, asOf?:Date) {
-  // A late cash variance can have a synthetic noon timestamp in the drawer
-  // timezone. Use its ledger day for calendar reports, keeping the approval
-  // cutoff separate so queued snapshots cannot include later approvals.
+  // Historical drawer variances and card settlements may use synthetic noon
+  // in the ledger timezone. Keep their effective day separate from the
+  // recording cutoff, even if the reporting timezone falls on another date.
+  const ledgerDaySources = ['CASH_VARIANCE','SETTLEMENT'];
   const period: Prisma.JournalEntryWhereInput = days ? { OR:[
-    {source:'CASH_VARIANCE',day:{gte:days.from,lte:days.to}},
-    {source:{not:'CASH_VARIANCE'},postedAt:range},
+    {source:{in:ledgerDaySources},day:{gte:days.from,lte:days.to}},
+    {source:{notIn:ledgerDaySources},postedAt:range},
   ] } : {postedAt:range};
   const lines = await tx.journalLine.findMany({
     where:{
@@ -226,13 +227,25 @@ async function journalAdjustments(tx:Tx, businessId:string, {days,...range}:Repo
     select:{purpose:true, amount:true, entry:{select:{currency:true,source:true,sourceId:true,recordedAt:true}}}, take:10001,
   });
   if(lines.length>10000) fail('REPORT_TOO_LARGE',422);
-  // A queued request may straddle the migration. The original approval audit
-  // is still available for old cash variances with no journal recording time.
-  const legacy = asOf ? lines.filter(l=>l.purpose==='cashvariance' && !l.entry.recordedAt).map(l=>l.entry.sourceId) : [];
-  const lateApprovals = new Set(legacy.length ? (await tx.authAudit.findMany({
-    where:{businessId,action:'cash.variance.approved',targetId:{in:legacy},createdAt:{gte:asOf}},
+  // A queued request may straddle the recording-time migration. Keep historical
+  // postings unless their audit shows they were recorded after the request.
+  const legacy = asOf ? lines.filter(l=>!l.entry.recordedAt) : [];
+  const variances = legacy.filter(l=>l.purpose==='cashvariance').map(l=>l.entry.sourceId);
+  const lateApprovals = new Set(variances.length ? (await tx.authAudit.findMany({
+    where:{businessId,action:'cash.variance.approved',targetId:{in:variances},createdAt:{gte:asOf}},
     select:{targetId:true},
   })).map(row=>row.targetId) : []);
+  // SETTLEMENT points to the bank match. Its audit names the original card
+  // entry number, not the settlement journal number or the match UUID.
+  const settlements = legacy.filter(l=>l.purpose==='fees').map(l=>l.entry.sourceId);
+  const lateSettlements = new Set(settlements.length ? (await tx.$queryRaw<{id:string}[]>`
+    SELECT m.id FROM bank_matches m
+    WHERE m.business_id=${businessId}::uuid AND m.id=ANY(${settlements}::uuid[])
+      AND EXISTS (
+        SELECT 1 FROM auth_audit a
+        WHERE a.business_id=m.business_id AND a.action='books.match'
+          AND a.created_at>=${asOf} AND a.changes->>'entry'=m.entry_number::text
+      )`).map(row=>row.id) : []);
   // Use the expense side of the approved posting. A shortage is a debit
   // and a surplus is a credit. Both enter profit only through expenses.
   let purchaseDiscounts=0n,discountCost=0n,cashVarianceExpense=0n, additionalExpenses=0n, inventoryAdjustment=0n;
@@ -241,6 +254,7 @@ async function journalAdjustments(tx:Tx, businessId:string, {days,...range}:Repo
   const costCurrencies=new Set<string>();
   const currencies=new Set<string>();
   for(const line of lines){
+    if(line.purpose==='fees' && lateSettlements.has(line.entry.sourceId))continue;
     const amount=scaled(line.amount.toFixed(4));
     if(line.purpose==='capital'){
       capitalReversals.add(line.entry.sourceId);

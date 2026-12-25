@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { LanguageProvider } from '../../context/LanguageContext';
 import Books from './Books';
 import ChartAccounts from './ChartAccounts';
+import { feedbackCopy } from './feedbackCopy';
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }), { virtual: true });
 jest.mock('../ui/dialog', () => ({}));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -247,6 +248,7 @@ const yearData = {
   currencies: ['USD', 'KWD'], locations: [{ id: 'shop', name: 'Main shop' }], trial: [], yearEnd,
 };
 async function showBooks(api, lang = 'en', view = 'setup') {
+  window.history.replaceState(null, '', '/business-v2');
   localStorage.setItem('profitlens_lang', lang);
   await act(async () => root.render(
     <LanguageProvider>
@@ -356,6 +358,57 @@ test('a successful year-end post retires the form throughout a slow refresh', as
   await act(async () => respond({ ...yearData, yearEnd: null, reopenToken: 'undo-100', reopenYearEnds: [yearEnd.day] }));
   expect(host.querySelector('[role=note]').textContent).toContain(yearEnd.day);
   expect(api.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
+});
+
+test.each(['ar', 'en'])('discards a rejected close date while reloading another session’s lock in %s', async lang => {
+  let finish;
+  const api = jest.fn()
+    .mockResolvedValueOnce({ ...yearData, closedThrough: '2025-11-30' })
+    .mockRejectedValueOnce(new Error('INVALID_PERIOD'))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await showBooks(api, lang);
+  const day = host.querySelector('#books-day');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(day, yearEnd.day);
+    day.dispatchEvent(new Event('input', { bubbles: true }));
+    host.querySelector('#year-end-reviewed').click();
+  });
+  await submitForm(day);
+  expect(api.mock.calls[1][1].body).toEqual({ action: 'close', day: yearEnd.day, confirm: true });
+  expect(host.querySelector('#books-day')).toBeNull();
+  expect(host.querySelector('#close-year')).toBeNull();
+  await act(async () => finish({ ...yearData, closedThrough: yearEnd.day, reopenToken: 'december-lock' }));
+  expect(host.querySelector('[role=alert]').textContent).toContain(lang === 'ar' ? 'آخر فترة مقفلة' : 'latest closed period');
+  expect(host.querySelector('#books-day').min).toBe('2026-01-01');
+  expect(host.querySelector('#books-day').value).toBe('');
+  expect(host.querySelector('#year-end-reviewed').checked).toBe(false);
+  expect(api.mock.calls.map(([, opts]) => opts.method || 'GET')).toEqual(['GET', 'POST', 'GET']);
+});
+
+test.each(['ar', 'en'])('keeps the uncertain save warning and retries only the failed read in %s', async lang => {
+  const api = jest.fn()
+    .mockResolvedValueOnce(yearData)
+    .mockRejectedValueOnce(new Error('SAVE_UNCONFIRMED'))
+    .mockRejectedValueOnce(new Error('NETWORK_ERROR'))
+    .mockRejectedValueOnce(new Error('NETWORK_ERROR'))
+    .mockResolvedValueOnce({ ...yearData, yearEnd: null, reopenYearEnds: [yearEnd.day], reopenToken: 'undo-100' });
+  await showBooks(api, lang);
+  act(() => host.querySelector('#year-end-reviewed').click());
+  await submitForm(host.querySelector('#close-year'));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(host.querySelector('#close-year')).toBeNull();
+    const alert = host.querySelector('[role=alert]');
+    expect(alert.textContent).toContain(feedbackCopy[lang].SAVE_UNCONFIRMED);
+    expect(alert.textContent).toContain(feedbackCopy[lang].NETWORK_ERROR);
+    expect(alert.querySelector('button').textContent).toBe(lang === 'ar' ? 'تحديث السجلات' : 'Refresh records');
+    await act(async () => alert.querySelector('button').click());
+  }
+  expect(api.mock.calls.map(([, opts]) => opts.method || 'GET')).toEqual(['GET', 'POST', 'GET', 'GET', 'GET']);
+  for (const [path] of api.mock.calls.slice(2)) expect(path).toBe(api.mock.calls[0][0]);
+  expect(host.querySelector('[role=alert]').textContent).toContain(feedbackCopy[lang].SAVE_UNCONFIRMED);
+  expect(host.querySelector('[role=alert] button')).toBeNull();
+  expect(host.querySelector('[role=note]').textContent).toContain(lang === 'ar' ? '31/12/2025' : yearEnd.day);
+  expect(host.querySelector('#close-year')).toBeNull();
 });
 
 test.each(['ar', 'en'])('a changed lock in another tab clears the old reversal and refreshes before retry in %s', async lang => {

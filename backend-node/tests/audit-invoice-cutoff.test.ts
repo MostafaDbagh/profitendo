@@ -76,6 +76,34 @@ it.each([
     .toMatchObject(expected);
 });
 
+it.each([
+  ['Asia/Tokyo', 'America/New_York'],
+  ['America/New_York', 'Asia/Tokyo'],
+] as const)('keeps %s settlement fees on the bank day in %s reports', async (timezone, reportingTimezone) => {
+  await db.business.update({ where: { id: businessId }, data: { timezone, reportingTimezone } });
+  const id = await product('4', '10');
+  await receive(id, '1', '4');
+  const draft = await ok('/sales', { clientKey: randomUUID(), locationId: shop, lines: [{ productId: id, quantity: '1' }] });
+  await ok('/sales/' + draft.id + '/checkout', {
+    revision: draft.revision, clientKey: randomUUID(), confirm: true, expectedTotal: '10',
+    payment: { method: 'CARD', received: '10', reference: 'Terminal 1' },
+  });
+  const number = (await ok('/books?pending=1')).entries[0].number;
+  await advanceTo('2026-11-03T10:00:00Z');
+  await ok('/books', close);
+  const frozen = await summary(october);
+  expect(frozen).toMatchObject({ expenses: '0.0000', estimatedProfit: '6.0000' });
+  await ok('/books', { action: 'match', number, day: november, amount: '9.25', fee: '0.75', reference: 'Bank 1', confirm: true });
+  expect(await summary(october)).toEqual(frozen);
+  expect((await ledger(november)).metrics).toMatchObject({ expenses: '0.7500', profit: '-0.7500' });
+  const expected = { expenses: '0.7500', estimatedProfit: '-0.7500' };
+  expect(await summary(november)).toMatchObject(expected);
+  expect(await ok('/workflows/reports?view=profit&from=' + november + '&to=' + november + '&locationId=' + shop))
+    .toMatchObject(expected);
+  expect(await summary('2026-11-02')).toMatchObject({ expenses: '0.0000', estimatedProfit: '0.0000' });
+  expect(await summary(october, '2026-11-02')).toMatchObject({ expenses: '0.7500', estimatedProfit: '5.2500' });
+});
+
 async function prepare(zone: string) {
   await db.business.update({
     where: { id: businessId }, data: { timezone: 'UTC', reportingTimezone: zone, salesTaxRate: '5' },

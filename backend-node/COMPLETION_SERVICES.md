@@ -392,12 +392,14 @@ for individual products or locations.
 A queued report includes sales on the selected invoice days that were completed
 by the request cutoff. A later time on the same invoice day is allowed. Later
 checkouts stay out even if backdated. Journal adjustments must have been
-recorded by the cutoff. For older drawer variances the worker consults the
-approval audit when available. Already prepared snapshots remain unchanged.
+recorded by the cutoff. For older drawer variances and card settlements
+without a recording time, the worker checks the approval or bank match audit
+within the same business. If neither timestamp is available, the historical
+posting stays in the report. Already prepared snapshots remain unchanged.
 In calendar reports, approved cash shortages and surpluses follow the
-journal day of the drawer close. A difference between the drawer and report
-timezones cannot move that expense into a neighbouring period. The approval
-time still determines whether a queued report can include the difference.
+journal day of the drawer close. Card fees follow the bank settlement day.
+A different reporting timezone cannot shift either into a neighbouring
+period. The recording cutoff still applies to queued reports.
 
 Apply `202612240001_invoice_day_and_journal_cutoff` before deploying the
 API and jobs worker. Regenerate Prisma Client for both. Schedule a maintenance

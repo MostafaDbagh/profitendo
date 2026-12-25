@@ -18,6 +18,73 @@ async function prepare() {
   expect((await prepareReportBatch(db, auth.settings)).failed).toBe(0);
 }
 
+// Reproduce the pre-recordedAt write without altering the immutable journal.
+async function legacySettlement(number: number, withAudit: boolean) {
+  await db.$transaction(async tx => {
+    const match = await tx.bankMatch.create({ data: {
+      businessId, entryNumber: number, reference: 'Bank 1', day, amount: '9.25', actorId: userId,
+    } });
+    const entry = await tx.journalEntry.create({ data: {
+      businessId, source: 'SETTLEMENT', sourceId: match.id, actorId: userId, locationId: shop,
+      reference: match.reference, day, currency: 'USD', postedAt: new Date(day + 'T12:00:00Z'), recordedAt: null,
+    } });
+    await tx.journalLine.createMany({ data: [
+      { businessId, entryNumber: entry.number, purpose: 'bank', amount: '9.25' },
+      { businessId, entryNumber: entry.number, purpose: 'fees', amount: '0.75' },
+      { businessId, entryNumber: entry.number, purpose: 'card', amount: '-10' },
+    ] });
+    if (withAudit) await tx.authAudit.create({ data: {
+      businessId, userId, action: 'books.match', changes: { entry: number, day },
+    } });
+  });
+}
+
+it.each(['current', 'legacy', 'legacy without audit'])('keeps settlement fees at the request cutoff (%s)', async version => {
+  await ok(path + '/settings', { revision: 0, enabled: false, reportTypes: ['EXPENSES', 'NET_PROFIT'], language: 'en' }, 'put');
+  const queue = () => ok(path + '/send', { clientKey: randomUUID(), from: day, to: day, locationId: shop });
+  const id = await product('4');
+  await receive(id, '1', '4');
+  const draft = await ok('/sales', { clientKey: randomUUID(), locationId: shop, lines: [{ productId: id, quantity: '1' }] });
+  await ok('/sales/' + draft.id + '/checkout', {
+    clientKey: randomUUID(), revision: 0, confirm: true, expectedTotal: draft.total,
+    payment: { method: 'CARD', received: draft.total, reference: 'Terminal 1' },
+  });
+  const number = (await ok('/books?pending=1')).entries[0].number;
+  const historical = version === 'legacy without audit';
+  if (historical) await legacySettlement(number, false);
+  await advanceTo('2026-11-02T08:00:00Z');
+  const earlier = await queue();
+  await advanceTo('2026-11-02T09:00:00Z');
+  const otherBusiness = randomUUID();
+  try {
+    if (version === 'current') {
+      await ok('/books', { action: 'match', day, number, amount: '9.25', fee: '0.75', reference: 'Bank 1', confirm: true });
+    } else if (historical) {
+      // Neither another tenant's audit nor a different entry on this day can date this fee.
+      await db.authAudit.createMany({ data: [
+        { businessId: otherBusiness, action: 'books.match', changes: { entry: number, day } },
+        { businessId, action: 'books.match', changes: { entry: number + 1, day } },
+      ] });
+    } else {
+      await legacySettlement(number, true);
+    }
+    await advanceTo('2026-11-02T10:00:00Z');
+    const later = await queue();
+    await prepare();
+    async function verify(requestId: string, expenses: string, profit: string) {
+      const { sections } = await ok(path + '/' + requestId);
+      const metrics = sections.flatMap((s: { metrics: unknown[] }) => s.metrics);
+      expect(metrics).toContainEqual(expect.objectContaining({ key: 'expenses', value: expenses }));
+      expect(metrics).toContainEqual(expect.objectContaining({ key: 'estimatedProfit', value: profit }));
+    }
+    await verify(earlier.id, historical ? '$0.75' : '$0.00', historical ? '$5.25' : '$6.00');
+    await verify(later.id, '$0.75', '$5.25');
+    expect(await ok(reports + 'profit')).toMatchObject({ expenses: '0.7500', estimatedProfit: '5.2500' });
+  } finally {
+    if (historical) await db.authAudit.deleteMany({ where: { businessId: otherBusiness } });
+  }
+});
+
 it('waits for the second clock after a 25-hour day and excludes a subsequent backdated sale from the queued snapshot', async () => {
   await db.business.update({ where: { id: businessId }, data: { timezone: 'UTC', reportingTimezone: 'America/New_York' } });
   const { planId } = await db.businessSubscription.findUniqueOrThrow({ where: { businessId } });
