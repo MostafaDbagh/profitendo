@@ -346,6 +346,11 @@ export class PurchasingService{
     if(input.action==='submit'){if(doc.status!=='DRAFT')throw stateError();status=doc.kind==='ORDER'?'OPEN':'PENDING';}
     else{
      if(doc.kind!=='RECEIPT'||doc.status!==(input.action==='receive'?'DRAFT':'PENDING')||!locationId)throw stateError();
+     // Product movements use the receipt's document day. Recheck it under
+     // the posting lock, even for drafts submitted before the period closed.
+     const through=access.business.booksClosedThrough;
+     if(through && doc.documentDate.toISOString().slice(0,10)<=through)
+      throw new ApiError(409,'PERIOD_CLOSED','Accounting period closed');
      const order=await this.order(tx,businessId,doc.orderId,supplierId,locationId,doc.lines.map(l=>({productId:l.productId,plannedItemId:l.plannedItemId,baseQuantity:l.baseQuantity.toFixed(4)})),access);
      // Receipt lines are nonnegative. Checking the rounded sum covers each
      // line and the full supplier balance before stock or order progress changes.

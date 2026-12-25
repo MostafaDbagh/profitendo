@@ -228,12 +228,21 @@ export class BusinessService {
   }
   async audit(ctx: AuthContext, businessId: string, paging: Page) {
     return this.auth.transaction(async tx => {
-      await requireBusiness(this.auth, tx, ctx, businessId, 'audit.view');
+      const access = await requireBusiness(this.auth, tx, ctx, businessId, 'audit.view');
       const where = { businessId };
       const rows = await tx.authAudit.findMany({ where, take: paging.pageSize, skip: (paging.page - 1) * paging.pageSize, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, action: true, userId: true, targetId: true, changes: true, createdAt: true } });
       const actors = await tx.authUser.findMany({ where: { id: { in: rows.flatMap(row => row.userId ? [row.userId] : []) } }, select: { id: true, name: true } });
       const names = new Map(actors.map(user => [user.id, user.name]));
-      return { ...paging, total: await tx.authAudit.count({ where }), items: rows.map(row => ({ ...row, actorName: row.userId ? names.get(row.userId) ?? null : null })) };
+      // The FIFO approval holds costs and balances for every location. Its
+      // snapshot has the same owner and PIN restrictions as the FIFO review.
+      const pin = ownerPinStatus(access);
+      const showFifoApproval = access.permissions['migration.manage'] &&
+        (!pin.enabled || (pin.unlockedUntil?.getTime() ?? 0) > Date.now());
+      return { ...paging, total: await tx.authAudit.count({ where }), items: rows.map(row => ({
+        ...row,
+        changes: row.action === 'inventory.fifo_activated' && !showFifoApproval ? null : row.changes,
+        actorName: row.userId ? names.get(row.userId) ?? null : null,
+      })) };
     });
   }
 }

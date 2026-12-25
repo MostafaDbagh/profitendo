@@ -22,6 +22,9 @@ const midnight = () => advanceTo(december + 'T00:10:00Z');
 const statement = (day: string) => ok('/books?from=' + day + '&to=' + day);
 const profit = (day: string) => ok('/workflows/reports?view=profit&from=' + day + '&to=' + day);
 const lock = (day = november) => api('/books', { action: 'close', day, confirm: true });
+const reopen = async (day: string, reason: string) => ok('/books', {
+  action: 'reopen', day, confirm: true, reason, reopenToken: (await ok('/books?closing=1')).reopenToken,
+});
 const drawer = (locationId: string, day: string, amount: string) =>
   ok('/workflows/cash', {
     locationId,
@@ -192,7 +195,7 @@ it('preserves a closed month across timezone edits and allows unrelated changes 
   await ok('', { revision: business.revision, name: 'Renamed shop' }, 'patch');
   expect((await profit(november)).sales).toBe(before.sales);
   expect((await profit(december)).sales).toBe('0.0000');
-  await ok('/books', { action: 'reopen', day: november, confirm: true, reason: 'Authorized correction' });
+  await reopen(november, 'Authorized correction');
   expect((await setZone('Asia/Dubai')).status).toBe(200);
 });
 
@@ -302,7 +305,7 @@ it('checks the location and day on the original drawer clock, including a later 
 it('keeps reporting time locked after partially reopening a sequence of closes', async () => {
   expect((await lock('2026-11-28')).status).toBe(200);
   expect((await lock('2026-11-29')).status).toBe(200);
-  await ok('/books', { action: 'reopen', day: '2026-11-29', reason: 'Correct later month', confirm: true });
+  await reopen('2026-11-29', 'Correct later month');
   expect((await setZone('Asia/Dubai')).body.error.code).toBe('REPORT_TIMEZONE_LOCKED');
   expect((await setZone('UTC')).status).toBe(200);
 });

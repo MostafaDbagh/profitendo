@@ -143,7 +143,11 @@ Retries/concurrent confirmations return the durable completed document without
 reposting. Completed replay still requires live permission/location access but
 works after trial expiry. Multiple concurrent deliveries cannot over-receive an
 order. Any later failure rolls back stock, movements, order progress and status.
-Posted time is server time; document date records the delivery date separately.
+Posting uses server time. Product movements use the document date. Both
+direct receipt and approval of a pending receipt reject a document date
+inside a locked period with `PERIOD_CLOSED` before updating stock, payments
+or orders. Reopen a pending draft to correct a mistaken delivery date.
+If the original date is correct, the owner can review the period lock.
 
 ## HTTP routes
 

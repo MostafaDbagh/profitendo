@@ -6,6 +6,52 @@ import {
 
 setupRetail();
 
+it('keeps the FIFO approval private in activity history and rechecks the owner PIN on every read', async () => {
+  const id = await product('73.19', '90');
+  await receive(id, '1', '73.19', shop);
+  await receive(id, '123', '73.19', warehouse);
+  const review = await ok('/operations/fifo-review');
+  const approval = {
+    snapshot: review.snapshot, confirmed: true,
+    lines: review.lines.map(({ balanceId }: { balanceId: string }) => ({ balanceId, unitCost: '71.38' })),
+  };
+  await ok('/operations/fifo-activate', approval);
+  const action = 'inventory.fifo_activated';
+  const history = async (session = owner) => {
+    const page = await ok('/audit', undefined, 'get', session);
+    return page.items.find((row: { action: string }) => row.action === action);
+  };
+  const event = await history();
+  expect(event.changes).toMatchObject({
+    snapshot: review.snapshot,
+    openingLayers: expect.arrayContaining([
+      expect.objectContaining({ locationId: warehouse, quantity: '123.0000', suggestedCost: '73.1900', unitCost: '71.38' }),
+    ]),
+  });
+  const redacted = { ...event, changes: null };
+  const manager = await staff('OPERATIONS_MANAGER', { 'catalogue.cost': false, 'locations.all': false });
+  expect(await history(manager.session)).toEqual(redacted);
+  await manager.restrict({});
+  expect(await history(manager.session)).toEqual(redacted);
+
+  await db.authUser.update({ where: { id: userId }, data: { ownerPinHash: await passwordHash('789456') } });
+  try {
+    const unlock = (ms: number) => db.authSession.update({
+      where: { id: owner.session.id }, data: { ownerPinUnlockedUntil: new Date(Date.now() + ms) },
+    });
+    expect(await history()).toEqual(redacted);
+    await unlock(60000);
+    expect(await history()).toEqual(event);
+    await unlock(-1000);
+    expect(await history()).toEqual(redacted);
+  } finally {
+    await db.authUser.update({ where: { id: userId }, data: { ownerPinHash: null } });
+  }
+  // The immutable snapshot is still used to validate an idempotent retry.
+  await ok('/operations/fifo-activate', approval);
+  expect(await history()).toEqual(event);
+});
+
 async function unlinkedReceipt() {
   const item = await product('5');
   const receipt = await receive(item, '4', '5');

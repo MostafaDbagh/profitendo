@@ -243,7 +243,7 @@ const yearEnd = {
   results: [{ currency: 'USD', profit: '126.0000' }, { currency: 'KWD', profit: '-2.3050' }],
 };
 const yearData = {
-  start: '2025-02-01', today: '2026-02-01', closedThrough: '2026-01-31', currency: 'USD',
+  start: '2025-02-01', today: '2026-02-01', closedThrough: '2026-01-31', reopenToken: 'january-lock', currency: 'USD',
   currencies: ['USD', 'KWD'], locations: [{ id: 'shop', name: 'Main shop' }], trial: [], yearEnd,
 };
 async function showBooks(api, lang = 'en', view = 'setup') {
@@ -332,12 +332,65 @@ test('refreshes the warning before reopening when an annual entry was posted fro
   reason.value = 'Review December';
   await submitForm(reason);
   expect(api.mock.calls[1][1].body).toEqual({
-    action: 'reopen', day: yearData.closedThrough, reason: 'Review December', confirm: true,
+    action: 'reopen', day: yearData.closedThrough, reopenToken: 'january-lock', reason: 'Review December', confirm: true,
   });
   expect(host.querySelector('[role=note]').textContent).toContain('2025-12-31');
   expect(host.querySelector('#reopen-reason').value).toBe('');
   expect(host.querySelector('#close-year')).toBeNull();
   expect(api).toHaveBeenCalledTimes(3);
+});
+
+test('a successful year-end post retires the form throughout a slow refresh', async () => {
+  let respond;
+  const api = jest.fn()
+    .mockResolvedValueOnce(yearData)
+    .mockResolvedValueOnce({ ok: true, entries: [100] })
+    .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  await showBooks(api);
+  act(() => host.querySelector('#year-end-reviewed').click());
+  await submitForm(host.querySelector('#close-year'));
+  expect(host.textContent).toContain('Year-end entries posted');
+  expect(host.querySelector('#year-end-reviewed')).toBeNull();
+  expect(host.querySelector('#close-year')).toBeNull();
+  expect(host.querySelector('#reopen-reason')).toBeNull();
+  await act(async () => respond({ ...yearData, yearEnd: null, reopenToken: 'undo-100', reopenYearEnds: [yearEnd.day] }));
+  expect(host.querySelector('[role=note]').textContent).toContain(yearEnd.day);
+  expect(api.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
+});
+
+test.each(['ar', 'en'])('a changed lock in another tab clears the old reversal and refreshes before retry in %s', async lang => {
+  const api = jest.fn()
+    .mockResolvedValueOnce({ ...yearData, yearEnd: null, reopenYearEnds: [yearEnd.day], reopenToken: 'undo-100' })
+    .mockRejectedValueOnce(new Error('REVISION_CONFLICT'))
+    .mockResolvedValueOnce({ ...yearData, closedThrough: '2025-11-30', reopenToken: 'november-lock' });
+  await showBooks(api, lang);
+  const reason = host.querySelector('#reopen-reason');
+  reason.value = 'Review missing sale';
+  await submitForm(reason);
+  expect(host.querySelector('[role=alert]').textContent).toContain(lang === 'ar' ? 'تغيّرت الفترة' : 'period changed');
+  expect(host.querySelector('[role=note]')).toBeNull();
+  expect(host.querySelector('#reopen-reason').value).toBe('');
+  expect(host.querySelector('#year-end-reviewed').checked).toBe(false);
+  expect(api.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
+});
+
+test('requires a fresh token to reopen a period even when no year-end entries are affected', async () => {
+  const api = jest.fn()
+    .mockResolvedValueOnce({ ...yearData, reopenToken: null })
+    .mockResolvedValueOnce(yearData)
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce({ ...yearData, closedThrough: null, reopenToken: null });
+  await showBooks(api);
+  const reason = () => host.querySelector('#reopen-reason');
+  expect(reason().disabled).toBe(true);
+  await submitForm(reason());
+  expect(api).toHaveBeenCalledTimes(1);
+  await act(async () => reason().form.querySelector('button[type=button]').click());
+  expect(reason().disabled).toBe(false);
+  reason().value = 'Review supplier credit';
+  await submitForm(reason());
+  expect(api.mock.calls[2][1].body.reopenToken).toBe('january-lock');
+  expect(reason()).toBeNull();
 });
 
 test.each(['ar', 'en'])('shows the earnings breakdown, year-end sources and newly created equity account in %s', async lang => {

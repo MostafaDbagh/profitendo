@@ -394,6 +394,10 @@ by the request cutoff. A later time on the same invoice day is allowed. Later
 checkouts stay out even if backdated. Journal adjustments must have been
 recorded by the cutoff. For older drawer variances the worker consults the
 approval audit when available. Already prepared snapshots remain unchanged.
+In calendar reports, approved cash shortages and surpluses follow the
+journal day of the drawer close. A difference between the drawer and report
+timezones cannot move that expense into a neighbouring period. The approval
+time still determines whether a queued report can include the difference.
 
 Apply `202612240001_invoice_day_and_journal_cutoff` before deploying the
 API and jobs worker. Regenerate Prisma Client for both. Schedule a maintenance
@@ -435,8 +439,12 @@ the period controls and posts a balanced `YEAR_CLOSE` entry for each affected
 location and currency. A later period lock stays in place. A break-even year
 still clears its individual accounts without a zero-value equity line.
 
-If a reopen crosses annual entries, review `reopenYearEnds` and include the
-current `reopenToken` with the reason. Each affected entry receives a linked
+Every closed period has a `reopenToken` in `GET /books?closing=1`. Review
+`reopenYearEnds` and send the current token with the day and reason even
+when that list is empty. A replacement lock with the same end date requires
+a fresh confirmation. On `REVISION_CONFLICT` or `YEAR_CLOSE_CHANGED`, fetch
+the current preview and ask the owner to confirm again. Each reopening links
+to its original period lock in the audit log. Each affected entry receives a linked
 `YEAR_REOPEN` reversal on its original accounting date. The journal retains
 both entries and their posting times. Profit reports exclude these transfers
 so historical results remain visible. After correcting the books, review

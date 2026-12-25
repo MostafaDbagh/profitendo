@@ -196,12 +196,19 @@ export class ReportService{
 
 // These adjustments exist only in the journal. Ordinary expense payments
 // (including manually entered bank fees) are already counted from money entries.
-async function journalAdjustments(tx:Tx, businessId:string, range:{gte:Date;lt:Date},
+async function journalAdjustments(tx:Tx, businessId:string, {days,...range}:ReportRange,
   locations:string[]|null, asOf?:Date) {
+  // A late cash variance can have a synthetic noon timestamp in the drawer
+  // timezone. Use its ledger day for calendar reports, keeping the approval
+  // cutoff separate so queued snapshots cannot include later approvals.
+  const period: Prisma.JournalEntryWhereInput = days ? { OR:[
+    {source:'CASH_VARIANCE',day:{gte:days.from,lte:days.to}},
+    {source:{not:'CASH_VARIANCE'},postedAt:range},
+  ] } : {postedAt:range};
   const lines = await tx.journalLine.findMany({
     where:{
       businessId,
-      entry:{postedAt:range, locationId:locations ? {in:locations} : undefined,
+      entry:{AND:period, locationId:locations ? {in:locations} : undefined,
         // Year-end transfers can include variance lines but never change operating results.
         source:{notIn:['YEAR_CLOSE','YEAR_REOPEN']},
         // Older entries predate the recording clock. New approvals cannot change an earlier snapshot.
@@ -282,7 +289,7 @@ export async function summaryTotals(tx:Tx,bid:string,{days,...range}:ReportRange
      select:{lines:{select:{quantity:true,unitCost:true,costAmount:true}}},take:limit+1,
    });
    if(returns.length>limit||losses.length>limit)fail('REPORT_TOO_LARGE',422);
-   const adjustments=await journalAdjustments(tx,bid,range,locations,asOf);
+   const adjustments=await journalAdjustments(tx,bid,{...range,days},locations,asOf);
    if(recordMargin){
      // A rebate can raise one product's margin and lower another's even
      // when the net cost adjustment for the journal entry is zero.

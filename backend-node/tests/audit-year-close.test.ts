@@ -212,10 +212,12 @@ it('rechecks the exact closing entries before reopening and preserves a custom e
   await expense('9.50');
   await at('2026-02-01');
   await lock(end);
-  expect((await preview()).reopenToken).toBeNull();
+  const ordinary = await preview();
+  expect(ordinary).toMatchObject({ reopenToken: expect.any(String), reopenYearEnds: [] });
   await ok('/books', await annual('-9.5000'));
   const old = await preview();
   expect(old.reopenToken).toEqual(expect.any(String));
+  expect((await api('/books', reopen(end, ordinary.reopenToken))).body.error.code).toBe('YEAR_CLOSE_CHANGED');
   expect((await api('/books', reopen(end))).body.error.code).toBe('YEAR_CLOSE_CHANGED');
   await ok('/books', reopen(end, old.reopenToken));
   await ok('/books', await annual('-9.5000'));
@@ -224,14 +226,81 @@ it('rechecks the exact closing entries before reopening and preserves a custom e
   expect((await api('/books', reopen(end, old.reopenToken))).body.error.code).toBe('YEAR_CLOSE_CHANGED');
   // A subsequent ordinary lock can be reopened without undoing the preceding annual close.
   await lock('2026-01-31');
-  expect(await preview()).toMatchObject({ reopenToken: null, reopenYearEnds: [] });
-  await ok('/books', reopen('2026-01-31'));
+  const next = await preview();
+  expect(next).toMatchObject({ reopenToken: expect.any(String), reopenYearEnds: [] });
+  await ok('/books', reopen('2026-01-31', next.reopenToken));
   expect(await preview()).toMatchObject({ closedThrough: end, reopenYearEnds: [end], yearEnd: null });
   expect(await db.journalEntry.count({ where: { businessId, source: 'YEAR_REOPEN' } })).toBe(1);
   expect(balance(await year(), 'retained')).toBe('9.5000');
   expect(await db.chartAccount.findFirst({ where: { businessId, code: '3030' } }))
     .toMatchObject({ name: 'Owner reserve', purpose: null });
   expect(await db.chartAccount.count({ where: { businessId, purpose: 'retained' } })).toBe(1);
+});
+
+it('binds each ordinary reopening to one lock even with identical dates and tied audit timestamps', async () => {
+  const jan = '2026-01-31';
+  await expense('7.05');
+  await at('2026-02-02');
+  const history = { businessId, action: { in: ['books.close', 'books.reopen'] } };
+  const tieTimestamps = () => db.authAudit.updateMany({ where: history, data: { createdAt: new Date() } });
+  await ok('/books', await annual('-7.0500'));
+  await lock(jan);
+  await tieTimestamps();
+  const initial = await preview();
+  expect(initial).toMatchObject({ closedThrough: jan, reopenToken: expect.any(String), reopenYearEnds: [] });
+  const old = reopen(jan, initial.reopenToken);
+  expect((await api('/books', reopen(jan))).status).toBe(409);
+  expect((await api('/books', { ...old, reopenToken: null })).status).toBe(409);
+  await ok('/books', old);
+  expect((await preview()).closedThrough).toBe(end);
+
+  // The same boundaries and annual entries still describe a different lock.
+  await lock(jan);
+  await tieTimestamps();
+  const replacement = await preview();
+  expect(replacement.reopenToken).not.toBe(initial.reopenToken);
+  expect((await api('/books', old)).status).toBe(409);
+  expect((await preview()).closedThrough).toBe(jan);
+  await ok('/books', reopen(jan, replacement.reopenToken));
+  const december = await preview();
+  expect(december.closedThrough).toBe(end);
+  await ok('/books', reopen(end, december.reopenToken));
+
+  // A January-only approval must not remove a new December–January lock.
+  await lock(jan);
+  await tieTimestamps();
+  const widened = await preview();
+  expect((await api('/books', old)).status).toBe(409);
+  expect((await preview()).closedThrough).toBe(jan);
+  const request = reopen(jan, widened.reopenToken);
+  const attempts = await Promise.all([api('/books', request), api('/books', request)]);
+  expect(attempts.map(r => r.status).sort()).toEqual([200, 409]);
+  expect(await preview()).toMatchObject({ closedThrough: null, reopenToken: null });
+  const events = await db.authAudit.findMany({ where: history });
+  const ids = events.filter(event => event.action === 'books.close').map(event => event.id);
+  const targets = events.filter(event => event.action === 'books.reopen').map(event => event.targetId);
+  expect(ids).toHaveLength(4);
+  expect(targets.sort()).toEqual(ids.sort());
+});
+
+it('accepts only one of a catch-up year close and a concurrent reopening of the same period', async () => {
+  await expense('7.05');
+  await at('2026-02-02');
+  await lock('2025-12-30');
+  await lock('2026-01-31');
+  const { yearEnd, reopenToken } = await preview();
+  const [closing, reopening] = await Promise.all([
+    api('/books', { action: 'closeYear', day: end, token: yearEnd.token, confirm: true }),
+    api('/books', reopen('2026-01-31', reopenToken)),
+  ]);
+  expect([closing.status, reopening.status].sort()).toEqual([200, 409]);
+  const closed = closing.status === 200;
+  expect(await preview()).toMatchObject({
+    closedThrough: closed ? '2026-01-31' : '2025-12-30',
+    reopenYearEnds: closed ? [end] : [],
+    metrics: { earnings: '-7.0500' },
+  });
+  expect(await closeCount()).toBe(closed ? 1 : 0);
 });
 
 it('uses a fresh preview, checks access at posting and rejects the losing simultaneous confirmation', async () => {

@@ -1,5 +1,5 @@
 import { displayDay } from '../../lib/displayDate';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatQuantity } from '../../lib/quantity';
 import { Field } from '../auth-v2/Fields';
 import { decimalPattern } from '../completion-v2/Shared';
@@ -48,6 +48,14 @@ const labels = {
   YEAR_CLOSE_CHANGED: [
     'The year-end figures changed. Review the latest balances before confirming.',
     'تغيّرت أرقام الإقفال السنوي. راجع الأرصدة المحدّثة قبل التأكيد.',
+  ],
+  CLOSE_PERIOD_CHANGED: [
+    'The closed period changed. Review the latest dates and entries before confirming again.',
+    'تغيّرت الفترة المقفلة. راجع التواريخ والقيود المحدّثة قبل التأكيد مجدداً.',
+  ],
+  REOPEN_PREVIEW_REQUIRED: [
+    'Refresh the period details before reopening.',
+    'حدّث تفاصيل الفترة قبل إعادة فتحها.',
   ],
   closed: ['Closed through', 'مغلق حتى'],
   start: ['Books start on', 'بداية السجلات'],
@@ -320,9 +328,8 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
         <form
           key={data.reopenToken ?? data.closedThrough}
           className={panelClass + ' space-y-4'}
-          onSubmit={(e) => submit(e, {
-            action: 'reopen', day: data.closedThrough,
-            ...(data.reopenToken && { reopenToken: data.reopenToken }),
+          onSubmit={(e) => !data.reopenToken ? e.preventDefault() : submit(e, {
+            action: 'reopen', day: data.closedThrough, reopenToken: data.reopenToken,
           })}
         >
           {data.reopenYearEnds?.length > 0 && (
@@ -335,18 +342,22 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
               </ul>
             </div>
           )}
+          {!data.reopenToken && <p className="text-sm text-slate-600">{t('REOPEN_PREVIEW_REQUIRED')}</p>}
           <Field
             id="reopen-reason"
             name="reason"
+            disabled={busy || !data.reopenToken}
             label={t('reason')}
             placeholder={ar ? 'مثال، مراجعة إقفال الصندوق' : 'e.g. Review a missed till close'}
             minLength={5}
             maxLength={500}
             required
           />
-          <button className={mutedButtonClass} disabled={busy}>
-            {t('reopen')}
-          </button>
+          {data.reopenToken ? (
+            <button className={mutedButtonClass} disabled={busy}>{t('reopen')}</button>
+          ) : (
+            <button type="button" className={mutedButtonClass} disabled={busy} onClick={reload}>{t('reload')}</button>
+          )}
         </form>
       )}
     </div>
@@ -371,6 +382,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
   const root = '/businesses/' + context.business.id + '/books';
   const path = root + '?' + new URLSearchParams({ ...filters, page, ...(view === 'setup' && {closing:'1'}) });
   const { data, error: loadError, reload } = useResource(api, path, { retainOnReload: true });
+  const submitting = useRef(false);
   if (!names.retained && data?.trial?.some(row => row.purpose === 'retained')) {
     names.retained = t('retainedEarnings');
   }
@@ -384,8 +396,9 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
   };
   async function submit(event, fields) {
     event.preventDefault();
-    if (busy) return;
+    if (submitting.current) return;
     const body = { ...fields, ...Object.fromEntries(new FormData(event.currentTarget)), confirm: true };
+    submitting.current = true;
     setBusy(true);
     setError('');
     setNotice('');
@@ -393,11 +406,15 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
       await api(root, { method: 'POST', body });
       setNotice(fields.action === 'closeYear' ? 'yearClosed' : 'savedBooks');
       setPage(1);
-      reload();
+      reload({ discard: view === 'setup' });
     } catch (e) {
-      setError(e.message);
-      if (e.message === 'CASH_CLOSE_REQUIRED' || e.message === 'YEAR_CLOSE_CHANGED') reload();
+      const conflict = e.message === 'REVISION_CONFLICT' || e.message === 'YEAR_CLOSE_CHANGED';
+      setError(conflict && fields.action === 'reopen' ? 'CLOSE_PERIOD_CHANGED' : e.message);
+      if (view === 'setup' && (conflict || e.message === 'CASH_CLOSE_REQUIRED' || e.message === 'SAVE_UNCONFIRMED')) {
+        reload({ discard: true });
+      }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }

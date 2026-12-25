@@ -77,23 +77,32 @@ async function access(auth: AuthService, tx: Tx, session: AuthContext, businessI
   return { ...a, features };
 }
 
-// Replay pre-existing close/reopen records once for legacy boundaries.
-// New closes also record the prior boundary directly.
-async function priorClose(tx: Tx, businessId: string, start: Date, current: string) {
-  const last = await tx.authAudit.findFirst({
-    where: { businessId, action: 'books.close', createdAt: { gte: start }, changes: { path: ['day'], equals: current } },
+// Reopening consumes one specific lock. Pair each reopen with its close ID so
+// repeated closes on the same day remain distinct even at identical timestamps.
+async function currentClose(tx: Tx, businessId: string, start: Date, current: string) {
+  const events = await tx.authAudit.findMany({
+    where: {
+      businessId, action: { in: ['books.close', 'books.reopen'] }, createdAt: { gte: start },
+      changes: { path: ['day'], equals: current },
+    },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { changes: true },
+    select: { id: true, action: true, targetId: true, changes: true },
   });
-  const stored = last?.changes as { previous?: string | null } | undefined;
-  if (stored?.previous !== undefined) return stored.previous;
+  const reopened = new Set(events.filter(e => e.action === 'books.reopen').map(e => e.targetId));
+  const last = events.find(e => e.action === 'books.close' && !reopened.has(e.id));
+  if (!last) fail('REVISION_CONFLICT');
+  const stored = last.changes as { previous?: string | null };
+  if (stored.previous !== undefined) return { id: last.id, previous: stored.previous };
+  // Old closes did not store their previous boundary. Replay the older events
+  // only up to this lock, leaving any subsequent reclose cycles out of it.
   const history = await tx.authAudit.findMany({
     where: { businessId, action: { in: ['books.close', 'books.reopen'] }, createdAt: { gte: start } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { action: true, changes: true },
+    select: { id: true, action: true, changes: true },
   });
   const stack: string[] = [];
   for (const record of history) {
+    if (record.id === last.id) return { id: last.id, previous: stack.at(-1) ?? null };
     const change = record.changes as { day: string; previous?: string | null };
     if (record.action === 'books.close') {
       if (change.previous === null) stack.length = 0;
@@ -102,25 +111,23 @@ async function priorClose(tx: Tx, businessId: string, start: Date, current: stri
       stack.pop();
     }
   }
-  if (stack.pop() !== current) fail('REVISION_CONFLICT');
-  return stack.at(-1) ?? null;
+  fail('REVISION_CONFLICT');
 }
 
 // A catch-up entry can appear without changing the lock date. A stale form
 // must not reverse a journal the owner was never shown.
-async function reopenPreview(tx: Tx, businessId: string, start: Date, through: string | null) {
-  const none = { reopenYearEnds: [], reopenToken: null };
-  if (!through) return none;
-  const active = await tx.journalEntry.findMany({
-    where: activeClosings(businessId, through, null), orderBy: [{ day: 'asc' }, { number: 'asc' }],
+async function reopenPlan(tx: Tx, businessId: string, start: Date, through: string) {
+  const { id, previous } = await currentClose(tx, businessId, start, through);
+  const affected = await tx.journalEntry.findMany({
+    where: activeClosings(businessId, through, previous), orderBy: [{ day: 'asc' }, { number: 'asc' }],
     select: { number: true, day: true },
   });
-  if (!active.length) return none;
-  const previous = await priorClose(tx, businessId, start, through);
-  const affected = active.filter(row => !previous || row.day > previous);
   return {
-    reopenYearEnds: [...new Set(affected.map(row => row.day))],
-    reopenToken: affected.length ? hash({ businessId, through, previous, affected }) : null,
+    id, previous,
+    preview: {
+      reopenYearEnds: [...new Set(affected.map(row => row.day))],
+      reopenToken: hash({ businessId, id, through, previous, affected }),
+    },
   };
 }
 
@@ -198,7 +205,9 @@ export function booksRouter(auth: AuthService) {
             latestCloseDay: latestCloseDay(b, now),
             pendingCashClose: await firstOpenDrawer(tx, b, today),
             yearEnd: (await yearEndPlan(tx, businessId, b.booksClosedThrough, latestCloseDay(b, now)))?.preview ?? null,
-            ...await reopenPreview(tx, businessId, b.booksStartedAt, b.booksClosedThrough),
+            ...(b.booksClosedThrough
+              ? (await reopenPlan(tx, businessId, b.booksStartedAt, b.booksClosedThrough)).preview
+              : { reopenYearEnds: [], reopenToken: null }),
           }),
         };
       }),
@@ -308,11 +317,15 @@ export function booksRouter(auth: AuthService) {
             }
           } else if (input.action === 'reopen') {
             if (input.day !== b.booksClosedThrough) fail('REVISION_CONFLICT');
-            const preview = await reopenPreview(tx, businessId, b.booksStartedAt, input.day);
-            if ((input.reopenToken ?? null) !== preview.reopenToken) fail('YEAR_CLOSE_CHANGED');
-            const previous = await priorClose(tx, businessId, b.booksStartedAt, input.day);
+            const { id, previous, preview } = await reopenPlan(tx, businessId, b.booksStartedAt, input.day);
+            if (input.reopenToken !== preview.reopenToken) fail('YEAR_CLOSE_CHANGED');
             await tx.business.update({ where: { id: businessId }, data: { booksClosedThrough: previous } });
             await reverseYearEnds(tx, businessId, actorId, now, input.day, previous, input.reason);
+            await tx.authAudit.create({ data: {
+              businessId, userId: actorId, action: 'books.reopen', targetId: id,
+              changes: { action: input.action, day: input.day, reason: input.reason },
+            } });
+            return { ok: true };
           } else {
             const entry = await tx.journalEntry.findFirst({
               where: { businessId, number: input.number, ...pendingMatch },
@@ -383,8 +396,7 @@ export function booksRouter(auth: AuthService) {
                   ? { currency: input.currency }
                   : input.action === 'match'
                     ? { entry: input.number, day: input.day ?? today }
-                    : input.action === 'close' ? { ...input, previous: b.booksClosedThrough }
-                    : { action: input.action, day: input.day, reason: input.reason },
+                    : { ...input, previous: b.booksClosedThrough },
             },
           });
           return { ok: true };

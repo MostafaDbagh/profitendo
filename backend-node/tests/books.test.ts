@@ -251,9 +251,13 @@ it('limits reports to authorized businesses and plans and locks closed periods',
       ),
     ),
   ).rejects.toThrow('PERIOD_CLOSED');
-  await save('/books', { action: 'reopen', day: yesterday, confirm: true, reason: 'Approved correction' });
+  const reopen = async (day: string) => save('/books', {
+    action: 'reopen', day, confirm: true, reason: 'Approved correction',
+    reopenToken: (await read('?closing=1')).body.reopenToken,
+  });
+  await reopen(yesterday);
   expect((await read()).body.closedThrough).toBe(earlier);
-  await save('/books', { action: 'reopen', day: earlier, confirm: true, reason: 'Approved correction' });
+  await reopen(earlier);
   expect((await read()).body.closedThrough).toBeNull();
 });
 

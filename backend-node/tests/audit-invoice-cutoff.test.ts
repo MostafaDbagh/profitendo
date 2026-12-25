@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import {
-  advanceTo, api, balance, businessId, db, ok, product, receive, setupRetail, shop,
+  advanceTo, api, balance, businessId, db, ok, product, receive, setupRetail, shop, supplierId,
 } from './retail-fixture.js';
 
 const october = '2026-10-31', november = '2026-11-01';
@@ -11,6 +11,70 @@ const summary = (d: string, end = d) => ok('/workflows/reports?view=summary&from
 const card = (id: string, d: string) =>
   ok('/products/' + id + '/movements?locationId=' + shop + '&date_from=' + d + '&date_to=' + d);
 const close = { action: 'close', day: october, confirm: true };
+
+it.each(['receive', 'confirm'])('protects a closed stock card on %s and allows correction of the pending receipt', async action => {
+  const id = await product('4');
+  const posted = await receive(id, '2', '4');
+  const lines = [{ productId: id, quantity: '5', unitCost: '4' }];
+  const path = '/operations/purchases';
+  const draft = await ok(path, {
+    kind: 'RECEIPT', clientKey: randomUUID(), supplierId, locationId: shop,
+    documentDate: october, paymentTerms: 'CASH', lines,
+  });
+  const receipt = path + '/' + draft.id;
+  const status = receipt + '/status';
+  const pending = action === 'confirm'
+    ? await ok(status, { revision: draft.revision, action: 'submit', confirm: true }) : draft;
+  await advanceTo(november + 'T10:00:00Z');
+  await ok('/books', close);
+  const locked = await ledger(october);
+  const replay = await ok(path + '/' + posted.id + '/status', { revision: 0, action: 'confirm', confirm: true });
+  expect(replay.status).toBe('COMPLETED');
+  const rejected = await api(status, { revision: pending.revision, action, confirm: true });
+  expect(rejected.status).toBe(409);
+  expect(rejected.body.error.code).toBe('PERIOD_CLOSED');
+  expect(await ok(receipt)).toMatchObject({ status: pending.status, revision: pending.revision });
+  expect(await db.moneyEntry.count({ where: { businessId, sourceId: draft.id } })).toBe(0);
+  expect(await db.stockMovement.count({ where: { businessId, sourceId: draft.id } })).toBe(0);
+  expect(await card(id, october)).toMatchObject({ closing_balance: '2.0000', onHand: '2.0000' });
+  const editable = action === 'confirm'
+    ? await ok(status, { revision: pending.revision, action: 'reopen', confirm: true }) : draft;
+  const revised = await ok(receipt, {
+    revision: editable.revision, documentDate: november, paymentTerms: 'CASH', lines,
+  }, 'patch');
+  await ok(status, { revision: revised.revision, action: 'receive', confirm: true });
+  expect((await ledger(october)).metrics).toEqual(locked.metrics);
+  expect(await card(id, october)).toMatchObject({ closing_balance: '2.0000', reconciliation: { matches: true } });
+  expect(await card(id, november)).toMatchObject({
+    opening_balance: '2.0000', closing_balance: '7.0000', onHand: '7.0000', reconciliation: { matches: true },
+  });
+  expect(await db.moneyEntry.count({ where: { businessId, sourceId: draft.id } })).toBe(1);
+});
+
+it.each([
+  ['Asia/Tokyo', 'America/New_York', '-1', '1.0000', '-1.0000'],
+  ['America/New_York', 'Asia/Tokyo', '1', '-1.0000', '1.0000'],
+] as const)('uses the %s drawer day for approved variances reported in %s', async (timezone, reportingTimezone, variance, expense, profit) => {
+  await db.business.update({ where: { id: businessId }, data: { timezone, reportingTimezone } });
+  await advanceTo('2026-11-03T10:00:00Z');
+  const drawer = await ok('/workflows/cash', {
+    locationId: shop, day: november, opening: '10', counted: String(10 + Number(variance)), expected: '10',
+    reason: 'Recount at close', confirm: true,
+  });
+  await ok('/books', close);
+  const frozen = await summary(october);
+  await ok('/workflows/cash/' + drawer.id + '/variance', {
+    currency: 'USD', variance, reason: 'Recount approved', confirm: true,
+  });
+  expect(await summary(october)).toEqual(frozen);
+  expect((await ledger(november)).metrics.profit).toBe(profit);
+  const expected = { estimatedProfit: profit, cashVarianceExpense: expense };
+  expect(await summary(november)).toMatchObject(expected);
+  expect(await summary('2026-11-02')).toMatchObject({ estimatedProfit: '0.0000', cashVarianceExpense: '0.0000' });
+  expect(await summary(october, '2026-11-02')).toMatchObject(expected);
+  expect(await ok('/workflows/reports?view=profit&from=' + november + '&to=' + november + '&locationId=' + shop))
+    .toMatchObject(expected);
+});
 
 async function prepare(zone: string) {
   await db.business.update({

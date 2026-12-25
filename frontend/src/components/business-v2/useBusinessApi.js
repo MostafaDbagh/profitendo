@@ -25,5 +25,10 @@ export function useResource(api, path, {retainOnReload=false, refreshKey} = {}) 
     api(path, { signal: controller.signal }).then(data => { if (!controller.signal.aborted) setState({ path, data, error: '' }); }).catch(e => { if (!controller.signal.aborted) setState({ path, data: null, error: e.message }); });
     return () => controller.abort();
   }, [api, path, version, retainOnReload, refreshKey]);
-  return { ...(state.path === path ? state : { data: null, error: '' }), reload: () => refresh(v => v + 1) };
+  function reload(options) {
+    // Invalidate a consumed preview immediately, even when ordinary refreshes retain form state.
+    if (options?.discard === true) setState({ path: null, data: null, error: '' });
+    refresh(v => v + 1);
+  }
+  return { ...(state.path === path ? state : { data: null, error: '' }), reload };
 }
