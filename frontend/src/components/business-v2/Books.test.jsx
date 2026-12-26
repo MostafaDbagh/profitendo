@@ -5,7 +5,12 @@ import Books from './Books';
 import ChartAccounts from './ChartAccounts';
 import { feedbackCopy } from './feedbackCopy';
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }), { virtual: true });
-jest.mock('../ui/dialog', () => ({}));
+jest.mock('../ui/dialog', () => ({
+  Dialog: ({children}) => <div role="dialog">{children}</div>,
+  DialogContent: ({children}) => <div>{children}</div>,
+  DialogTitle: ({children}) => <h2>{children}</h2>,
+  DialogDescription: ({children}) => <p>{children}</p>,
+}));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const accounts = [
   { code: '1000', name: 'Assets', nameAr: 'الأصول', purpose: 'group_assets', category: 'assets' },
@@ -470,4 +475,95 @@ test.each(['ar', 'en'])('shows the earnings breakdown, year-end sources and newl
   api.mockResolvedValueOnce({ detail: 'Review December', currency: 'USD' });
   await act(async () => host.querySelectorAll('details button')[1].click());
   expect(host.textContent).toContain('Review December');
+});
+
+const chart = {
+  items: accounts, activity: { ledger: true, counts: {}, balances: [], records: [] },
+  start: '2026-12-14', startConfirmed: false, latestStart: '2026-12-17', closedThrough: null,
+};
+const lockedChart = { ...chart, start: '2026-12-03', startConfirmed: true };
+const control = name => host.querySelector('[data-testid="ledger-start-' + name + '"]');
+async function showChart(api, lang = 'en') {
+  localStorage.setItem('profitlens_lang', lang);
+  const business = { ...context.business, booksStartedAt: '2026-12-14T12:00:00Z', timezone: 'Asia/Dubai' };
+  await act(async () => root.render(<LanguageProvider>
+    <ChartAccounts {...{api, lang}} context={{business}} c={key => key} />
+  </LanguageProvider>));
+}
+function enterStart(day) {
+  const input = host.querySelector('#ledger-start-day');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, day);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+test.each(['ar','en'])('requires explicit approval for the final date and locks the chart once (%s)', async lang => {
+  const api = jest.fn().mockResolvedValueOnce(chart).mockResolvedValueOnce({ok:true}).mockResolvedValue(lockedChart);
+  await showChart(api, lang);
+  act(() => control('edit').click());
+  expect(control('save').disabled).toBe(true);
+  expect(host.querySelector('#ledger-start-day').max).toBe(chart.latestStart);
+  act(() => control('approve').click());
+  enterStart('2026-12-18');
+  expect(control('approve').checked).toBe(false);
+  expect(control('approve').disabled).toBe(true);
+  enterStart(lockedChart.start);
+  expect(control('save').disabled).toBe(true);
+  act(() => control('approve').click());
+  const form = control('save').form;
+  await act(async () => {
+    for (let i = 0; i < 2; i++) form.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }));
+  });
+  expect(api.mock.calls.filter(([, opts]) => opts?.method)).toEqual([['/businesses/shop/books', {
+    method:'POST', body:{ action:'confirmStart', expectedStart:chart.start, day:lockedChart.start, confirm:true },
+  }]]);
+  expect(control('edit')).toBeNull();
+  expect(control('locked')).not.toBeNull();
+  expect(host.querySelector('[role=note]').textContent).toContain('03/12/2026');
+});
+
+test('cancelling does not consume confirmation, and a competing device refreshes the date', async () => {
+  const api = jest.fn().mockResolvedValueOnce(chart).mockRejectedValueOnce(Error('BOOKS_START_LOCKED')).mockResolvedValue(lockedChart);
+  await showChart(api);
+  act(() => control('edit').click());
+  act(() => control('save').form.querySelector('button[type=button]').click());
+  expect(api).toHaveBeenCalledTimes(1);
+  act(() => control('edit').click());
+  act(() => control('approve').click());
+  await submitForm(control('save'));
+  expect(control('edit')).toBeNull();
+  expect(host.querySelector('[role=alert]').textContent).toContain('already confirmed');
+  expect(host.querySelector('[role=note]').textContent).toContain('03/12/2026');
+});
+
+test('an uncertain confirmation survives a failed status check and only retries the read', async () => {
+  const api = jest.fn().mockResolvedValueOnce(chart).mockRejectedValueOnce(Error('SAVE_UNCONFIRMED'))
+    .mockRejectedValueOnce(Error('NETWORK_ERROR')).mockResolvedValue(lockedChart);
+  await showChart(api);
+  act(() => control('edit').click());
+  act(() => control('approve').click());
+  await submitForm(control('save'));
+  const alert = host.querySelector('[role=alert]');
+  expect(alert.textContent).toContain(feedbackCopy.en.SAVE_UNCONFIRMED);
+  expect(alert.textContent).toContain(feedbackCopy.en.NETWORK_ERROR);
+  await act(async () => alert.querySelector('button').click());
+  expect(api.mock.calls.filter(([, opts]) => opts?.method)).toHaveLength(1);
+  expect(host.querySelector('[role=alert]')).toBeNull();
+  expect(control('locked')).not.toBeNull();
+});
+
+test('closed books do not offer confirmation and opening balances are tied to the displayed day', async () => {
+  await showChart(jest.fn().mockResolvedValue({ ...chart, closedThrough: '2026-12-20' }));
+  expect(control('edit')).toBeNull();
+  const data = { ...yearData, closedThrough: null, canOpen: true, yearEnd: null };
+  const api = jest.fn().mockResolvedValueOnce(data).mockRejectedValueOnce(Error('REVISION_CONFLICT'))
+    .mockResolvedValue({ ...data, start:'2025-01-01' });
+  await showBooks(api);
+  const cash = host.querySelector('#initial-cash');
+  cash.value = '40';
+  await submitForm(cash);
+  expect(api.mock.calls[1][1].body).toMatchObject({action:'open', expectedStart: data.start, cash:'40'});
+  expect(host.querySelector('#initial-cash').value).toBe('0');
+  expect(host.textContent).toContain('2025-01-01');
 });

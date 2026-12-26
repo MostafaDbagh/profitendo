@@ -1,3 +1,4 @@
+import { ledgerStartDay } from '../books/start.js';
 import {supplierActivity} from './supplier-balances.js';
 import { invoiceDiscount } from '../operations/invoice-discount.js';
 import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
@@ -125,7 +126,7 @@ export class FinanceService{
   const currency=closed?.currency??totals.currency??a.business.baseCurrency;
   if(totals.currency&&totals.currency!==currency)fail('CASH_MIXED_CURRENCY',422);
   const previous=closed?null:await tx.cashClose.findFirst({where:{businessId:bid,locationId,day:{lt:day}},orderBy:{day:'desc'},select:{day:true,counted:true,currency:true}});
-  const start=businessDay(a.business.booksStartedAt,a.business.timezone);
+  const start=ledgerStartDay(a.business);
   const through=a.business.booksClosedThrough??'';
   const [pending]=await tx.$queryRaw<{day:string}[]>`
     SELECT c.day FROM cash_closes c WHERE c.business_id=${bid}::uuid AND c.location_id=${locationId}::uuid AND c.variance<>0
@@ -153,7 +154,7 @@ export class FinanceService{
   const totals=await this.cashTotals(tx,bid,input.locationId,input.day);
   const currency=totals.currency??a.business.baseCurrency;
   const digits=currencyDigits(currency),opening=exactMoney(input.opening,digits),counted=exactMoney(input.counted,digits),expected=opening+totals.inflow-totals.outflow,variance=counted-expected;
-  if(variance!==0n&&input.day<businessDay(a.business.booksStartedAt,a.business.timezone))fail('PERIOD_CLOSED');
+  if(variance!==0n&&input.day<ledgerStartDay(a.business))fail('PERIOD_CLOSED');
   if(scaled(input.expected)!==expected)fail('CASH_TOTAL_CHANGED');if(variance!==0n&&input.reason.length<5)fail('VARIANCE_REASON_REQUIRED',422);if(expected>999999999999999999n||expected< -999999999999999999n||variance>999999999999999999n||variance< -999999999999999999n)fail('MONEY_OVERFLOW',422);
   await tx.business.update({where:{id:bid},data:{currencyLockedAt:a.business.currencyLockedAt??new Date()}});
   const entry=await tx.cashClose.create({data:{businessId:bid,locationId:input.locationId,day:input.day,opening:input.opening,counted:input.counted,inflow:fixed(totals.inflow),outflow:fixed(totals.outflow),expected:fixed(expected),variance:fixed(variance),reason:input.reason,currency,actorId:ctx.user.id,actorName:ctx.user.name}});await tx.authAudit.create({data:{businessId:bid,userId:ctx.user.id,action:'cash.closed',targetId:entry.id,changes:{day:input.day}}});await queueClosingReports(tx,entry);return entry;

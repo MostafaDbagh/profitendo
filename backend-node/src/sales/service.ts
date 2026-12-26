@@ -1,3 +1,4 @@
+import { ledgerStartDay } from '../books/start.js';
 import {invoiceTimeSql} from './invoice-time.js';
 import {moveSaleRecognition,postSale} from '../books/post.js';
 import {reportTimezone} from '../businesses/date-range.js';
@@ -25,7 +26,7 @@ function checkInvoiceDay(business: Access['business'], invoiceDate: Date, now: D
  const day=businessDay(invoiceDate,zone);
  if(day>businessDay(now,zone))fail('FUTURE_INVOICE_DATE',422);
  if(business.booksClosedThrough && day<=business.booksClosedThrough)fail('PERIOD_CLOSED');
- if(day<businessDay(business.booksStartedAt,business.timezone))fail('INVOICE_BEFORE_OPENING',422);
+ if(day<ledgerStartDay(business))fail('INVOICE_BEFORE_OPENING',422);
  return day;
 }
 const returnState={select:{fullyReturned:true}} as const;
@@ -58,7 +59,8 @@ function canCorrectDate(access:Access){
 function present(doc:Sale,access:Access){
  const {requestHash,clientKey,checkoutKey,checkoutHash,returnState,...data}=doc;
  const edit=doc.status==='DRAFT'&&mayManageSale(doc.actorId,access);
- return {...data,timezone:doc.status==='DRAFT'?reportTimezone(access.business):doc.timezone,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),
+ return {...data,ledger_start:ledgerStartDay(access.business),ledger_start_confirmed:access.business.booksStartDay!=null,
+   timezone:doc.status==='DRAFT'?reportTimezone(access.business):doc.timezone,invoiceStatus:invoiceStatus(doc.status,returnState),lines:doc.lines.map(({unitCost,costAmount,product,...line})=>({...line,...(edit?{availablePacks:product.active?product.packs:[]}:{})})),
    capabilities:{edit,cancel:edit&&access.permissions['sales.delete'],checkout:edit,
      ...(doc.status==='COMPLETED'&&{editInvoiceDate:canCorrectDate(access)&&!access.location.archivedAt})}};
 }
@@ -252,9 +254,9 @@ export class SalesService{
   if(completed){
    if(!previousDate||!doc.invoiceDay)fail('SALE_STATE');
    const previousDay=doc.invoiceDay.toISOString().slice(0,10);
-   const {booksClosedThrough,booksStartedAt,timezone}=access.business;
+   const {booksClosedThrough}=access.business;
    if(booksClosedThrough && previousDay<=booksClosedThrough)fail('PERIOD_CLOSED');
-   if(previousDay<businessDay(booksStartedAt,timezone))fail('INVOICE_BEFORE_OPENING',422);
+   if(previousDay<ledgerStartDay(access.business))fail('INVOICE_BEFORE_OPENING',422);
    if(previousDate.getTime()===invoiceDate.getTime())fail('INVOICE_UNCHANGED',422);
    const firstReturn=await tx.adjustment.findFirst({
     where:{businessId:bid,sourceId:id,kind:'CUSTOMER_RETURN',status:'COMPLETED'},

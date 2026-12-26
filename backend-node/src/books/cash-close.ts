@@ -1,14 +1,14 @@
 import type { Tx } from '../auth/service.js';
-import { businessDay } from '../finance/cash.js';
+import { ledgerStartDay, type LedgerClock } from './start.js';
 
-type BooksClock = { id: string; timezone: string; booksStartedAt: Date; booksClosedThrough: string | null };
+type BooksClock = LedgerClock & { id: string; booksClosedThrough: string | null };
 
 // Find a missing drawer close, even when separate cash movements net to zero.
 // Use the same two sources and local calendar as FinanceService.cashTotals.
 // The caller supplies the exclusive end (today for preview, day after cutoff for close).
 export async function firstOpenDrawer(tx: Tx, business: BooksClock, until: string) {
   const { id, timezone, booksClosedThrough } = business;
-  const start = businessDay(business.booksStartedAt, timezone);
+  const start = ledgerStartDay(business);
   const [missing] = await tx.$queryRaw<{ day: string; locationId: string }[]>`
     WITH bounds AS (
       SELECT (greatest(${start}::date, ${booksClosedThrough}::date + 1)::timestamp AT TIME ZONE ${timezone}) AS since,

@@ -14,11 +14,15 @@ function previousDay(day: string) {
   return previous.toISOString().slice(0, 10);
 }
 
-// Period locks and mixed reports must wait for the day to end on both clocks.
-export function latestCloseDay(business: Clocks, now: Date) {
+export function earlierBusinessDay(business: Clocks, now: Date) {
   const reporting = businessDay(now, reportTimezone(business));
   const ledger = businessDay(now, business.timezone);
-  return previousDay(ledger < reporting ? ledger : reporting);
+  return ledger < reporting ? ledger : reporting;
+}
+
+// Period locks and mixed reports must wait for the day to end on both clocks.
+export function latestCloseDay(business: Clocks, now: Date) {
+  return previousDay(earlierBusinessDay(business, now));
 }
 
 export function latestCompleteDay(business: Clocks, types: readonly string[], now: Date) {

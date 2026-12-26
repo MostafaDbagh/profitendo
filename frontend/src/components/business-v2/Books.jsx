@@ -236,7 +236,7 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
       {data.canOpen && !data.closedThrough && (
         <form
           className={panelClass + ' space-y-4'}
-          onSubmit={(e) => submit(e, { action: 'open', inventory: '0', currency: baseCurrency })}
+          onSubmit={(e) => submit(e, { action: 'open', expectedStart: data.start, inventory: '0', currency: baseCurrency })}
         >
           <h4 className="font-semibold">
             {t('INITIAL')} · {baseCurrency}
@@ -503,7 +503,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
             </p>
           )}
           {view === 'setup' && (
-            <Setup key={data.closedThrough || 'open'} {...{ data, t, ar, names, submit, busy, reload }} baseCurrency={context.business.baseCurrency} />
+            <Setup key={data.start + (data.closedThrough || 'open')} {...{ data, t, ar, names, submit, busy, reload }} baseCurrency={context.business.baseCurrency} />
           )}
           {['income', 'balance'].includes(view) && (
             <dl className={panelClass + ' divide-y divide-slate-100'}>

@@ -125,6 +125,42 @@ it.each([['en', 1440], ['ar', 390], ['en', 390], ['ar', 1440]] as const)(
       expect(corrected.completedAt).toEqual(paid.completedAt);
       expect(corrected.revision).toBe(paid.revision + 1);
 
+      // An invoice from before the default ledger start requires the owner's
+      // one-time confirmation. A refresh must not offer another confirmation.
+      const earlier = day(-5);
+      const editEarlier = async () => {
+        await movement.click();
+        await button(ar ? 'تعديل تاريخ الفاتورة' : 'Edit invoice date').click();
+        await editor.locator('input[type=datetime-local]').fill(earlier + 'T13:16');
+        await editor.locator('#sale-date-reason').fill('Earlier date on receipt');
+      };
+      await editEarlier();
+      await editor.locator('#invoice-ledger-start').waitFor();
+      await shot('before-ledger-start');
+      await open('accounts');
+      await page.getByTestId('ledger-start-edit').click();
+      await page.locator('#ledger-start-day').fill(earlier);
+      const lock = page.getByTestId('ledger-start-save');
+      expect(await lock.isDisabled()).toBe(true);
+      await page.getByTestId('ledger-start-approve').check();
+      await shot('confirm-start');
+      await lock.click();
+      await page.getByTestId('ledger-start-locked').waitFor();
+      await page.reload();
+      await page.getByTestId('ledger-start-locked').waitFor();
+      expect(await page.getByTestId('ledger-start-edit').count()).toBe(0);
+      await shot('start-locked');
+      await open('productMovement');
+      await page.getByRole('button', { name: /Test rice/ }).click();
+      await editEarlier();
+      expect(await editor.locator('#invoice-ledger-start').count()).toBe(0);
+      await editor.getByRole('button', { name: ar ? 'حفظ' : 'Save', exact: true }).click();
+      await editor.waitFor({ state: 'hidden' });
+      await page.getByTestId('sale-receipt').locator('time[datetime^="' + earlier + '"]').waitFor();
+      const backdated = await db.sale.findUniqueOrThrow({ where: { id: order.id }, include: { payment: true } });
+      expect(backdated.payment).toEqual(paid.payment);
+      expect(backdated.completedAt).toEqual(paid.completedAt);
+
       const basket = await create();
       const edit = async () => {
         await openDraft(basket.reference);

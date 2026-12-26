@@ -1,5 +1,6 @@
-import { latestCloseDay } from '../reports/period.js';
+import { earlierBusinessDay, latestCloseDay } from '../reports/period.js';
 import { firstOpenDrawer } from './cash-close.js';
+import { confirmLedgerStart, ledgerStartDay, ledgerStartState, openingInstant } from './start.js';
 import { journalSource } from './source.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -19,10 +20,15 @@ import { activeClosings, closeYear, reverseYearEnds, yearEndPlan } from './year-
 
 const confirmation = { confirm: z.literal(true) };
 const command = z.discriminatedUnion('action', [
+  z.object({
+    ...confirmation, action: z.literal('confirmStart'), expectedStart: z.iso.date(),
+    day: z.iso.date().refine(day => day >= '0001-01-01'),
+  }).strict(),
   z
     .object({
       ...confirmation,
       action: z.literal('open'),
+      expectedStart: z.iso.date().optional(),
       currency: z.string().regex(/^[A-Z]{3}$/),
       cash: decimal,
       bank: decimal,
@@ -197,7 +203,7 @@ export function booksRouter(auth: AuthService) {
           currencies,
           locations,
           today,
-          start: businessDay(b.booksStartedAt, b.timezone),
+          ...ledgerStartState(b),
           needsOpening: b.booksNeedsOpening,
           canOpen: !initialized,
           closedThrough: b.booksClosedThrough,
@@ -234,8 +240,13 @@ export function booksRouter(auth: AuthService) {
           const now = new Date(),
             today = businessDay(now, b.timezone),
             actorId = user.id;
+          if (input.action === 'confirmStart') return confirmLedgerStart(tx, b, actorId, earlierBusinessDay(b, now), input);
           if (input.action === 'open') {
+            // Older clients display the original cutover day. Never silently post
+            // an opening balance on a different day selected on another device.
+            const expected = input.expectedStart ?? businessDay(b.booksStartedAt, b.timezone);
             if (
+              expected !== ledgerStartDay(b) ||
               input.currency !== b.baseCurrency ||
               (await tx.authAudit.findFirst({
                 where: { businessId, action: 'books.open', createdAt: { gte: b.booksStartedAt } },
@@ -262,7 +273,7 @@ export function booksRouter(auth: AuthService) {
                 sourceId: businessId,
                 reference: '',
                 currency: input.currency,
-                postedAt: b.booksStartedAt,
+                postedAt: await openingInstant(tx, b),
                 actorId,
               },
               { ...balances, capital },
@@ -273,7 +284,7 @@ export function booksRouter(auth: AuthService) {
             if (
               b.booksNeedsOpening ||
               input.day > latestCloseDay(b, now) ||
-              input.day < businessDay(b.booksStartedAt, b.timezone) ||
+              input.day < ledgerStartDay(b) ||
               (input.action === 'close' && !advances)
             )
               fail('INVALID_PERIOD', 422);
@@ -282,7 +293,7 @@ export function booksRouter(auth: AuthService) {
               : null;
             if (input.action === 'closeYear' && (annual?.preview.day !== input.day || annual.preview.token !== input.token))
               fail('YEAR_CLOSE_CHANGED');
-            const start = businessDay(b.booksStartedAt, b.timezone);
+            const start = ledgerStartDay(b);
             const pending = await tx.$queryRaw<{ id: string }[]>`
               SELECT c.id FROM cash_closes c WHERE c.business_id=${businessId}::uuid
                 AND c.day BETWEEN ${start} AND ${input.day} AND c.day > ${b.booksClosedThrough ?? ''}

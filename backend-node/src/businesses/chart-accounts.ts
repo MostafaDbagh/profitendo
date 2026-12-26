@@ -1,4 +1,6 @@
 import {chartActivity} from './chart-activity.js';
+import { latestStartDay, ledgerStartState } from '../books/start.js';
+import { earlierBusinessDay } from '../reports/period.js';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { authHttp } from '../auth/http.js';
@@ -43,7 +45,16 @@ export function chartAccountsRouter(auth: AuthService) {
         && permissions['catalogue.cost'] && permissions['payments.view'] && permissions['sales.view']
         && permissions['purchasing.view'] && permissions['inventory.view'] && permissions['customers.view']
         && permissions['suppliers.view'] && permissions['transfers.view'] && permissions['returns.view'] && permissions['counts.view'] && permissions['damage.view'];
-      return {items,activity:allowed ? await chartActivity(tx,businessId,business.timezone) : null};
+      const activity = allowed ? await chartActivity(tx,businessId,business.timezone) : null;
+      if (!activity?.ledger) return { items, activity };
+      const state = ledgerStartState(business);
+      const today = earlierBusinessDay(business, new Date());
+      return {
+        items, activity, ...state, closedThrough: business.booksClosedThrough,
+        ...(!state.startConfirmed && !business.booksClosedThrough && {
+          latestStart: await latestStartDay(tx, business, today),
+        }),
+      };
     }));
   });
   router.post('/',validateBody(fields.extend({code:codeSchema})),async(req,res) => {

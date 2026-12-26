@@ -1,4 +1,4 @@
-import {displayDate} from '../../lib/displayDate';
+import LedgerStart from './LedgerStart';
 import {mutedButtonClass} from '../page-layout/tokens';
 import Books from './Books';
 import AccountActivity, {emptyActivityLabel} from './AccountActivity';
@@ -16,6 +16,9 @@ const groups = ['assets','liabilities','equity','revenue','cost_of_sales','expen
 const defaultNature = group => ['assets','cost_of_sales','expenses'].includes(group) ? 'debit' : 'credit';
 const copy = {
   en:{
+    BOOKS_START_LOCKED:'The start date was already confirmed. Check the saved date below.',
+    BOOKS_START_ACTIVITY:'A transaction precedes this date. Review the latest available date and choose an earlier day.',
+    INVALID_PERIOD:'Choose a valid day up to today.',
     renameHint:'Edit the English name. Linked transactions will stay the same.',
     searchName:'Search by account name',
     extra:'Show refund and stock adjustment accounts',
@@ -29,6 +32,9 @@ const copy = {
     ACCOUNT_CODE_EXISTS:'An account already uses this code.', ACCOUNT_LIMIT_REACHED:'The account limit has been reached.',
   },
   ar:{
+    BOOKS_START_LOCKED:'سبق تثبيت تاريخ البداية. راجع التاريخ المحفوظ أدناه.',
+    BOOKS_START_ACTIVITY:'توجد حركة تسبق التاريخ المختار. راجع آخر تاريخ متاح واختر يوماً أسبق.',
+    INVALID_PERIOD:'اختر تاريخاً صالحاً لا يتجاوز اليوم.',
     renameHint:'عدّل الاسم العربي. ستبقى القيود المرتبطة بالحساب كما هي.',
     searchName:'ابحث باسم الحساب',
     extra:'إظهار حسابَي المبالغ المستحقة للعملاء وفروقات المخزون',
@@ -183,15 +189,12 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
     </div>
     <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-600"><input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={showExtra} onChange={e=>setShowExtra(e.target.checked)}/>{text.extra}</label>
     </div>
-    {!dialog && <Feedback error={error||loadError} c={t} retry={loadError ? reload : undefined} />}
+    {!dialog && <Feedback error={error==='SAVE_UNCONFIRMED' && data?.startConfirmed ? '' : error}
+      loadError={loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
     {data && !sections.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
-    {activity?.ledger && context.business.booksStartedAt && <div role="note" className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950">
-      <p className="font-semibold">{lang==='ar'?'يبدأ دفتر الأستاذ في':'The general ledger starts on'}{' '}
-        <bdi dir="ltr">{displayDate(context.business.booksStartedAt,lang==='ar'?'ar':'en-GB',{timeZone:context.business.timezone})}</bdi>
-      </p>
-      <p>{lang==='ar'?'تعرض الدفاتر المساعدة جميع الحركات، بما فيها ما سبق هذا التاريخ. يعرض دفتر الأستاذ القيود منذ تاريخ البدء وأي أرصدة افتتاحية مُرحّلة. قد تختلف الأرقام بينهما.':'Subledgers include activity before this date. Ledger balances include entries from this date and any posted opening balances. The two figures can differ.'}</p>
-    </div>}
+    {activity?.ledger && <LedgerStart {...{data,api,lang}} business={context.business} c={t}
+      refresh={code=>{setError(code);reload({discard:true});}} />}
     {data&&<div className="flex flex-wrap items-center justify-between gap-2">
     {!activity&&<p role="status" className="text-sm text-amber-800">{lang==='ar'?'بيانات الحركات غير متاحة حالياً.':'Activity is unavailable.'}</p>}
     {activity&&<p className="text-sm text-slate-600">

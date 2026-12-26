@@ -1,3 +1,4 @@
+import { ledgerStartDay } from '../books/start.js';
 import type { AuthContext, AuthService, Tx } from '../auth/service.js';
 import type { CashClose } from '../generated/prisma/client.js';
 import { post } from '../books/post.js';
@@ -30,8 +31,8 @@ export async function approveVariance(auth: AuthService,ctx:AuthContext,business
       await tx.$queryRaw`SELECT id FROM businesses WHERE id=${businessId}::uuid FOR UPDATE`;
       if(row.variance.isZero() || !row.variance.equals(input.variance) || row.currency!==input.currency)fail('CASH_TOTAL_CHANGED');
       if(await tx.journalEntry.findFirst({where:{businessId,source,sourceId:id}}))fail('REVISION_CONFLICT');
-      const {timezone,booksStartedAt}=access.business;
-      if(row.day<businessDay(booksStartedAt,timezone))fail('PERIOD_CLOSED');
+      const {timezone}=access.business;
+      if(row.day<ledgerStartDay(access.business))fail('PERIOD_CLOSED');
       // Backdated closes belong to their drawer day. The audit records the real approval time.
       const now=new Date();
       const postedAt=row.day===businessDay(now,timezone)?now:

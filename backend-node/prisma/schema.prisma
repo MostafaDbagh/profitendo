@@ -64,6 +64,7 @@ model Business {
   purchaseReferenceCounters PurchaseReferenceCounter[]
   booksClosedThrough String? @map("books_closed_through")
   booksStartedAt DateTime @default(now()) @map("books_started_at") @db.Timestamptz(3)
+  booksStartDay String? @map("books_start_day")
   booksNeedsOpening Boolean @default(false) @map("books_needs_opening")
   fifoStartedAt DateTime? @map("fifo_started_at") @db.Timestamptz(3)
   manualPayments ManualSubscriptionPayment[]

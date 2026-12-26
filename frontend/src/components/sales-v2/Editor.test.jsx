@@ -756,3 +756,53 @@ test.each(['en','ar'])('explains date limits without changing a paid receipt on 
   expect(host.querySelector('article time').dateTime).toBe(doc.completedAt);
  }
 });
+
+test.each(['en','ar'])('identifies the ledger start and refreshes a newly locked day without losing the correction (%s)',async lang=>{
+ const ar=lang==='ar';
+ const doc=await openCompletedReceipt(lang,{ledger_start:'2025-03-05',ledger_start_confirmed:false});
+ act(()=>dateButton().click());
+ expect(invoiceField().hasAttribute('aria-describedby')).toBe(false);
+ act(()=>fill(invoiceField(),'2025-03-03T08:30'));
+ act(()=>fill(dateReason(),'Correct date'));
+ const hint=host.querySelector('#invoice-ledger-start');
+ expect(invoiceField().getAttribute('aria-describedby')).toBe(hint.id);
+ expect(hint.textContent).toContain(ar?'05/03/2025':'2025-03-05');
+ expect(hint.textContent).toContain(ar?'دليل الحسابات':'Chart of accounts');
+ expect(saveDate().disabled).toBe(false);
+ api.mockRejectedValueOnce(Error('INVOICE_BEFORE_OPENING'))
+   .mockResolvedValueOnce({...doc,ledger_start:'2025-03-04',ledger_start_confirmed:true});
+ await act(async()=>saveDate().click());
+ expect(api).toHaveBeenLastCalledWith('/businesses/b/sales/s');
+ const alert=host.querySelector('[role=alert]').textContent;
+ expect(alert).toContain(ar?'04/03/2025':'2025-03-04');
+ expect(alert).toContain(ar?'مثبّت':'locked');
+ expect(alert).not.toContain(ar?'دليل الحسابات':'Chart of accounts');
+ expect(invoiceField().value).toBe('2025-03-03T08:30');
+ expect(dateReason().value).toBe('Correct date');
+ act(()=>fill(invoiceField(),'2025-03-04T00:00'));
+ expect(host.querySelector('[role=alert],#invoice-ledger-start')).toBeNull();
+ expect(saveDate().disabled).toBe(false);
+});
+
+test('an original day before the ledger start is explained even if the new day is valid',async()=>{
+ const doc=await openCompletedReceipt('en',{invoiceDay:'2025-03-06T00:00:00.000Z',ledger_start:'2025-03-10',ledger_start_confirmed:false});
+ act(()=>dateButton().click());
+ act(()=>fill(invoiceField(),'2025-03-12T10:00'));
+ act(()=>fill(dateReason(),'Correct date'));
+ expect(host.querySelector('#invoice-ledger-start').textContent).toContain('original invoice date 2025-03-06');
+ api.mockRejectedValueOnce(Error('INVOICE_BEFORE_OPENING')).mockRejectedValueOnce(Error('NETWORK_ERROR'));
+ await act(async()=>saveDate().click());
+ expect(host.querySelector('[role=alert]').textContent).toContain('2025-03-10');
+ expect(host.querySelector('article time').dateTime).toBe(doc.completedAt);
+ expect(api.mock.calls.filter(([,options])=>options?.method==='PATCH')).toHaveLength(1);
+});
+
+test('a draft date before opening can be moved to the first valid day',async()=>{
+ await openCompletedReceipt('en',{status:'DRAFT',capabilities:{edit:true},createdAt:'2025-03-05T22:15:00Z',
+   completedAt:null,invoiceDay:null,ledger_start:'2025-03-10',ledger_start_confirmed:true});
+ act(()=>dateButton().click());
+ expect(host.querySelector('#invoice-ledger-start').textContent).toContain('Choose that day or a later date');
+ act(()=>fill(invoiceField(),'2025-03-10T00:00'));
+ expect(host.querySelector('#invoice-ledger-start')).toBeNull();
+ expect(invoiceField().form.querySelector('button[type=submit]').disabled).toBe(false);
+});

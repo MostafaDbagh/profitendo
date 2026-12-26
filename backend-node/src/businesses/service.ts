@@ -1,4 +1,5 @@
 import { reportTimezone } from './date-range.js';
+import { earlierBusinessDay } from '../reports/period.js';
 import { countryCurrencies } from './countries.js';
 import { customRole, customRoleCatalog, roleGrants } from './custom-roles.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -101,6 +102,10 @@ export class BusinessService {
         if(!valid?.ok)throw new ApiError(422,'VALIDATION_ERROR','Invalid time zone');
       }
       const { revision, ...data } = patch;
+      if (business.booksStartDay && (patch.timezone || patch.reportingTimezone !== undefined) &&
+          business.booksStartDay > earlierBusinessDay({ ...business, ...data }, new Date())) {
+        throw new ApiError(409, 'TIMEZONE_BEFORE_LEDGER_START', 'Today would precede the confirmed ledger start');
+      }
       const countryCode = patch.countryCode === undefined ? business.countryCode : patch.countryCode;
       if (countryCode === 'SY') data.salesTaxRate = '0';
       if (countryCode && ![countryCurrencies[countryCode], 'USD'].includes(patch.baseCurrency ?? business.baseCurrency)) {
