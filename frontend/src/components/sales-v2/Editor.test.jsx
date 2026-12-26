@@ -4,6 +4,7 @@ import Editor from './Editor';
 import Sales from './Sales';
 import Receipt from './Receipt';
 import {businessCopy} from '../business-v2/copy';
+import {feedbackCopy} from '../business-v2/feedbackCopy';
 import {LanguageProvider} from '../../context/LanguageContext';
 import {DraftScope} from '../../lib/localDraft';
 jest.mock('@/lib/quantity',()=>({formatQuantity:v=>String(Number(v))}),{virtual:true});
@@ -805,4 +806,25 @@ test('a draft date before opening can be moved to the first valid day',async()=>
  act(()=>fill(invoiceField(),'2025-03-10T00:00'));
  expect(host.querySelector('#invoice-ledger-start')).toBeNull();
  expect(invoiceField().form.querySelector('button[type=submit]').disabled).toBe(false);
+});
+
+test.each(['ar','en'])('preserves the uncertain correction warning through a failed reload (%s)',async lang=>{
+ const doc=await openCompletedReceipt(lang);
+ act(()=>dateButton().click());
+ act(()=>fill(invoiceField(),'2025-03-03T08:30'));
+ act(()=>fill(dateReason(),'Receipt checked'));
+ api.mockRejectedValueOnce(Error('SAVE_UNCONFIRMED'));
+ await act(async()=>saveDate().click());
+ const reload=()=>[...dateReason().form.querySelectorAll('button')].find(b=>b.textContent===businessCopy[lang].reload).click();
+ api.mockRejectedValueOnce(Error('NETWORK_ERROR'));
+ await act(async()=>reload());
+ const message=host.querySelector('[role=alert]').textContent;
+ expect(message).toContain(feedbackCopy[lang].SAVE_UNCONFIRMED);
+ expect(message).toContain(feedbackCopy[lang].NETWORK_ERROR);
+ expect(invoiceField().disabled).toBe(true);
+ expect(dateReason().value).toBe('Receipt checked');
+ api.mockResolvedValueOnce({...doc,revision:5,invoiceDate:'2025-03-03T04:30:00Z'});
+ await act(async()=>reload());
+ expect(api.mock.calls.filter(([,opts])=>opts?.method==='PATCH')).toHaveLength(1);
+ expect(host.querySelector('article time').dateTime).toBe('2025-03-03T04:30:00Z');
 });

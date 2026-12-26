@@ -39,10 +39,13 @@ const command = z.discriminatedUnion('action', [
       tax: decimal,
     })
     .strict(),
-  z.object({ ...confirmation, action: z.literal('close'), day: z.iso.date() }).strict(),
+  z.object({
+    ...confirmation, action: z.literal('close'), day: z.iso.date(),
+    expectedStart: z.iso.date().optional(), expectedClosedThrough: z.iso.date().nullish(),
+  }).strict(),
   z.object({
     ...confirmation, action: z.literal('closeYear'), day: z.iso.date().refine(d => d.endsWith('-12-31')),
-    token: z.string().min(1).max(128),
+    token: z.string().min(1).max(128), expectedStart: z.iso.date().optional(),
   }).strict(),
   z
     .object({
@@ -241,12 +244,14 @@ export function booksRouter(auth: AuthService) {
             today = businessDay(now, b.timezone),
             actorId = user.id;
           if (input.action === 'confirmStart') return confirmLedgerStart(tx, b, actorId, earlierBusinessDay(b, now), input);
-          if (input.action === 'open') {
-            // Older clients display the original cutover day. Never silently post
-            // an opening balance on a different day selected on another device.
+          if (input.action === 'open' || input.action === 'close' || input.action === 'closeYear') {
+            // A pre-upgrade form only knows the original cutover. Never open
+            // or close a wider period than the owner reviewed on this device.
             const expected = input.expectedStart ?? businessDay(b.booksStartedAt, b.timezone);
+            if (expected !== ledgerStartDay(b)) fail('REVISION_CONFLICT');
+          }
+          if (input.action === 'open') {
             if (
-              expected !== ledgerStartDay(b) ||
               input.currency !== b.baseCurrency ||
               (await tx.authAudit.findFirst({
                 where: { businessId, action: 'books.open', createdAt: { gte: b.booksStartedAt } },
@@ -280,6 +285,8 @@ export function booksRouter(auth: AuthService) {
             );
             await tx.business.update({ where: { id: businessId }, data: { booksNeedsOpening: false } });
           } else if (input.action === 'close' || input.action === 'closeYear') {
+            if (input.action === 'close' && input.expectedClosedThrough !== undefined &&
+                input.expectedClosedThrough !== b.booksClosedThrough) fail('REVISION_CONFLICT');
             const advances = input.day > (b.booksClosedThrough ?? '');
             if (
               b.booksNeedsOpening ||

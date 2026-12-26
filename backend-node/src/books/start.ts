@@ -1,5 +1,5 @@
 import type { Tx } from '../auth/service.js';
-import { businessDateRange } from '../businesses/date-range.js';
+import { localDayStart } from '../businesses/date-range.js';
 import { businessDay } from '../finance/cash.js';
 import { fail } from '../workflows/shared.js';
 
@@ -17,8 +17,8 @@ export function ledgerStartState(b: LedgerClock) {
 }
 
 async function startInstant(tx: Tx, timezone: string, day: string) {
-  const at = (await businessDateRange(tx, timezone, { from: day }))?.gte;
-  if (!at || businessDay(at, timezone) !== day) fail('INVALID_PERIOD', 422);
+  const at = await localDayStart(tx, timezone, day);
+  if (!at) fail('INVALID_PERIOD', 422);
   return at;
 }
 

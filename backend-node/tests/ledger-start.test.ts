@@ -148,8 +148,8 @@ it('does not let a clock change put today before the confirmed day', async () =>
 
 it('honors period locks and applies the new boundary to drawer variances and period closes', async () => {
   await advanceTo('2025-12-17T09:00:00Z');
-  const close = (day: string) => ({ action: 'close', day, confirm: true });
-  await ok('/books', close(original));
+  const close = (day: string, expectedStart = earlier) => ({ action: 'close', day, expectedStart, confirm: true });
+  await ok('/books', close(original, original));
   expect([409, 422]).toContain((await api('/books', confirm())).status);
   const { closedThrough, reopenToken, startConfirmed } = await ok('/books?closing=1');
   expect({ closedThrough, startConfirmed }).toEqual({ closedThrough: original, startConfirmed: false });
@@ -227,4 +227,75 @@ it('requires tenant ownership, an active subscription and the owner PIN before c
     await db.businessSubscription.update({ where, data: { trialStartedAt, trialEndsAt } });
   }
   await ok('/books', confirm());
+});
+
+it('requires a fresh review before closing days added from another device', async () => {
+  const id = await product('4', '10');
+  await receive(id, '5', '4');
+  await sell(id, '1');
+  await advanceTo('2026-01-02T09:00:00Z');
+  await ok('/workflows/cash', {
+    day: original, locationId: shop, opening: '0', expected: '10', counted: '10', confirm: true,
+  });
+  const preview = await ok('/books?closing=1');
+  const annual = { action: 'closeYear', day: preview.yearEnd.day, token: preview.yearEnd.token, confirm: true };
+  const ordinary = { action: 'close', day: '2025-12-20', confirm: true };
+  await ok('/books', confirm());
+  // A pre-upgrade tab cannot attest to a newly changed start either.
+  for (const command of [ordinary, annual]) {
+    for (const expectedStart of [undefined, preview.start]) {
+      const stale = await api('/books', { ...command, expectedStart });
+      expect(stale.status).toBe(409);
+      expect(stale.body.error.code).toBe('REVISION_CONFLICT');
+    }
+  }
+  const fresh = await ok('/books?closing=1');
+  expect(fresh.closedThrough).toBeNull();
+  const staleAfterReopen = await api('/books', { ...ordinary, expectedStart: fresh.start, expectedClosedThrough: original });
+  expect(staleAfterReopen.body.error.code).toBe('REVISION_CONFLICT');
+  expect(await db.journalEntry.count({ where: { businessId, source: 'YEAR_CLOSE' } })).toBe(0);
+  await ok('/books', { ...annual, expectedStart: fresh.start, token: fresh.yearEnd.token });
+  expect((await ok('/books')).closedThrough).toBe('2025-12-31');
+});
+
+it('does not allow a mistyped three-digit year through the invoice cutoff', async () => {
+  const id = await product('4', '10');
+  await receive(id, '2', '4');
+  const sale = await sell(id, '1');
+  await ok('/books', confirm('2019-01-01'));
+  const count = await db.journalEntry.count({ where: { businessId } });
+  for (const invoiceDate of ['0202-12-01T12:30', '0202-12-01T12:30:00Z']) {
+    const result = await api('/sales/' + sale.id + '/invoice-date', {
+      invoiceDate, revision: sale.revision, reason: 'Check invoice date', confirm: true,
+    }, 'patch');
+    expect(result.status).toBe(422);
+    expect(result.body.error.code).toBe('INVOICE_BEFORE_OPENING');
+  }
+  expect(await db.saleDateCorrection.count({ where: { businessId } })).toBe(0);
+  expect(await db.journalEntry.count({ where: { businessId } })).toBe(count);
+});
+
+it('rejects a timezone that removes the confirmed local day without stranding the opening', async () => {
+  const skipped = '2011-12-30';
+  await ok('/books', confirm(skipped));
+  const { revision } = await db.business.findUniqueOrThrow({ where: { id: businessId } });
+  const attempt = await api('', { revision, timezone: 'Pacific/Apia' }, 'patch');
+  expect(attempt.status).toBe(409);
+  expect(attempt.body.error.code).toBe('TIMEZONE_INVALID_LEDGER_START');
+  await ok('/books', { ...opening, expectedStart: skipped });
+  expect((await ok('/books')).canOpen).toBe(false);
+});
+
+it('never creates an unpostable drawer variance on a skipped local date', async () => {
+  await db.business.update({ where: { id: businessId }, data: { timezone: 'Pacific/Apia' } });
+  expect((await api('/books', confirm('2011-12-30'))).status).toBe(422);
+  await ok('/books', confirm('2011-12-29'));
+  const attempt = await api('/workflows/cash', {
+    day: '2011-12-30', locationId: shop, opening: '10', counted: '9', expected: '10',
+    reason: 'Drawer recount', confirm: true,
+  });
+  expect(attempt.status).toBe(422);
+  expect(attempt.body.error.code).toBe('INVALID_DATE');
+  expect(await db.cashClose.count({ where: { businessId } })).toBe(0);
+  await ok('/books', { action: 'close', day: '2011-12-31', expectedStart: '2011-12-29', confirm: true });
 });

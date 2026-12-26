@@ -6,7 +6,7 @@ import {formatQuantity} from '../../lib/quantity';
 import {PartnerEquity} from './Partners';
 import {PageHeader, PageLayout} from '../page-layout/PageLayout';
 import {EmptyState, LoadingState} from '../page-layout/PageResults';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Crown, Pencil, Plus, Power, Search, Trash2 } from 'lucide-react';
 import { Field, inputClass } from '../auth-v2/Fields';
 import { buttonClass, Feedback, Modal, primaryClass, Select } from './UI';
@@ -17,6 +17,7 @@ const defaultNature = group => ['assets','cost_of_sales','expenses'].includes(gr
 const copy = {
   en:{
     BOOKS_START_LOCKED:'The start date was already confirmed. Check the saved date below.',
+    BOOKS_START_CHANGED:'A different start date was confirmed. Check the locked date below.',
     BOOKS_START_ACTIVITY:'A transaction precedes this date. Review the latest available date and choose an earlier day.',
     INVALID_PERIOD:'Choose a valid day up to today.',
     renameHint:'Edit the English name. Linked transactions will stay the same.',
@@ -33,6 +34,7 @@ const copy = {
   },
   ar:{
     BOOKS_START_LOCKED:'سبق تثبيت تاريخ البداية. راجع التاريخ المحفوظ أدناه.',
+    BOOKS_START_CHANGED:'تم تثبيت تاريخ بداية مختلف عن اختيارك. راجع التاريخ المثبّت أدناه.',
     BOOKS_START_ACTIVITY:'توجد حركة تسبق التاريخ المختار. راجع آخر تاريخ متاح واختر يوماً أسبق.',
     INVALID_PERIOD:'اختر تاريخاً صالحاً لا يتجاوز اليوم.',
     renameHint:'عدّل الاسم العربي. ستبقى القيود المرتبطة بالحساب كما هي.',
@@ -94,6 +96,12 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
   const trigger = useRef(null);
   const [view,setView]=useState('chart');
   const [ledger,setLedger]=useState(null);
+  const [pendingStart,setPendingStart]=useState(null);
+  useEffect(()=>{
+    if (!pendingStart || !data?.startConfirmed) return;
+    setPendingStart(null);
+    if (data.start !== pendingStart) setError('BOOKS_START_CHANGED');
+  },[data,pendingStart]);
   const activity=data?.activity;
   const access=context.subscriptionAccess;
   const needsUpgrade=key=>key!=='chart' && access?.active!==false &&
@@ -189,12 +197,16 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
     </div>
     <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-600"><input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={showExtra} onChange={e=>setShowExtra(e.target.checked)}/>{text.extra}</label>
     </div>
-    {!dialog && <Feedback error={error==='SAVE_UNCONFIRMED' && data?.startConfirmed ? '' : error}
+    {!dialog && <Feedback error={error || (pendingStart ? 'SAVE_UNCONFIRMED' : '')}
       loadError={loadError} c={t} retry={loadError ? reload : undefined} />}
     {!data && !loadError && <LoadingState>{c('loading')}</LoadingState>}
     {data && !sections.length && <EmptyState icon={data.items.length ? Search : BookOpen} className="rounded-xl border border-slate-200 bg-white p-6">{data.items.length ? text.noMatches : text.empty}</EmptyState>}
     {activity?.ledger && <LedgerStart {...{data,api,lang}} business={context.business} c={t}
-      refresh={code=>{setError(code);reload({discard:true});}} />}
+      refresh={(code,day)=>{
+        setPendingStart(code==='SAVE_UNCONFIRMED' ? day : null);
+        setError(code==='SAVE_UNCONFIRMED' ? '' : code);
+        reload({discard:true});
+      }} />}
     {data&&<div className="flex flex-wrap items-center justify-between gap-2">
     {!activity&&<p role="status" className="text-sm text-amber-800">{lang==='ar'?'بيانات الحركات غير متاحة حالياً.':'Activity is unavailable.'}</p>}
     {activity&&<p className="text-sm text-slate-600">

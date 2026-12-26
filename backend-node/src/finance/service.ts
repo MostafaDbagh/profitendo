@@ -1,7 +1,7 @@
 import { ledgerStartDay } from '../books/start.js';
 import {supplierActivity} from './supplier-balances.js';
 import { invoiceDiscount } from '../operations/invoice-discount.js';
-import {businessDateRange,reportTimezone} from '../businesses/date-range.js';
+import {businessDateRange,localDayStart,reportTimezone} from '../businesses/date-range.js';
 import { purchaseReference } from '../operations/purchase-reference.js';
 import {withVarianceEntries} from './variance.js';
 import {postPayment} from '../books/post.js';
@@ -151,6 +151,7 @@ export class FinanceService{
   const prior=await tx.cashClose.findUnique({where:{businessId_locationId_day:{businessId:bid,locationId:input.locationId,day:input.day}}});if(prior){if(prior.opening.equals(input.opening)&&prior.counted.equals(input.counted)&&prior.expected.equals(input.expected)&&prior.reason===input.reason)return prior;fail('CASH_DAY_CLOSED');}
   if(a.business.booksClosedThrough&&input.day<=a.business.booksClosedThrough)fail('PERIOD_CLOSED');
   if(input.day>businessDay(new Date(),a.business.timezone))fail('FUTURE_DAY',422);await entitled(tx,bid);
+  if(!await localDayStart(tx,a.business.timezone,input.day))fail('INVALID_DATE',422);
   const totals=await this.cashTotals(tx,bid,input.locationId,input.day);
   const currency=totals.currency??a.business.baseCurrency;
   const digits=currencyDigits(currency),opening=exactMoney(input.opening,digits),counted=exactMoney(input.counted,digits),expected=opening+totals.inflow-totals.outflow,variance=counted-expected;

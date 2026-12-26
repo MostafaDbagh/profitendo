@@ -42,6 +42,7 @@ export default function InvoiceDateEditor({ doc, context, path, api, c, lang, re
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [stale, setStale] = useState(false);
   const [ledger, setLedger] = useState(doc);
   const submitting = useRef(false);
@@ -68,7 +69,7 @@ export default function InvoiceDateEditor({ doc, context, path, api, c, lang, re
       if (completed) Object.assign(body, { reason: reason.trim(), confirm: true });
       done(await api(endpoint + '/invoice-date', { method:'PATCH', body }));
     } catch (e) {
-      if (completed && ['REVISION_CONFLICT', 'SAVE_UNCONFIRMED'].includes(e.message)) setStale(true);
+      if (e.message === 'SAVE_UNCONFIRMED' || (completed && e.message === 'REVISION_CONFLICT')) setStale(true);
       if (e.message === 'INVOICE_BEFORE_OPENING' && ledger.ledger_start_confirmed === false) {
         // Refresh the limit without replacing the entered date, reason or document revision.
         try { setLedger(await api(endpoint)); } catch { /* Keep the original rejection. */ }
@@ -85,7 +86,7 @@ export default function InvoiceDateEditor({ doc, context, path, api, c, lang, re
     try {
       done(await api(endpoint));
     } catch (e) {
-      setError(e.message);
+      setLoadError(e.message);
     } finally {
       setBusy(false);
     }
@@ -113,7 +114,7 @@ export default function InvoiceDateEditor({ doc, context, path, api, c, lang, re
           placeholder={ar ? 'مثال، تصحيح يوم البيع' : 'e.g. Correct the day of sale'}
           hint={ar ? 'أدخل 3 أحرف على الأقل. يُحفظ السبب مع التعديل.' : 'Enter at least 3 characters. The reason is saved with this change.'}/>}
         <Feedback c={key => key === 'INVOICE_START_LIMIT' ? hint : c(key)}
-          error={future ? 'FUTURE_INVOICE_DATE' : feedback}/>
+          loadError={loadError} error={future ? 'FUTURE_INVOICE_DATE' : feedback}/>
         <div className="flex flex-wrap gap-2">
           {stale ? <button type="button" className={primaryClass} disabled={busy} onClick={refresh}>{c('reload')}</button> :
             <button type="submit" className={primaryClass} disabled={blocked}>{busy ? c('saving') : ar ? 'حفظ' : 'Save'}</button>}

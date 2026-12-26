@@ -291,7 +291,7 @@ test.each(['ar', 'en'])('requires fresh approval to close a locked year and warn
   expect(closeYear().disabled).toBe(false);
   await submitForm(closeYear());
   expect(api.mock.calls[1]).toEqual(['/businesses/shop/books', { method: 'POST',
-    body: { action: 'closeYear', day: yearEnd.day, token: yearEnd.token, confirm: true },
+    body: { action: 'closeYear', day: yearEnd.day, token: yearEnd.token, expectedStart: yearData.start, confirm: true },
   }]);
   expect(host.querySelector('[role=alert]').textContent).toContain(lang === 'ar' ? 'تغيّرت' : 'changed');
   expect(host.textContent).toContain('0.00 USD');
@@ -379,7 +379,7 @@ test.each(['ar', 'en'])('discards a rejected close date while reloading another 
     host.querySelector('#year-end-reviewed').click();
   });
   await submitForm(day);
-  expect(api.mock.calls[1][1].body).toEqual({ action: 'close', day: yearEnd.day, confirm: true });
+  expect(api.mock.calls[1][1].body).toEqual({ action: 'close', day: yearEnd.day, expectedStart: yearData.start, expectedClosedThrough:'2025-11-30', confirm: true });
   expect(host.querySelector('#books-day')).toBeNull();
   expect(host.querySelector('#close-year')).toBeNull();
   await act(async () => finish({ ...yearData, closedThrough: yearEnd.day, reopenToken: 'december-lock' }));
@@ -509,6 +509,7 @@ test.each(['ar','en'])('requires explicit approval for the final date and locks 
   expect(control('approve').checked).toBe(false);
   expect(control('approve').disabled).toBe(true);
   enterStart(lockedChart.start);
+  expect(control('approve').parentElement.textContent).toContain(lang === 'ar' ? '03/12/2026' : '3 December 2026');
   expect(control('save').disabled).toBe(true);
   act(() => control('approve').click());
   const form = control('save').form;
@@ -542,6 +543,7 @@ test('an uncertain confirmation survives a failed status check and only retries 
     .mockRejectedValueOnce(Error('NETWORK_ERROR')).mockResolvedValue(lockedChart);
   await showChart(api);
   act(() => control('edit').click());
+  enterStart(lockedChart.start);
   act(() => control('approve').click());
   await submitForm(control('save'));
   const alert = host.querySelector('[role=alert]');
@@ -564,6 +566,44 @@ test('closed books do not offer confirmation and opening balances are tied to th
   cash.value = '40';
   await submitForm(cash);
   expect(api.mock.calls[1][1].body).toMatchObject({action:'open', expectedStart: data.start, cash:'40'});
+  expect(host.querySelector('[role=alert]').textContent).toContain('opening date or balances changed');
   expect(host.querySelector('#initial-cash').value).toBe('0');
   expect(host.textContent).toContain('2025-01-01');
+});
+
+test('a locked start does not suppress an uncertain account update', async () => {
+  const custom = { ...accounts[1], name:'Custom drawer', code:'A9', revision:0, purpose:null };
+  const api = jest.fn().mockResolvedValueOnce({ ...lockedChart, items:[...accounts,custom] })
+    .mockRejectedValueOnce(Error('SAVE_UNCONFIRMED'));
+  await showChart(api);
+  await act(async () => host.querySelector('[aria-label="Deactivate · Custom drawer"]').click());
+  expect(host.querySelector('[role=alert]')?.textContent).toContain(feedbackCopy.en.SAVE_UNCONFIRMED);
+  expect(api.mock.calls[1][1].method).toBe('PATCH');
+});
+
+test('reports a different winning date when another device wins an uncertain confirmation', async () => {
+  const api = jest.fn().mockResolvedValueOnce(chart).mockRejectedValueOnce(Error('SAVE_UNCONFIRMED'))
+    .mockResolvedValue(lockedChart);
+  await showChart(api);
+  act(() => control('edit').click());
+  enterStart('2026-12-01');
+  act(() => control('approve').click());
+  await submitForm(control('save'));
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('different start date');
+  expect(host.querySelector('[role=note]').textContent).toContain('03/12/2026');
+  expect(control('edit')).toBeNull();
+  expect(api.mock.calls.filter(([, opts]) => opts?.method)).toHaveLength(1);
+});
+
+test('an old close form loses its approval and reloads the new ledger boundary', async () => {
+  const data = { ...yearData, closedThrough: null };
+  const api = jest.fn().mockResolvedValueOnce(data).mockRejectedValueOnce(Error('REVISION_CONFLICT'))
+    .mockResolvedValue({ ...data, start:'2025-01-01' });
+  await showBooks(api);
+  act(() => host.querySelector('#year-end-reviewed').click());
+  await submitForm(host.querySelector('#close-year'));
+  expect(api.mock.calls[1][1].body.expectedStart).toBe(yearData.start);
+  expect(host.querySelector('#year-end-reviewed').checked).toBe(false);
+  expect(host.querySelector('#books-day').min).toBe('2025-01-01');
+  expect(host.querySelector('[role=alert]').textContent).toContain('ledger dates changed');
 });

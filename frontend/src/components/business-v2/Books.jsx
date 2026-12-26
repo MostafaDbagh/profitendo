@@ -53,6 +53,14 @@ const labels = {
     'The closed period changed. Review the latest dates and entries before confirming again.',
     'تغيّرت الفترة المقفلة. راجع التواريخ والقيود المحدّثة قبل التأكيد مجدداً.',
   ],
+  LEDGER_DATES_CHANGED: [
+    'The ledger dates changed. Review the new period before confirming again.',
+    'تغيّرت تواريخ دفتر الأستاذ. راجع الفترة الجديدة قبل التأكيد مجدداً.',
+  ],
+  OPENING_CHANGED: [
+    'The opening date or balances changed. Review the latest records before confirming again.',
+    'تغيّر تاريخ الافتتاح أو الأرصدة الافتتاحية. راجع أحدث السجلات قبل التأكيد مجدداً.',
+  ],
   CLOSE_DATE_UNAVAILABLE: [
     'This closing date is no longer available. Check the latest closed period before choosing another date.',
     'لم يعد تاريخ الإقفال المحدد متاحاً. راجع آخر فترة مقفلة قبل اختيار تاريخ آخر.',
@@ -236,7 +244,7 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
       {data.canOpen && !data.closedThrough && (
         <form
           className={panelClass + ' space-y-4'}
-          onSubmit={(e) => submit(e, { action: 'open', expectedStart: data.start, inventory: '0', currency: baseCurrency })}
+          onSubmit={(e) => submit(e, { action: 'open', inventory: '0', currency: baseCurrency })}
         >
           <h4 className="font-semibold">
             {t('INITIAL')} · {baseCurrency}
@@ -403,6 +411,8 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
     event.preventDefault();
     if (submitting.current) return;
     const body = { ...fields, ...Object.fromEntries(new FormData(event.currentTarget)), confirm: true };
+    if (['open', 'close', 'closeYear'].includes(fields.action)) body.expectedStart = data.start;
+    if (fields.action === 'close') body.expectedClosedThrough = data.closedThrough ?? null;
     submitting.current = true;
     setBusy(true);
     setError('');
@@ -417,6 +427,8 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
       // A close in another session can invalidate the selected day without a revision conflict.
       let message = e.message;
       if (conflict && fields.action === 'reopen') message = 'CLOSE_PERIOD_CHANGED';
+      if (e.message === 'REVISION_CONFLICT' && fields.action === 'open') message = 'OPENING_CHANGED';
+      if (e.message === 'REVISION_CONFLICT' && ['close', 'closeYear'].includes(fields.action)) message = 'LEDGER_DATES_CHANGED';
       if (e.message === 'INVALID_PERIOD' && fields.action === 'close') message = 'CLOSE_DATE_UNAVAILABLE';
       setError(message);
       if (view === 'setup' && (conflict || ['INVALID_PERIOD', 'CASH_CLOSE_REQUIRED', 'SAVE_UNCONFIRMED'].includes(e.message))) {

@@ -28,7 +28,7 @@ function ConfirmStart({ start, latestStart, lang, c, api, businessId, refresh, c
       const code = failure.message;
       if (['BOOKS_START_LOCKED', 'BOOKS_START_ACTIVITY', 'PERIOD_CLOSED', 'REVISION_CONFLICT', 'SAVE_UNCONFIRMED'].includes(code)) {
         // A second device may have confirmed the date. Only repeat the read.
-        refresh(code);
+        refresh(code, day);
       } else {
         setApproved(false);
         setError(code);
@@ -56,7 +56,9 @@ function ConfirmStart({ start, latestStart, lang, c, api, businessId, refresh, c
         <input data-testid="ledger-start-approve" type="checkbox" required className="mt-1 size-4 shrink-0 accent-emerald-600"
           disabled={busy || !valid} checked={approved} onChange={e => setApproved(e.target.checked)} />
         <span>{ar ? 'أوافق على تثبيت تاريخ البداية نهائياً' : 'I agree to permanently lock the start date'}
-          {valid && <strong> {date(day, lang)}</strong>}
+          {valid && <strong> {ar ? date(day, lang) : displayDate(day, 'en-GB', {
+            timeZone:'UTC', day:'numeric', month:'long', year:'numeric',
+          })}</strong>}
         </span>
       </label>
       <div className="flex flex-wrap gap-2">

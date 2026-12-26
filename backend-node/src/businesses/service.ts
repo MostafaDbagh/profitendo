@@ -1,4 +1,4 @@
-import { reportTimezone } from './date-range.js';
+import { localDayStart, reportTimezone } from './date-range.js';
 import { earlierBusinessDay } from '../reports/period.js';
 import { countryCurrencies } from './countries.js';
 import { customRole, customRoleCatalog, roleGrants } from './custom-roles.js';
@@ -102,6 +102,10 @@ export class BusinessService {
         if(!valid?.ok)throw new ApiError(422,'VALIDATION_ERROR','Invalid time zone');
       }
       const { revision, ...data } = patch;
+      if (business.booksStartDay && patch.timezone && patch.timezone !== business.timezone &&
+          !await localDayStart(tx, patch.timezone, business.booksStartDay)) {
+        throw new ApiError(409, 'TIMEZONE_INVALID_LEDGER_START', 'The confirmed ledger start does not exist in this timezone');
+      }
       if (business.booksStartDay && (patch.timezone || patch.reportingTimezone !== undefined) &&
           business.booksStartDay > earlierBusinessDay({ ...business, ...data }, new Date())) {
         throw new ApiError(409, 'TIMEZONE_BEFORE_LEDGER_START', 'Today would precede the confirmed ledger start');
