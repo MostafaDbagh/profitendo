@@ -258,8 +258,12 @@ try {
         await page.locator('#sales-from').fill(day(-1));
         await page.locator('#sales-to').fill(day(-1));
         await ready;
-        await page.getByText(sale.reference, { exact: true }).first().waitFor({ state: 'visible' });
-        assert.equal(await page.locator('time').last().innerText(), day(-1));
+        const row = page.getByRole('row').filter({ has: page.getByText(sale.reference, { exact: true }) });
+        const invoiceTime = row.locator('time');
+        await invoiceTime.waitFor({ state: 'visible' });
+        const invoiceDay = day(-1);
+        assert.equal(await invoiceTime.getAttribute('datetime'), invoiceDay + 'T12:00:00.000Z');
+        assert.equal(await invoiceTime.innerText(), ar ? invoiceDay.split('-').reverse().join('/') : invoiceDay);
         assert.ok((await page.locator('body').innerText()).includes('72.00'));
         await enabled(ar ? 'فتح فاتورة' : 'Open invoice');
       } else if (tab === 'purchases') {

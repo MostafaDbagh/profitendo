@@ -26,6 +26,9 @@ async function loadMonth(saleCount = 4000) {
       factor,quantity,base_quantity,unit_price,unit_cost,gross,discount,total,cost_amount)
     SELECT gen_random_uuid(),d.business_id,d.id,p.id,'BASE',p.sku,p.name,p.unit,'{}',1,1,1,10,2.5,10,0,10,2.5
     FROM docs d JOIN products p ON p.business_id=d.business_id`;
+    // The previous sample can leave empty-table estimates. Refresh early so
+    // the per-line trigger looks up one sale instead of scanning a tenant.
+    if (start === 1) await db.$executeRaw`ANALYZE sales`;
   }
   await db.$executeRaw`
     UPDATE sales SET status='COMPLETED', checkout_key=gen_random_uuid(), checkout_hash='sample',
@@ -44,6 +47,9 @@ async function loadMonth(saleCount = 4000) {
       factor,quantity,base_quantity,unit_cost)
     SELECT gen_random_uuid(),d.business_id,d.id,p.id,p.sku,p.name,p.unit,'{}',1,3,3,2.50
     FROM docs d JOIN products p ON p.business_id=d.business_id`;
+  // Make the measurements and subsequent FK checks independent of when
+  // autovacuum notices this bulk load. Keep the normal statement timeout.
+  await db.$executeRaw`ANALYZE sales, sale_lines, purchase_documents, purchase_lines`;
 }
 
 it('times a busy month through the authenticated API and verifies report results', async () => {

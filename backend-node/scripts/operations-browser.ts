@@ -43,7 +43,16 @@ try{
  await db.productBarcode.create({data:{businessId:business.id,productId:product.id,value:'001234567890'}});
  const page=await actor('OWNER',business.id,location.id),staff=await actor('WAREHOUSE_STAFF',business.id,location.id);
  await section(page,'Suppliers');await page.getByRole('table').waitFor();await shot(page,'new-en-suppliers-empty');
- await page.getByRole('button',{name:'Add supplier',exact:true}).click();await page.getByPlaceholder('e.g. Gulf Food Supplies').fill('Gulf Food Supplies');await page.getByLabel('Phone',{exact:true}).fill('+971 50 123 4567');await page.getByRole('dialog').getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('rowheader',{name:'Gulf Food Supplies',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Add supplier',exact:true}).click();
+ await page.getByPlaceholder('e.g. Gulf Food Supplies').fill('Gulf Food Supplies');
+ await page.getByLabel('Phone',{exact:true}).fill('+971 50 123 4567');
+ await page.getByRole('dialog').getByRole('button',{name:'Save changes',exact:true}).click();
+ await page.getByRole('dialog').waitFor({state:'hidden'});
+ // The row header contains both the supplier name and the generated code.
+ const supplierHeader=page.getByRole('rowheader').filter({has:page.getByText('Gulf Food Supplies',{exact:true})});
+ await supplierHeader.waitFor();
+ const supplier=await db.supplier.findFirstOrThrow({where:{businessId:business.id,name:'Gulf Food Supplies',phone:'+971 50 123 4567'}});
+ await supplierHeader.getByText(supplier.code,{exact:true}).waitFor();
  await section(page,'Purchases');await page.getByRole('button',{name:'Receive stock',exact:true}).click();
  await selectLocation(page,'Main warehouse');await chooseSupplier(page,'Gulf Food Supplies');
  const scan=page.locator('#receipt-scan');
@@ -57,7 +66,13 @@ try{
  await page.getByRole('button',{name:'Review receipt',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();
  assert.equal(await db.stockMovement.count({where:{businessId:business.id}}),0);
 
- await section(staff,'Purchases');await staff.getByRole('button',{name:'Open invoice',exact:true}).click();await staff.getByRole('table').waitFor();assert.equal(await staff.getByRole('button',{name:'Confirm & add stock',exact:true}).count(),0);assert(!(await staff.content()).includes('1.2345'));assert.equal(await staff.getByRole('columnheader',{name:'Cost per base unit',exact:true}).count(),0);
+ await section(staff,'Purchases');
+ await staff.getByRole('button',{name:'Open invoice',exact:true}).click();
+ await staff.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();
+ await staff.getByRole('table').getByText(product.name,{exact:true}).waitFor();
+ assert.equal(await staff.getByRole('button',{name:'Confirm & add stock',exact:true}).count(),0);
+ assert(!(await staff.content()).includes('1.2345'));
+ assert.equal(await staff.getByRole('columnheader',{name:'Cost per base unit',exact:true}).count(),0);
  await page.getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
  assert.equal(await db.stockMovement.count({where:{businessId:business.id}}),1);
  assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id}})).onHand.toFixed(4),'7.0000');
@@ -67,14 +82,29 @@ try{
  await page.getByPlaceholder('Scan a barcode or enter a name or SKU').fill('Fresh milk 1 litre');await page.locator('#planned-quantity-0').fill('10');await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByRole('heading',{name:'Purchase orders · Draft',exact:true}).waitFor();
  await action(page,'Open purchase order');await page.getByRole('button',{name:'Receive remaining items',exact:true}).click();await page.locator('input[aria-describedby^=planned-product]').fill('Fresh milk');await page.getByRole('button',{name:/Fresh milk 1 litre/}).click();await page.locator('#line-quantity-0').fill('4');await page.getByRole('button',{name:'Review receipt',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Draft',exact:true}).waitFor();await page.getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm & add stock',exact:true}).click();await page.getByRole('heading',{name:'Receiving · Completed',exact:true}).waitFor();
  assert.equal((await db.purchaseDocument.findFirstOrThrow({where:{businessId:business.id,kind:'ORDER'}})).status,'PARTIAL');
+ assert.equal((await db.stockBalance.findFirstOrThrow({where:{businessId:business.id,locationId:location.id,productId:product.id}})).onHand.toFixed(4),'11.0000');
  for(const lang of ['en','ar'])for(const width of (process.env.BROWSER_QUICK==='1'?[320,390,1440]:[320,390,768,1024,1440])){
   await page.setViewportSize({width,height:width<768?844:1100});await page.evaluate(l=>localStorage.setItem('profitlens_lang',l),lang);
-  await section(page,lang==='ar'?'المخزون':'Inventory');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-stock`);
-  await page.locator('#stock-view').selectOption('movements');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-movements`);
-  await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-documents`);
+  // Apply the locale on the current tab. Visiting the dashboard before every
+  // section exhausts the report quota and can leave reconciliation untested.
+  await page.reload();
+  const [reconciliation]=await Promise.all([
+   page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname.endsWith('/products/movements/mismatches')),
+   openSection(page,lang==='ar'?'المخزون':'Inventory'),
+  ]);
+  assert.equal(reconciliation.status(),200);
+  assert.equal(new URL(reconciliation.url()).searchParams.get('locationId'),location.id);
+  assert.equal((await reconciliation.json()).total,0);
+  await page.getByRole('table').getByText(product.sku,{exact:true}).waitFor();
+  await shot(page,`new-${lang}-${width}-stock`);
+  await page.locator('#stock-view').selectOption('movements');
+  for(const quantity of ['7','4'])await page.getByRole('cell',{name:quantity,exact:true}).waitFor();
+  await shot(page,`new-${lang}-${width}-movements`);
+  await openSection(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-documents`);
   await page.getByRole('button',{name:lang==='ar'?'فتح فاتورة':'Open invoice',exact:true}).first().click();await page.getByRole('table').waitFor();await shot(page,`new-${lang}-${width}-receipt`);
-  await section(page,lang==='ar'?'الموردون':'Suppliers');await page.getByRole('button',{name:lang==='ar'?'تعديل المورد':'Edit supplier',exact:true}).click();await page.getByRole('dialog').waitFor();await shot(page,`new-${lang}-${width}-supplier-form`);await page.keyboard.press('Escape');
-  await section(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('button',{name:lang==='ar'?'استلام مخزون':'Receive stock',exact:true}).click();
+  await openSection(page,lang==='ar'?'الموردون':'Suppliers');await page.getByRole('button',{name:lang==='ar'?'تعديل المورد':'Edit supplier',exact:true}).click();await page.getByRole('dialog').waitFor();await shot(page,`new-${lang}-${width}-supplier-form`);await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({state:'hidden'});
+  await openSection(page,lang==='ar'?'المشتريات':'Purchases');await page.getByRole('button',{name:lang==='ar'?'استلام مخزون':'Receive stock',exact:true}).click();
   await selectLocation(page,'Main warehouse');await chooseSupplier(page,'Gulf Food Supplies');
   const localScan=page.locator('#receipt-scan');await localScan.fill('001234567890');await localScan.press('Enter');await page.locator('#line-quantity-0').waitFor();await shot(page,`new-${lang}-${width}-editor`);
  }

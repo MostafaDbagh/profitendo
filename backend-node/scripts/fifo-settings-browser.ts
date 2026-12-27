@@ -195,10 +195,13 @@ try {
     data: { businessId, sku: 'TEA-002', name: 'Tea · شاي', unit: 'PIECE', purchasePrice: '1.005', sellingPrice: '3' },
   });
   const purchasing = new PurchasingService(auth);
+  const supplier = await db.supplier.create({ data: { businessId, code: 'VEN', name: 'Market supplier' } });
   for (const complete of [true, false]) {
     const doc = await purchasing.create(owner, businessId, {
       kind: 'RECEIPT',
       locationId: shop.id,
+      supplierId: supplier.id,
+      paymentTerms: 'CREDIT',
       clientKey: randomUUID(),
       supplierReference: '',
       notes: '',
@@ -220,12 +223,14 @@ try {
         });
       };
       await page.goto(settings.appOrigin + '/business-v2?tab=purchases', { waitUntil: 'domcontentloaded' });
-      const open = page
-        .getByRole('button', { name: lang === 'ar' ? 'فتح فاتورة' : 'Open invoice', exact: true })
-        .first();
+      const rows = page.getByRole('row').filter({ hasText: supplier.name });
+      const open = rows
+        .filter({ has: page.getByText(lang === 'ar' ? 'مسودة' : 'Draft', { exact: true }) })
+        .getByRole('button', { name: lang === 'ar' ? 'فتح فاتورة' : 'Open invoice', exact: true });
       await open.waitFor();
       const amount = baseline ? '2.01 USD' : '2.02 USD';
-      assert((await page.locator('tbody').first().innerText()).includes(amount));
+      assert.equal(await rows.count(), 2);
+      assert.equal(await rows.getByText(amount, { exact: true }).count(), 2);
       await save('purchases');
       await open.click();
       const edit = page.getByRole('button', { name: lang === 'ar' ? 'تعديل المسودة' : 'Edit draft', exact: true });
