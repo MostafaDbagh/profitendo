@@ -2,10 +2,10 @@ import { displayTimestamp } from '../../lib/displayDate';
 import ReceiptAmendment from './ReceiptAmendment';
 import {PageHeader} from '../page-layout/PageLayout';
 import {LoadingState} from '../page-layout/PageResults';
-import { formatQuantity } from '@/lib/quantity';
+import { formatQuantity } from '../../lib/quantity';
 import { formatBusinessDate } from '../../lib/locale';
 import { ArrowRight, Download } from 'lucide-react';
-import CopyableCode from '@/components/CopyableCode';
+import CopyableCode from '../CopyableCode';
 import { unitLabel } from '../catalogue-v2/units';
 import { formatPurchaseAmount } from './Totals';
 import { downloadCsv } from '../completion-v2/Shared';
@@ -14,7 +14,7 @@ import { purchaseDiscountSummary } from './receiptDiscount';
 import { useRef, useState } from 'react';
 import { useResource } from '../business-v2/useBusinessApi';
 import { Feedback, Modal, Table, buttonClass, primaryClass, panelClass } from '../business-v2/UI';
-export default function DocumentDetail({id,context,api,c,lang,close,edit,receive,notice,initialAmendment,onChanged}){
+export default function DocumentDetail({id,context,api,c,lang,close,edit,receive,notice,initialAmendment,onChanged,readOnly=false}){
  const path=`/businesses/${context.business.id}/operations/purchases/${id}`,{data:doc,error,reload}=useResource(api,path);
  const [initialMode,setInitialMode]=useState(initialAmendment);
  const [action,setAction]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState(''),[message,setMessage]=useState(notice||''),trigger=useRef(null),changing=useRef(false);
@@ -42,7 +42,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
  {doc&&<><PageHeader title={<>{c(doc.kind)} · {c(doc.status)}</>} actions={[
    {id:'export', icon:Download, label:c('exportDocumentCsv'), disabled:busy,
      onClick:()=>downloadCsv(purchaseDocumentCsv(doc, fields, context.permissions['catalogue.cost'], c))},
- ]} accessory={<>
+ ]} accessory={!readOnly&&<>
  {context.role==='OWNER'&&doc.kind==='RECEIPT'&&doc.status==='COMPLETED'&&
   <ReceiptAmendment {...{doc,context,api,path,c,lang,reload}} initial={initialMode}
     saved={()=>{setInitialMode('');setMessage('amendSaved');reload();onChanged?.();}}/>}

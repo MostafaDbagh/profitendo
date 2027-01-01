@@ -182,13 +182,13 @@ export class ReportService{
    for(const r of receipts){const total=r.lines.reduce((s,l)=>s+scaled(l.netAmount?.toFixed(4)??lineGross(l.baseQuantity.toFixed(4),l.unitCost.toFixed(4),currencyDigits(r.currency))),0n)-(reductions.get(r.id)??0n);
     if(q.view==='balances'){
      const {credits,paid,refunded,outstanding,refundDue}=activity(r.id,total);
-     rows.push({reference:purchaseReference(r),supplier:r.supplierId?r.supplierName:'',location:r.locationName,
+     rows.push({...(q.export?{}:{documentId:r.id}),reference:purchaseReference(r),supplier:r.supplierId?r.supplierName:'',location:r.locationName,
       total:fixed(total),credit:fixed(credits),paid:fixed(paid),refundReceived:fixed(refunded),
       outstanding:fixed(outstanding),refundDue:fixed(refundDue),currency:r.currency});
     }else rows.push({reference:purchaseReference(r),supplier:r.supplierName,location:r.locationName,date:r.completedAt?.toISOString(),total:fixed(total),currency:r.currency});}
   }
   if(rows.length>limit)fail('REPORT_TOO_LARGE',422);
-  const headers=Object.keys(rows[0]??{}).filter(name=>name!=='invoiceTimezone');
+  const headers=Object.keys(rows[0]??{}).filter(name=>name!=='invoiceTimezone'&&name!=='documentId');
   if(q.export)return exportReport(tx,bid,ctx.user.id,q,base,headers,rows);
   return {...base,headers,page:q.page,pageSize:25,total:pagedTotal??rows.length,items:pagedTotal===undefined?rows.slice((q.page-1)*25,q.page*25):rows};
  });}

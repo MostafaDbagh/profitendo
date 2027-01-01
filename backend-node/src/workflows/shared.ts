@@ -13,6 +13,9 @@ export const permission=(kind:string,action:'view'|'create'|'approve'|'delete'):
 // Append-only history makes its row count a monotonic revision. Unlike sorting
 // timestamps/UUIDs, this also detects movements posted in the same millisecond.
 export async function stockSnapshot(tx:Tx,bid:string,locationId:string,productId:string){
- const count=await tx.stockMovement.count({where:{businessId:bid,locationId,productId}});if(!count)return null;
+ const count=await tx.stockMovement.count({where:{businessId:bid,locationId,productId}});return snapshotToken(bid,locationId,productId,count);
+}
+export function snapshotToken(bid:string,locationId:string,productId:string,count:number){
+ if(!count)return null;
  const h=hash({bid,locationId,productId,count});return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
 }

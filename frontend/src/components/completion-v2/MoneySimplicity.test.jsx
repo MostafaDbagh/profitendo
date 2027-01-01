@@ -9,11 +9,11 @@ jest.mock('@/lib/quantity',()=>({formatQuantity:v=>v}),{virtual:true});
 jest.mock('./ClosingReports',()=>()=>null);
 jest.mock('./PaymentReversal',()=>()=>null);
 jest.mock('../business-v2/OwnerPin',()=>({OwnerPinUnlock:()=> <p>Unlock required</p>}));
-jest.mock('../ui/dialog',()=>({Dialog:()=>null,DialogContent:()=>null,DialogTitle:()=>null,DialogDescription:()=>null}));
+jest.mock('../ui/dialog',()=>({Dialog:({children})=><div role="dialog">{children}</div>,DialogContent:({children})=><div>{children}</div>,DialogTitle:()=>null,DialogDescription:()=>null}));
 jest.mock('./Shared',()=>({LocationChoice:()=>null,DocumentPicker:()=>null,decimalPattern:'[0-9]+',downloadCsv:()=>{},scale:()=>0n,format:String}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root,api,onSection;
-beforeEach(()=>{Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 'test'}});host=document.createElement('div');document.body.append(host);root=createRoot(host);api=jest.fn(async()=>({headers:['reference','supplier','outstanding','refundDue','paid','currency'],items:[{reference:'R1',supplier:'Supplier',outstanding:'10',refundDue:'0',paid:'5',currency:'USD'}],page:1,pageSize:25,total:1}));onSection=jest.fn();});
+beforeEach(()=>{Object.defineProperty(window,'crypto',{configurable:true,value:{randomUUID:()=> 'test'}});host=document.createElement('div');document.body.append(host);root=createRoot(host);api=jest.fn(async()=>({headers:['reference','supplier','outstanding','refundDue','paid','currency'],items:[{documentId:'receipt-1',reference:'R1',supplier:'Supplier',outstanding:'10',refundDue:'0',paid:'5',currency:'USD'}],page:1,pageSize:25,total:1}));onSection=jest.fn();});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
 async function render(Component,props={}){await act(async()=>root.render(<LanguageProvider><Component context={{business:{id:'b',timezone:'Asia/Dubai',baseCurrency:'USD'},permissions:{'catalogue.cost':true,'purchasing.view':true,'purchasing.manage':true,'payments.view':true,'payments.manage':true}}} c={(key,fallback)=>Component===Reports ? completionCopy.en[key]||fallback||key : fallback||key} lang="en" visibleTabs={['payments']} {...{api,onSection,...props}}/></LanguageProvider>));}
 test('supplier balances show clear directions and hide payment calculations in details',async()=>{await render(Reports,{initialAction:'balances'});expect(api.mock.calls[0][0]).toContain('view=balances');expect(host.textContent).toContain('You owe the supplier');expect(host.textContent).toContain('The supplier owes you');expect(host.querySelector('table thead').textContent).not.toContain('Paid');expect(host.querySelector('details table').textContent).toContain('Paid');expect(host.querySelector('details').open).toBe(false);expect(host.querySelector('#report-period')).toBeNull();});
@@ -72,4 +72,16 @@ test.each([
  expect(button.textContent).toBe(withdraw);
  expect(button.disabled).toBe(true);
  expect(host.textContent).toContain(hint);
+});
+
+test('both balance tables open the source receipt by ID and relocking hides it',async()=>{
+ await render(Reports,{initialAction:'balances'});
+ const references=host.querySelectorAll('td button[aria-haspopup="dialog"]');
+ expect(references).toHaveLength(2);
+ api.mockResolvedValueOnce({kind:'RECEIPT',status:'COMPLETED',supplierName:'Original vendor',lines:[]});
+ await act(async()=>references[0].click());
+ expect(api.mock.calls.at(-1)[0]).toBe('/businesses/b/operations/purchases/receipt-1');
+ expect(host.querySelector('[role=dialog]').textContent).toContain('Original vendor');
+ await render(Reports,{initialAction:'balances',pinLocked:true});
+ expect(host.querySelector('[role=dialog]')).toBeNull();
 });

@@ -1,3 +1,4 @@
+import CountSheet,{validCount} from './CountSheet';
 import { displayDay } from '../../lib/displayDate';
 import TableStatus from '../page-layout/TableStatus';
 import DateRangeFields from '../business-v2/DateRangeFields';
@@ -20,15 +21,16 @@ import ProductSearch from '../operations-v2/ProductSearch';
 import PurchaseInvoices from './PurchaseInvoices';
 import {LocationChoice,decimalPattern} from './Shared';
 function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=false,readOnly=false}){
- const root=`/businesses/${context.business.id}`,[chosen,setLocation]=useState(null),[source,setSource]=useState(null),[rows,setRows]=useState([]),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),key=useRef(crypto.randomUUID()),last=useRef('');const returns=kind==='SUPPLIER_RETURN';
+ const root=`/businesses/${context.business.id}`,[chosen,setLocation]=useState(()=>kind==='COUNT'&&!context.activeLocation?.archivedAt?context.activeLocation??null:null),[source,setSource]=useState(null),[rows,setRows]=useState([]),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),key=useRef(crypto.randomUUID()),last=useRef('');const returns=kind==='SUPPLIER_RETURN';
  const ar=lang==='ar';
  const location=returns?context.activeLocation:chosen;
  const full=!!source?.full;
- const complete=rows.length>0 && (returns ? rows.some(r=>r.quantity!=='') : rows.every(r=>r.quantity!==''));
+ const count=kind==='COUNT';
+ const complete=count?validCount(rows):rows.length>0 && (returns ? rows.some(r=>r.quantity!=='') : rows.every(r=>r.quantity!==''));
  const [invoicePage,setInvoicePage]=useState(1);
  const [invoiceFilters,setInvoiceFilters]=useState({from:'',to:'',reference:''});
  const draftKey=`adjustment:${kind}:${initialSupplier?.id||'all'}`+(returns?':'+location?.id:'');
- const draft=useLocalDraft(readOnly?null:draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
+ const draft=useLocalDraft(readOnly?null:draftKey,{location,source,rows,reason,clientKey:key.current,fingerprint:last.current},saved=>{setLocation(saved.location);setSource(saved.source);setRows(count?saved.rows.filter(row=>row.quantity!==''):saved.rows);setReason(saved.reason);key.current=saved.clientKey;last.current=saved.fingerprint;});
  async function selectSource(row,whole,cancelInvoice=false){
   if(busy)return;
   setBusy(true);
@@ -48,7 +50,9 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
   draft.reset();
   setError('');
  }
- async function addProduct(p){if(rows.some(r=>r.productId===p.id))return;setBusy(true);try{const snapshot=kind==='COUNT'?await api(`${root}/workflows/snapshot?locationId=${location.id}&productId=${p.id}`):{};setRows(old=>[...old,{productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'',condition:'RESTOCK',...snapshot}]);}catch(e){setError(e.message);}finally{setBusy(false);}}
+ function addProduct(p){
+  setRows(old=>old.some(r=>r.productId===p.id)?old:[...old,{productId:p.id,name:p.name,sku:p.sku,unit:p.unit,quantity:'',condition:'RESTOCK'}]);
+ }
  async function save(e){
   e.preventDefault();
   if(!location||busy||!complete)return;
@@ -61,7 +65,7 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
     lines:rows.filter(r=>r.quantity!=='').map(r=>({
      productId:r.productId,
      ...(r.sourceLineId?{sourceLineId:r.sourceLineId}:{}),
-     ...(kind==='COUNT'?{expected:r.expected,snapshotToken:r.snapshotToken}:{}),
+     ...(kind==='COUNT'?{expected:r.expected,snapshotToken:r.snapshotToken,unit:r.unit}:{}),
      quantity:r.quantity,condition:r.condition,
     })),
    }),
@@ -94,17 +98,18 @@ function Editor({context,api,c,lang,kind,done,close,initialSupplier,embedded=fal
      </li>)}</ul>}
    </div> : <>
   {kind==='COUNT'&&<p className="text-sm text-slate-500">{c('countEntryHint')}</p>}
-  <LocationChoice {...{context,api,c,lang}} value={location} onChange={setLocation} disabled={busy||rows.length>0}/>
+  <LocationChoice {...{context,api,c,lang}} defaultSingle={count} value={location} onChange={setLocation} disabled={busy||rows.length>0}/>
   {!location&&rows.length>0&&<div className="space-y-2">
    <p role="status" className="text-sm text-slate-600">{ar?'لم يعد موقع هذه الأصناف متاحًا.':'The location for these items is no longer available.'}</p>
    <button type="button" className={buttonClass} disabled={busy} onClick={()=>setRows([])}>
     {ar?'إزالة الأصناف واختيار موقع آخر':'Clear items and choose another location'}
    </button>
   </div>}
-  {location&&<ProductSearch {...{api,root,c,lang,context}} disabled={busy} onSelect={addProduct}/>}
+  {location&&count&&<CountSheet key={location.id} {...{api,root,location,c,lang,rows,setRows,busy}}/>}
+  {location&&!count&&<ProductSearch {...{api,root,c,lang,context}} disabled={busy} onSelect={addProduct}/>}
  </>}</div>
  {(!returns||rows.length>0)&&
- <form onSubmit={save} className="space-y-4"><fieldset disabled={busy} className="space-y-4 min-w-0">{!full&&rows.map((r,i)=><div key={r.sourceLineId||r.productId} className={`${panelClass} space-y-3`}><h3 className="font-semibold break-words">{r.name} <CopyableCode className="text-xs text-slate-500">{r.sku}</CopyableCode></h3><p className="text-sm text-slate-500">{c('unit')}: {unitLabel(r.unit,c)}{returns&&<> · {c('returnRemaining')}: <bdi>{formatQuantity(r.remaining)}</bdi></>}{kind==='COUNT'&&<> · {c('countExpected')}: <bdi>{formatQuantity(r.expected)}</bdi></>}</p><div className="grid sm:grid-cols-2 gap-4"><Field id={`adjust-quantity-${i}`} label={c(kind==='COUNT'?'countedQuantity':'quantity')} value={r.quantity} {...numericInput(value=>setRows(old=>old.map((x,j)=>i===j?{...x,quantity:value}:x)), {selectAll:true,keepEmpty:returns||kind==='COUNT'})} placeholder={kind==='COUNT'?'0':c('quantityExample')} inputMode="decimal" pattern={decimalPattern} required={!returns}/></div>{!returns&&<button type="button" className={buttonClass} onClick={()=>setRows(old=>old.filter((_,j)=>j!==i))}>{c('saleRemove')}</button>}</div>)}<Field id="adjust-reason" label={c('recordReason')} value={reason} onChange={e=>setReason(e.target.value)} placeholder={c('recordReasonExample')} required minLength={5} maxLength={2000}/></fieldset><button className={primaryClass} disabled={busy||!location||!complete}>{c(busy?'saving':'saveDraft')}</button></form>}</PageLayout>;
+ <form onSubmit={save} className="space-y-4"><fieldset disabled={busy} className="space-y-4 min-w-0">{!count&&!full&&rows.map((r,i)=><div key={r.sourceLineId||r.productId} className={`${panelClass} space-y-3`}><h3 className="font-semibold break-words">{r.name} <CopyableCode className="text-xs text-slate-500">{r.sku}</CopyableCode></h3><p className="text-sm text-slate-500">{c('unit')}: {unitLabel(r.unit,c)}{returns&&<> · {c('returnRemaining')}: <bdi>{formatQuantity(r.remaining)}</bdi></>}</p><div className="grid sm:grid-cols-2 gap-4"><Field id={`adjust-quantity-${i}`} label={c('quantity')} value={r.quantity} {...numericInput(value=>setRows(old=>old.map((x,j)=>i===j?{...x,quantity:value}:x)), {selectAll:true,keepEmpty:returns})} placeholder={c('quantityExample')} inputMode="decimal" pattern={decimalPattern} required={!returns}/></div>{!returns&&<button type="button" className={buttonClass} onClick={()=>setRows(old=>old.filter((_,j)=>j!==i))}>{c('saleRemove')}</button>}</div>)}<Field id="adjust-reason" label={c('recordReason')} value={reason} onChange={e=>setReason(e.target.value)} placeholder={c('recordReasonExample')} required minLength={5} maxLength={2000}/></fieldset><button className={primaryClass} disabled={busy||!location||!complete}>{c(busy?'saving':'saveDraft')}</button></form>}</PageLayout>;
 }
 export default function Adjustments({context,api,c,lang,mode='returns',initialSupplier,initialAction}){
  const options=initialSupplier?['SUPPLIER_RETURN']:mode==='counts'?['COUNT']:mode==='damage'?['DAMAGE']:[...(context.permissions['sales.view']?['CUSTOMER_RETURN']:[]),...(context.permissions['purchasing.view']?['SUPPLIER_RETURN']:[])],available=options.length?options:['CUSTOMER_RETURN'];const requestedKind = initialAction === 'customer' ? 'CUSTOMER_RETURN' : initialAction === 'supplier' ? 'SUPPLIER_RETURN' : null;

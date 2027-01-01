@@ -18,7 +18,8 @@ import PlanInsights from './PlanInsights';
 import { unitLabel } from '../catalogue-v2/units';
 import DateRangeFields from '../business-v2/DateRangeFields';
 import { useResource } from '../business-v2/useBusinessApi';
-import { Feedback, Select, Table, Pager, primaryClass, panelClass } from '../business-v2/UI';
+import DocumentDetail from '../operations-v2/DocumentDetail';
+import { Modal, Feedback, Select, Table, Pager, primaryClass, panelClass } from '../business-v2/UI';
 import { LocationChoice, downloadCsv } from './Shared';
 
 const presets = ['today', 'week', 'recent', 'month', 'previousMonth', 'year', 'custom'];
@@ -65,6 +66,8 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     ...(payments && permissions['cash.close'] ? ['cash'] : []),
   ];
   const more = ['summary', ...(payments ? ['payments', 'refunds'] : []), ...(purchase && payments ? ['balances'] : [])];
+  const [receipt,setReceipt]=useState(null);
+  useEffect(()=>{if(pinLocked)setReceipt(null);},[pinLocked]);
   const [selectedView, setView] = useState(() => ['balances','refunds'].includes(initialAction) ? initialAction : 'sales');
   const view = primary.includes(selectedView) || more.includes(selectedView) ? selectedView : 'sales';
   const timezone=view==='cash'?context.business.timezone:context.business.reportingTimezone||context.business.timezone;
@@ -101,6 +104,12 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
   const profitNote=report=>c(report.unvaluedTransferLosses?'profitMissingLossCosts':'profitEstimateHint');
 
   function renderCell(name,row) {
+    if (view==='balances' && name==='reference' && row.documentId && purchase && !pinLocked)
+      return <button type="button" aria-haspopup="dialog"
+        className="rounded font-semibold text-emerald-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500"
+        onClick={event=>setReceipt({id:row.documentId,reference:row.reference,trigger:event.currentTarget})}>
+        <bdi dir="ltr">{row.reference}</bdi>
+      </button>;
     if (view==='balances' && name==='supplier' && !row.supplier && (Number(row.outstanding)>0 || Number(row.refundDue)>0))
       return <span className="text-amber-800">{lang==='ar'?'رصيد بلا مورد · اربط المورد في المشتريات':'Unassigned balance · Link a supplier in Purchases'}</span>;
     if (name==='sku') return <CopyableCode>{row[name]}</CopyableCode>;
@@ -143,7 +152,12 @@ export default function Reports({ context, api, c, lang, pinLocked, onPinStatus,
     finally { setBusy(false); }
   }
 
+  const closeReceipt=()=>setReceipt(null);
   return <PageLayout>
+    {receipt && view==='balances' && purchase && !pinLocked &&
+      <Modal wide {...{c,lang}} title={<bdi>{receipt.reference}</bdi>} returnFocus={receipt.trigger} close={closeReceipt}>
+        <DocumentDetail {...{api,c,lang,context}} id={receipt.id} close={closeReceipt} readOnly/>
+      </Modal>}
     <header>
       <h2 className="sr-only">{c('reports')}</h2>
       <h3 className="sr-only">{reportTitle}</h3>

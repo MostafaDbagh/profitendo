@@ -1,0 +1,47 @@
+import {act,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {LanguageProvider} from '../../context/LanguageContext';
+import CountSheet,{validCount} from './CountSheet';
+
+jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
+jest.mock('../ui/dialog',()=>({}));
+global.IS_REACT_ACT_ENVIRONMENT=true;
+
+test('leaves quantities blank, preserves explicit zero and keeps the first snapshot across pages',async()=>{
+  const host=document.createElement('div'),root=createRoot(host);
+  let entered;
+  const api=jest.fn(async path=>{
+    const page=Number(new URL(path,'http://localhost').searchParams.get('page'));
+    return {page,total:2,pageSize:1,items:[{productId:'p'+page,sku:'sku'+page,name:'Tea',unit:'KG',
+      expected:'4',snapshotToken:'token-'+api.mock.calls.length}]};
+  });
+  function Editor(){
+    const [rows,setRows]=useState([]);
+    entered=rows;
+    return <CountSheet {...{api,rows,setRows}} root="/businesses/b" location={{id:'shop'}} c={key=>key} lang="ar"/>;
+  }
+  const input=()=>host.querySelector('input[inputmode="decimal"]');
+  const fill=value=>act(()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input(),value);
+    input().dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const click=async name=>act(async()=>{[...host.querySelectorAll('button')].find(b=>b.textContent===name).click();});
+  try{
+    await act(async()=>root.render(<LanguageProvider><Editor/></LanguageProvider>));
+    expect(api.mock.calls[0][0]).toContain('/businesses/b/workflows/count-products?locationId=shop');
+    expect(input().value).toBe('');
+    expect(validCount(entered)).toBe(false);
+    fill('٠');
+    expect(validCount(entered)).toBe(true);
+    await click('next');
+    expect(input().value).toBe('');
+    fill('1.12345');
+    expect(validCount(entered)).toBe(false);
+    fill('');
+    await click('previous');
+    expect(input().value).toBe('0');
+    fill('٢٫٥');
+    expect(entered).toEqual([expect.objectContaining({productId:'p1',quantity:'2.5',snapshotToken:'token-1'})]);
+    expect(validCount(Array(101).fill(entered[0]))).toBe(false);
+  }finally{act(()=>root.unmount());}
+});

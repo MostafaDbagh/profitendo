@@ -992,3 +992,25 @@ it.each([['90','-10','10'],['110','10','-10']])('treasury: owner approves a coun
  expect(history.body.items[0].varianceEntry).toBe(journal[0]!.number);
  expect((await get('/cash?locationId='+locationId+'&day=2099-01-01')).body.previous).toMatchObject({day,counted,currency:'USD'});
 });
+
+it('lists scoped count products with the same revisions as individual snapshots',async()=>{
+ const id=await funded('5');
+ const {sku}=await db.product.findUniqueOrThrow({where:{id}});
+ const path='/count-products?search='+sku+'&locationId=';
+ const snapshot=(await get('/snapshot?locationId='+source+'&productId='+id)).body;
+ expect(snapshot.expected).toBe('5.0000');
+ const result=await get(path+source);
+ expect(result.body).toMatchObject({total:1,items:[{productId:id,sku,...snapshot}]});
+ expect(result.body.items[0]).not.toHaveProperty('purchasePrice');
+ expect((await get(path+destination)).body.items[0]).toMatchObject({expected:'0.0000',snapshotToken:null});
+ expect((await get(path+foreignLocation)).status).toBe(404);
+ expect((await get(path+source,cashier)).status).toBe(403);
+});
+it('links supplier balances to receipts without adding IDs to exports',async()=>{
+ const r=await receipt(),day=new Date().toISOString().slice(0,10);
+ const path='/reports?view=balances&from='+day+'&to='+day;
+ const reader=await actor("OWNER"),report=(await get(path,reader).expect(200)).body;
+ expect(report.items.some((row:{documentId:string})=>row.documentId===r.id)).toBe(true);
+ expect(report.headers).not.toContain('documentId');
+ expect(JSON.stringify((await get(path+'&export=true&format=rows',reader).expect(200)).body)).not.toContain(r.id);
+});

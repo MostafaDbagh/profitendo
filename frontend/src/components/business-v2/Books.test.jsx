@@ -607,3 +607,15 @@ test('an old close form loses its approval and reloads the new ledger boundary',
   expect(host.querySelector('#books-day').min).toBe('2025-01-01');
   expect(host.querySelector('[role=alert]').textContent).toContain('ledger dates changed');
 });
+
+test.each(['journal','ledger'])('opens the exact transaction by entry number from a %s reference',async view=>{
+  const entry={number:44,source:'RECEIPT',reference:'RCV-0012',day:'2026-01-01',matches:[],reversedBy:[],lines:[]};
+  const api=jest.fn(async path=>path.endsWith('/source')?{actor:'Receiving staff'}:
+    {...yearData,entries:[entry,{...entry,number:45}],total:2,pageSize:25});
+  await showBooks(api,'en',view);
+  const buttons=host.querySelectorAll('summary button');
+  expect(buttons).toHaveLength(2);
+  await act(async()=>buttons[1].click());
+  expect(api.mock.calls.at(-1)[0]).toBe('/businesses/shop/books/45/source');
+  expect(host.querySelector('[role=dialog]').textContent).toContain('Receiving staff');
+});

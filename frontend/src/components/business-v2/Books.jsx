@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { formatQuantity } from '../../lib/quantity';
 import { Field } from '../auth-v2/Fields';
 import { decimalPattern } from '../completion-v2/Shared';
-import { Feedback, LoadingState, Pager, Select, Table, primaryClass, panelClass } from './UI';
+import { Modal, Feedback, LoadingState, Pager, Select, Table, primaryClass, panelClass } from './UI';
 import { mutedButtonClass } from '../page-layout/tokens';
 import { useResource } from './useBusinessApi';
 
@@ -123,43 +123,58 @@ const money = (v) => (
   </bdi>
 );
 const cell = 'p-3 whitespace-nowrap';
-function Source({ api, path, ar, t, source }) {
+function hasSource(source) {
+  return !['INITIAL', 'SETTLEMENT', 'LOYALTY_GIFT'].includes(source);
+}
+function Source({ api, path, ar, t, source, reference }) {
+  const trigger = useRef(null);
   const [open, setOpen] = useState(false);
   const { data, error, reload } = useResource(api, open ? path : null);
+  const label = ar ? 'العملية الأصلية' : 'Source transaction';
+  const content = open && (
+    <div className="space-y-2 break-words">
+      <Feedback error={error} c={t} retry={reload} />
+      {!data && !error && <LoadingState>{t('loading')}</LoadingState>}
+      {data && (
+        <>
+          {source === 'YEAR_CLOSE' ? (
+            <p>{ar ? 'نهاية السنة' : 'Year ended'} <bdi>{displayDay(data.detail, ar ? 'ar' : 'en')}</bdi> · {data.currency}</p>
+          ) : (
+            <p>{[data.actor, data.method && t(data.method), data.detail].filter(Boolean).join(' · ')}</p>
+          )}
+          <ul>
+            {data.items?.map((l, i) => (
+              <li key={i}>
+                {l.name} · <bdi>{l.sku}</bdi> ·{' '}
+                <bdi>{formatQuantity(l.quantity)} {l.unit}</bdi>
+                {l.previousCost !== undefined && (
+                  <p className="text-slate-600">
+                    {ar ? 'تكلفة القطعة قبل التعديل وبعده' : 'Unit cost before and after'}{' '}
+                    <bdi dir="ltr" className="tabular-nums">{formatQuantity(l.previousCost)} → {formatQuantity(l.unitCost)} {data.currency}</bdi>
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+  if (reference) return <>
+    <button type="button" ref={trigger} aria-haspopup="dialog"
+      className="rounded font-semibold text-emerald-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500"
+      onClick={event => { event.preventDefault(); setOpen(true); }}>
+      <bdi>{reference}</bdi>
+    </button>
+    {open && <Modal title={<>{label} · <bdi>{reference}</bdi></>} c={t} lang={ar?'ar':'en'}
+      close={()=>setOpen(false)} returnFocus={trigger.current}>{content}</Modal>}
+  </>;
   return (
     <div className="space-y-2 break-words">
       <button className={mutedButtonClass} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {ar ? 'العملية الأصلية' : 'Source transaction'}
+        {label}
       </button>
-      {open && (
-        <>
-          <Feedback error={error} c={t} retry={reload} />
-          {!data && !error && <LoadingState>{t('loading')}</LoadingState>}
-          {data && (
-            <>
-              {source === 'YEAR_CLOSE' ? (
-                <p>{ar ? 'نهاية السنة' : 'Year ended'} <bdi>{displayDay(data.detail, ar ? 'ar' : 'en')}</bdi> · {data.currency}</p>
-              ) : (
-                <p>{[data.actor, data.method && t(data.method), data.detail].filter(Boolean).join(' · ')}</p>
-              )}
-              <ul>
-                {data.items?.map((l, i) => (
-                  <li key={i}>
-                    {l.name} · <bdi>{l.sku}</bdi> ·{' '}
-                    <bdi>{formatQuantity(l.quantity)} {l.unit}</bdi>
-                    {l.previousCost !== undefined && (
-                      <p className="text-slate-600">
-                        {ar ? 'تكلفة القطعة قبل التعديل وبعده' : 'Unit cost before and after'}{' '}
-                        <bdi dir="ltr" className="tabular-nums">{formatQuantity(l.previousCost)} → {formatQuantity(l.unitCost)} {data.currency}</bdi>
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
+      {content}
     </div>
   );
 }
@@ -585,6 +600,8 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
               )}
               {!data.entries.length && <p className={panelClass}>{c('empty')}</p>}
               {data.entries.map((e) => {
+                const sourcePath = root + '/' + e.number + '/source';
+                const reference = !['FIFO_ACTIVATION', 'YEAR_CLOSE', 'YEAR_REOPEN'].includes(e.source) && e.reference;
                 const change = e.lines.find((l) => l.purpose === filters.account);
                 const settlement = e.lines.find(
                   (l) => l.purpose === 'card' || (e.source !== 'INITIAL' && l.purpose === 'bank'),
@@ -596,7 +613,9 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                       <bdi>
                         #{e.number} · {displayDay(e.day, lang)}
                       </bdi>{' '}
-                      · <strong>{t(e.source)}</strong> {!['FIFO_ACTIVATION', 'YEAR_CLOSE', 'YEAR_REOPEN'].includes(e.source) && e.reference} {location && ' · ' + location}
+                      · <strong>{t(e.source)}</strong> {reference && hasSource(e.source)
+                        ? <Source {...{ api, ar, t, reference }} source={e.source} path={sourcePath}/>
+                        : reference} {location && ' · ' + location}
                       {change && (
                         <>
                           {' '}
@@ -620,8 +639,8 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
                         {t('reference')} · {m.reference} · {displayDay(m.day, lang)}
                       </p>
                     ))}
-                    {!['INITIAL', 'SETTLEMENT', 'LOYALTY_GIFT'].includes(e.source) && (
-                      <Source {...{ api, ar, t }} source={e.source} path={root + '/' + e.number + '/source'} />
+                    {hasSource(e.source) && (
+                      <Source {...{ api, ar, t }} source={e.source} path={sourcePath} />
                     )}
                     <Lines items={e.lines.map((l) => ({
                       ...l, name: names[l.purpose] ?? (l.purpose === 'retained' ? t('retainedEarnings') : l.purpose),

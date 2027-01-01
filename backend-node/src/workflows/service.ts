@@ -15,7 +15,8 @@ import {requireBusiness} from '../businesses/access.js';
 import {postStock} from '../operations/inventory.js';
 import {scaled,fixed} from '../operations/decimal.js';
 import {checked,currencyDigits,lineGross} from '../sales/money.js';
-import {fail,hash,entitled,permission,isReturn,locationScope,stockSnapshot} from './shared.js';
+import {productFilter} from '../catalogue/product-search.js';
+import {snapshotToken as countToken,fail,hash,entitled,permission,isReturn,locationScope,stockSnapshot} from './shared.js';
 import type {AdjustmentInput,ManualLines} from './contracts.js';
 type Doc=Prisma.AdjustmentGetPayload<{include:{lines:true}}>;
 type Access=Awaited<ReturnType<typeof requireLocation>>;
@@ -29,6 +30,24 @@ const present=async(tx:Tx,d:Doc,a:Access)=>({
 export function credit(total:string,qty:string,returned:bigint,credited:bigint,next:bigint,digits:number){const step=10n**BigInt(4-digits),units=scaled(total)/step,den=scaled(qty);const cumulative=(units*(returned+next)*2n+den)/(2n*den);return checked(cumulative*step-credited);}
 export class WorkflowService{
  constructor(readonly auth:AuthService){}
+ async countProducts(ctx:AuthContext,bid:string,q:{locationId:string;page:number;search?:string}){
+  return this.auth.transaction(async tx=>{
+   const {locationId,page}=q,pageSize=25;
+   const access=await requireLocation(this.auth,tx,ctx,bid,locationId,'counts.create');
+   if(!access.permissions['catalogue.view'])fail('FORBIDDEN',403);
+   const where={...await productFilter(tx,bid,q),active:true,deletedAt:null};
+   const scope={businessId:bid,locationId};
+   const products=await tx.product.findMany({
+    where,orderBy:[{name:'asc'},{id:'asc'}],skip:(page-1)*pageSize,take:pageSize,
+    select:{id:true,sku:true,name:true,unit:true,balances:{where:scope,select:{onHand:true}},
+     _count:{select:{movements:{where:scope}}}},
+   });
+   return {page,pageSize,total:await tx.product.count({where}),items:products.map(p=>({
+    productId:p.id,name:p.name,sku:p.sku,unit:p.unit,expected:p.balances[0]?.onHand.toFixed(4)??'0.0000',
+    snapshotToken:countToken(bid,locationId,p.id,p._count.movements),
+   }))};
+  });
+ }
  async snapshot(ctx:AuthContext,bid:string,locationId:string,productId:string){return this.auth.transaction(async tx=>{await requireLocation(this.auth,tx,ctx,bid,locationId,'counts.create');if(!await tx.product.findFirst({where:{businessId:bid,id:productId,deletedAt:null}}))fail('NOT_FOUND',404);const balance=await tx.stockBalance.findFirst({where:{businessId:bid,locationId,productId}});return {expected:balance?.onHand.toFixed(4)??'0.0000',snapshotToken:await stockSnapshot(tx,bid,locationId,productId)};});}
  async source(tx:Tx,ctx:AuthContext,bid:string,kind:string,id:string){
   if(kind==='CUSTOMER_RETURN'){

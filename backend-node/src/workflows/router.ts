@@ -25,6 +25,10 @@ export function completionRouter(auth:AuthService){
  r.get('/report-delivery',async(req,res)=>res.json(await delivery.list(ctx(res),bid(req))));
  r.get('/report-delivery/:id',async(req,res)=>res.json(await delivery.read(ctx(res),bid(req),id(req))));
  r.post('/report-delivery/send',validateBody(sendReportSchema),async(req,res)=>{await auth.limit('report-manual',ctx(res).user.id,10,3600);res.status(202).json(await delivery.send(ctx(res),bid(req),req.body));});
+ r.get('/count-products',async(req,res)=>{
+  const q=query(z.object({locationId:z.uuid(),page,search:z.string().trim().max(160).optional()}).strict(),req.query);
+  res.json(await workflow.countProducts(ctx(res),bid(req),q));
+ });
  r.get('/snapshot',async(req,res)=>{const q=query(z.object({locationId:z.uuid(),productId:z.uuid()}).strict(),req.query);res.json(await workflow.snapshot(ctx(res),bid(req),q.locationId,q.productId));});
  r.get('/adjustments',async(req,res)=>{
   const q=query(z.object({kind:kinds,page,locationId:z.uuid().optional(),status:z.enum(['DRAFT','COMPLETED','CANCELLED']).optional(),supplierId:z.uuid().optional(),...dateRangeFields}).strict().refine(orderedDateRange),req.query);
