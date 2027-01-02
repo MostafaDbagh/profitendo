@@ -53,7 +53,7 @@ export default function CountSheet({api,root,location,c,lang,rows,setRows,busy})
             <p className="text-slate-600">{c('countExpected')} · <bdi>{formatQuantity(expected)}</bdi> {unitLabel(unit,c)}</p>
           </div>
           <Field id={'count-'+productId} label={c('countedQuantity')} aria-label={c('countedQuantity')+' '+name+' '+sku}
-            value={saved?.quantity??''} disabled={busy||(!saved&&rows.length>=100)} inputMode="decimal" dir="ltr"
+            value={saved?.quantity??''} disabled={busy||(!saved&&rows.length>=100)} inputMode="decimal" data-localized-decimal="" dir="ltr"
             autoComplete="off" pattern={decimalPattern} aria-invalid={!!invalid}
             hint={invalid?(ar?'أدخل كمية غير سالبة بأربع منازل عشرية كحد أقصى.':'Enter a non-negative quantity with up to four decimal places.'):undefined}
             {...numericInput(value=>update(product,value),{selectAll:true,keepEmpty:true})}/>

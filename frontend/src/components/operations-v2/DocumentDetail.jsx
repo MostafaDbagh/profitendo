@@ -38,7 +38,7 @@ export default function DocumentDetail({id,context,api,c,lang,close,edit,receive
      displayTimestamp(doc.completedAt, lang === 'ar' ? 'ar-AE' : 'en-GB', {timeZone: context.business.reportingTimezone||context.business.timezone})]] : []),
  ] : [];
  const active=doc&&['DRAFT','PENDING','OPEN','PARTIAL'].includes(doc.status);
- return <section className="space-y-5"><button type="button" className={`${buttonClass} !bg-emerald-50 !text-emerald-700 !border-emerald-200 hover:!bg-emerald-100`} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button><Feedback {...{error,c}} notice={message} retry={reload}/>{!action&&failure&&<Feedback error={failure} c={c} retry={()=>{setFailure('');reload();}}/>}{!doc&&!error&&<LoadingState>{c('loading')}</LoadingState>}
+ return <section className="min-w-0 space-y-5"><button type="button" className={`${buttonClass} !bg-emerald-50 !text-emerald-700 !border-emerald-200 hover:!bg-emerald-100`} disabled={busy} onClick={close}><ArrowRight aria-hidden="true" className={`h-4 w-4 ${lang==='ar'?'':'rotate-180'}`} />{c('back')}</button><Feedback {...{error,c}} notice={message} retry={reload}/>{!action&&failure&&<Feedback error={failure} c={c} retry={()=>{setFailure('');reload();}}/>}{!doc&&!error&&<LoadingState>{c('loading')}</LoadingState>}
  {doc&&<><PageHeader title={<>{c(doc.kind)} · {c(doc.status)}</>} actions={[
    {id:'export', icon:Download, label:c('exportDocumentCsv'), disabled:busy,
      onClick:()=>downloadCsv(purchaseDocumentCsv(doc, fields, context.permissions['catalogue.cost'], c))},

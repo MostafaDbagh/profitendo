@@ -101,11 +101,17 @@ try{
   await open(page,section);
   await button(page,label).click();
   await selectLocation(page,shop.name);
-  const search=page.getByPlaceholder('Name, SKU or exact barcode');
-  await search.fill(product.sku);
-  await search.press('Enter');
-  await page.getByRole('button',{name:/Fresh milk/}).click();
-  await page.locator('#adjust-quantity-0').fill(quantity);
+  if(section==='counts'){
+   const field=page.locator('#count-'+product.id);
+   assert.equal(await field.inputValue(),'');
+   await field.fill(quantity);
+  }else{
+   const search=page.getByPlaceholder('Name, SKU or exact barcode');
+   await search.fill(product.sku);
+   await search.press('Enter');
+   await page.getByRole('button',{name:/Fresh milk/}).click();
+   await page.locator('#adjust-quantity-0').fill(quantity);
+  }
   await page.locator('#adjust-reason').fill('Physical inspection verified with manager');
   await shot(page,'new-en-'+section+'-editor');
   await button(page,'Save draft').click();

@@ -1,6 +1,7 @@
 import {act,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LanguageProvider} from '../../context/LanguageContext';
+import {installNumericInputGuard} from '../../lib/numericInput';
 import CountSheet,{validCount} from './CountSheet';
 
 jest.mock('react-router-dom',()=>({useNavigate:()=>()=>{}}),{virtual:true});
@@ -9,6 +10,8 @@ global.IS_REACT_ACT_ENVIRONMENT=true;
 
 test('leaves quantities blank, preserves explicit zero and keeps the first snapshot across pages',async()=>{
   const host=document.createElement('div'),root=createRoot(host);
+  document.body.appendChild(host);
+  const removeGuard=installNumericInputGuard();
   let entered;
   const api=jest.fn(async path=>{
     const page=Number(new URL(path,'http://localhost').searchParams.get('page'));
@@ -22,6 +25,7 @@ test('leaves quantities blank, preserves explicit zero and keeps the first snaps
   }
   const input=()=>host.querySelector('input[inputmode="decimal"]');
   const fill=value=>act(()=>{
+    expect(input().dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,data:value}))).toBe(true);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input(),value);
     input().dispatchEvent(new Event('input',{bubbles:true}));
   });
@@ -31,6 +35,7 @@ test('leaves quantities blank, preserves explicit zero and keeps the first snaps
     expect(api.mock.calls[0][0]).toContain('/businesses/b/workflows/count-products?locationId=shop');
     expect(input().value).toBe('');
     expect(validCount(entered)).toBe(false);
+    expect(input().dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,data:'-١'}))).toBe(false);
     fill('٠');
     expect(validCount(entered)).toBe(true);
     await click('next');
@@ -43,5 +48,5 @@ test('leaves quantities blank, preserves explicit zero and keeps the first snaps
     fill('٢٫٥');
     expect(entered).toEqual([expect.objectContaining({productId:'p1',quantity:'2.5',snapshotToken:'token-1'})]);
     expect(validCount(Array(101).fill(entered[0]))).toBe(false);
-  }finally{act(()=>root.unmount());}
+  }finally{removeGuard();act(()=>root.unmount());host.remove();}
 });

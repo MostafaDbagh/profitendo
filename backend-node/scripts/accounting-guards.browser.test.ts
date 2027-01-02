@@ -32,14 +32,33 @@ it.each([['en', 1440], ['ar', 390], ['en', 390], ['ar', 1440]] as const)(
       await page.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
       const open = (tab: string) => page.goto(origin + '/business-v2?tab=' + tab);
       const button = (name: string) => page.getByRole('button', { name, exact: true });
+      // With actual invoice lines, only the table should scroll horizontally.
+      await open('reports&action=balances');
+      const receiptLink = page.locator('table').first().getByRole('button', {name: purchase.reference, exact: true});
+      const source = page.waitForResponse(r => r.url().endsWith('/operations/purchases/' + purchase.id));
+      await receiptLink.click();
+      expect((await source).status()).toBe(200);
+      const receipt = page.getByRole('dialog');
+      await receipt.getByText(item.name, {exact: true}).waitFor();
+      expect(await receipt.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await shot('balance-receipt');
+      await page.keyboard.press('Escape');
+      await receipt.waitFor({state: 'hidden'});
+
+      await open('accounts');
+      if (width < 640) await page.locator('#accounting-view').selectOption('journal');
+      else await button(ar ? 'اليومية' : 'Journal').click();
+      const ref = page.locator('summary').getByRole('button', {name: purchase.reference, exact: true});
+      await ref.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('dialog').getByText(item.name, {exact: false}).waitFor();
+      await shot('journal-source');
+      await page.keyboard.press('Escape');
+
       await open('counts');
       await button(ar ? 'جرد جديد' : 'New stock count').click();
       await selectLocation(page, 'Shop');
-      const search = page.getByPlaceholder(ar ? 'الاسم أو رمز الصنف أو الباركود الكامل' : 'Name, SKU or exact barcode');
-      await search.fill(item.sku);
-      await search.press('Enter');
-      await page.getByRole('button', { name: /Test rice/ }).click();
-      const count = page.locator('#adjust-quantity-0');
+      const count = page.locator('#count-' + item.id);
       await count.focus();
       await count.press('Tab');
       await page.locator('#adjust-reason').fill('Physical inventory review');
@@ -47,7 +66,10 @@ it.each([['en', 1440], ['ar', 390], ['en', 390], ['ar', 1440]] as const)(
       expect.soft(await count.inputValue()).toBe('');
       expect.soft(await save.isDisabled()).toBe(true);
       await shot('count');
-      await count.fill('0');
+      await count.fill(ar ? '٥٫٢٥' : '5.25');
+      expect(await count.inputValue()).toBe('5.25');
+      await count.fill(ar ? '٠' : '0');
+      expect(await count.inputValue()).toBe('0');
       expect(await save.isEnabled()).toBe(true);
       await count.fill('');
       await count.blur();
