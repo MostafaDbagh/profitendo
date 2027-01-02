@@ -4,6 +4,7 @@ import {Feedback, LoadingState, Pager, TableSearchForm} from '../business-v2/UI'
 import {useResource} from '../business-v2/useBusinessApi';
 import {unitLabel} from '../catalogue-v2/units';
 import {numericInput} from '../../lib/numericInput';
+import {generatedSkuPrefix} from '../../lib/productSku';
 import {formatQuantity} from '../../lib/quantity';
 import {decimalPattern} from './Shared';
 
@@ -46,13 +47,14 @@ export default function CountSheet({api,root,location,c,lang,rows,setRows,busy})
       {products?.map(product=>{
         const saved=entered.get(product.productId);
         const {productId,name,sku,unit,expected}=saved||product;
+        const displaySku=generatedSkuPrefix(sku)?'':sku;
         const invalid=saved&&!validQuantity.test(saved.quantity);
         return <div key={productId} className="grid items-center gap-2 py-3 sm:grid-cols-[1fr_12rem]">
           <div className="min-w-0 break-words text-sm">
-            <strong><bdi>{name}</bdi></strong> <bdi className="text-slate-500">{sku}</bdi>
+            <strong><bdi>{name}</bdi></strong> {displaySku&&<bdi className="text-slate-500">{displaySku}</bdi>}
             <p className="text-slate-600">{c('countExpected')} · <bdi>{formatQuantity(expected)}</bdi> {unitLabel(unit,c)}</p>
           </div>
-          <Field id={'count-'+productId} label={c('countedQuantity')} aria-label={c('countedQuantity')+' '+name+' '+sku}
+          <Field id={'count-'+productId} label={c('countedQuantity')} aria-label={[c('countedQuantity'),name,displaySku].filter(Boolean).join(' ')}
             value={saved?.quantity??''} disabled={busy||(!saved&&rows.length>=100)} inputMode="decimal" data-localized-decimal="" dir="ltr"
             autoComplete="off" pattern={decimalPattern} aria-invalid={!!invalid}
             hint={invalid?(ar?'أدخل كمية غير سالبة بأربع منازل عشرية كحد أقصى.':'Enter a non-negative quantity with up to four decimal places.'):undefined}

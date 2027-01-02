@@ -392,7 +392,7 @@ function Setup({ data, t, ar, names, submit, busy, baseCurrency, reload }) {
   );
 }
 
-export default function Books({ context, api, c, lang, accounts, view, title, initialLedger }) {
+export default function Books({ context, api, c, lang, accounts, view, title, initialFilters, openLedger }) {
   const ar = lang === 'ar',
     t = (k) => labels[k]?.[ar ? 1 : 0] ?? c(k);
   const names = Object.fromEntries(
@@ -401,7 +401,7 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
       .map((a) => [a.purpose, a.name]),
   );
   const [filters, setFilters] = useState(
-    view === 'ledger' ? (initialLedger ?? { account: 'cash' }) : view === 'match' ? { pending: '1' } : {},
+    initialFilters ?? (view === 'ledger' ? { account: 'cash' } : view === 'match' ? { pending: '1' } : {}),
   );
   const [page, setPage] = useState(1),
     [busy, setBusy] = useState(false),
@@ -560,7 +560,15 @@ export default function Books({ context, api, c, lang, accounts, view, title, in
             >
               {trial.map((row) => (
                 <tr key={row.purpose}>
-                  <td className={cell}>{names[row.purpose]}</td>
+                  <td className={cell}>
+                    <button
+                      type="button"
+                      className="rounded text-start font-semibold text-emerald-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      onClick={() => openLedger(row.purpose, data.currency, filters)}
+                    >
+                      {names[row.purpose]}
+                    </button>
+                  </td>
                   {['opening', 'debit', 'credit', 'balance'].map((k) => (
                     <td key={k} className={cell}>
                       {money(row[k])}

@@ -13,9 +13,10 @@ test('leaves quantities blank, preserves explicit zero and keeps the first snaps
   document.body.appendChild(host);
   const removeGuard=installNumericInputGuard();
   let entered;
+  const generatedSku='PRD-4CCC28E3-9C78-441B-9D2A-2FBE79E24974';
   const api=jest.fn(async path=>{
     const page=Number(new URL(path,'http://localhost').searchParams.get('page'));
-    return {page,total:2,pageSize:1,items:[{productId:'p'+page,sku:'sku'+page,name:'Tea',unit:'KG',
+    return {page,total:2,pageSize:1,items:[{productId:'p'+page,sku:page===1?generatedSku:'PRD-012',name:'Tea',unit:'KG',
       expected:'4',snapshotToken:'token-'+api.mock.calls.length}]};
   });
   function Editor(){
@@ -38,8 +39,17 @@ test('leaves quantities blank, preserves explicit zero and keeps the first snaps
     expect(input().dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,data:'-١'}))).toBe(false);
     fill('٠');
     expect(validCount(entered)).toBe(true);
+    expect(entered[0].sku).toBe(generatedSku);
+    expect(host.innerHTML).not.toContain(generatedSku);
+    const review=host.querySelector('input[type="checkbox"]');
+    await act(async()=>review.click());
+    expect(input().value).toBe('0');
+    expect(host.innerHTML).not.toContain(generatedSku);
+    await act(async()=>review.click());
     await click('next');
     expect(input().value).toBe('');
+    expect(host.textContent).toContain('PRD-012');
+    expect(input().getAttribute('aria-label')).toContain('PRD-012');
     fill('1.12345');
     expect(validCount(entered)).toBe(false);
     fill('');

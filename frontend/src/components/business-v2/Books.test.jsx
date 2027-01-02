@@ -619,3 +619,40 @@ test.each(['journal','ledger'])('opens the exact transaction by entry number fro
   expect(api.mock.calls.at(-1)[0]).toBe('/businesses/shop/books/45/source');
   expect(host.querySelector('[role=dialog]').textContent).toContain('Receiving staff');
 });
+
+test.each(['ar', 'en'])('opens the filtered trial account and restores the original report in %s', async lang => {
+  const api = jest.fn(async path => {
+    if (path.endsWith('/accounts')) return { items: accounts };
+    const query = new URL(path, 'http://localhost').searchParams;
+    return {
+      currency: query.get('currency') || 'USD', currencies: ['USD', 'SYP'],
+      locations: [{ id: 'shop', name: 'Main shop' }], metrics: { debit: '45', credit: '45' },
+      trial: [{ purpose: 'refund', opening: '0', debit: '0', credit: '45', balance: '-45' }],
+      entries: [], total: 0, page: 1, pageSize: 25,
+    };
+  });
+  await act(async () => root.render(
+    <LanguageProvider><ChartAccounts {...{ lang, context, api }} c={key => key} /></LanguageProvider>,
+  ));
+  const select = async (id, value) => {
+    const field = host.querySelector('#' + id);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+    await act(async () => { field.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  const query = () => Object.fromEntries(new URL(api.mock.calls.at(-1)[0], 'http://localhost').searchParams);
+  await select('accounting-view', 'trial');
+  await select('books-from', '2026-12-01');
+  await select('books-to', '2026-12-31');
+  await select('books-location', 'shop');
+  await select('books-currency', 'SYP');
+  const filters = { from: '2026-12-01', to: '2026-12-31', locationId: 'shop', currency: 'SYP', page: '1' };
+  await act(async () => host.querySelector('tbody button').click());
+  expect(query()).toEqual({ ...filters, account: 'refund' });
+  expect(host.querySelector('#ledger-account').value).toBe('refund');
+  await select('books-location', '');
+  const back = [...host.querySelectorAll('button')].find(button =>
+    !button.closest('nav') && button.textContent === (lang === 'ar' ? 'ميزان المراجعة' : 'Trial balance'));
+  await act(async () => back.click());
+  expect(query()).toEqual(filters);
+  expect(host.querySelector('#books-location').value).toBe('shop');
+});

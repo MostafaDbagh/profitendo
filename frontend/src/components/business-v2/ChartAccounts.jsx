@@ -110,12 +110,14 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
   const hasActivity=purpose=>activity?.counts[purpose]>0 ||
     activity?.records.some(row=>row.purpose===purpose) ||
     activity?.balances.some(row=>row.purpose===purpose);
-  function openLedger(account,currency){
-    setLedger({account,currency});
+  const ledgerOrigin=ledger?.trialFilters?'trial':'chart';
+  function openLedger(account,currency,trialFilters){
+    setLedger({filters:{...trialFilters,account,currency},trialFilters});
     setView('ledger');
   }
   function changeView(next){
     if(next==='chart' && view!=='chart')reload();
+    if(next!=='trial')setLedger(null);
     setView(next);
   }
   const tabs=lang==='ar'
@@ -187,8 +189,8 @@ export default function ChartAccounts({ context, api, c, lang, onSection, visibl
         </button>;
       })}
     </nav>
-    {view==='ledger'&&<div><button type="button" className={buttonClass} onClick={()=>changeView('chart')}>{tabs.chart}</button></div>}
-    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} initialLedger={ledger} {...{context,api,c,lang,view,accounts}} title={view==='ledger'?(lang==='ar'?'دفتر الأستاذ':'Account ledger'):tabs[view]}/> : <>
+    {view==='ledger'&&<div><button type="button" className={buttonClass} onClick={()=>changeView(ledgerOrigin)}>{tabs[ledgerOrigin]}</button></div>}
+    {view!=='chart' ? loadError?<Feedback error={loadError} c={t} retry={reload}/>:data&&<Books key={view} initialFilters={view==='ledger'?ledger?.filters:view==='trial'?ledger?.trialFilters:undefined} openLedger={openLedger} {...{context,api,c,lang,view,accounts}} title={view==='ledger'?(lang==='ar'?'دفتر الأستاذ':'Account ledger'):tabs[view]}/> : <>
     <div className="flex flex-wrap items-center justify-between gap-3">
     <div className="relative w-full sm:max-w-sm">
       <label htmlFor="chart-search" className="sr-only">{text.searchName}</label>
